@@ -103,6 +103,11 @@ function cut(value, most) {
   return text.length <= most ? text : text.slice(0, most - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
 }
 
+// <value> on one line, cut.
+function line(value, most) {
+  return cut(String(value === undefined || value === null ? "" : value).split(/\s+/).join(" ").trim(), most)
+}
+
 // A name (an icon's, a picture's path) cut short would name nothing.
 function named(value) {
   const text = String(value || "")
@@ -151,7 +156,7 @@ function commandsOf(text) {
   return {
     run: command(file.argv),
     answers: buttons.filter(button => button && typeof button.says === "string" && button.says.trim() !== "" && command(button.argv))
-      .slice(0, 3).map(button => ({ says: cut(button.says.trim(), 40), argv: button.argv, main: button.main === true }))
+      .slice(0, 3).map(button => ({ says: line(button.says, 40), argv: button.argv, main: button.main === true }))
   }
 }
 
@@ -178,7 +183,7 @@ function stays(urgency, timeout) {
 // does not.
 function actionsOf(note) {
   return Array.prototype.filter.call(note.actions || [], action => action && action.identifier !== "default" && String(action.text).trim() !== "")
-    .slice(0, 4).map(action => ({ says: cut(String(action.text).trim(), 40), id: action.identifier, main: false, minor: action.identifier === "settings" }))
+    .slice(0, 4).map(action => ({ says: line(action.text, 40), id: action.identifier, main: false, minor: action.identifier === "settings" }))
 }
 
 // A notification as a row, which the cards draw: a copy, as the server frees
@@ -186,7 +191,7 @@ function actionsOf(note) {
 // (commandsOf), null for none, and <was> the row before its sender changed
 // it.
 function rowOf(note, said, was, now) {
-  const app = cut(note.appName, 256)
+  const app = line(note.appName, 256)
   const entry = cut(note.desktopEntry, 256)
   const parts = withSite(app, entry, cut(note.body, 4096))
   const urgency = Number(note.urgency)
@@ -200,8 +205,8 @@ function rowOf(note, said, was, now) {
     icon: named(note.appIcon),
     // Some apps send their own icon as the picture too.
     image: note.appIcon && note.image === "image://icon/" + note.appIcon ? "" : named(note.image),
-    glyph: cut(note.hints && note.hints["nova-glyph"], 8),
-    summary: cut(note.summary, 1024),
+    glyph: line(note.hints && note.hints["nova-glyph"], 8),
+    summary: line(note.summary, 1024),
     body: parts.body,
     site: parts.site,
     urgency: urgency,
@@ -211,7 +216,7 @@ function rowOf(note, said, was, now) {
     command: own ? commandName(note.hints) : "",
     run: own ? said.run : null,
     answers: own && said.answers.length > 0 ? said.answers : actionsOf(note),
-    reply: note.hasInlineReply ? cut(note.inlineReplyPlaceholder || "Reply", 80) : null,
+    reply: note.hasInlineReply ? line(note.inlineReplyPlaceholder || "Reply", 80) : null,
     // No one looks back at these: marked so by their sender, or Nova's own
     // answer to what was just done.
     passing: note.transient === true || own && app === "nova-action" && urgency === LOW && said.answers.length === 0,

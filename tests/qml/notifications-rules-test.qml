@@ -66,6 +66,9 @@ ShellRoot {
       actions: [{ identifier: "default", text: "Open" }, { identifier: "read", text: "Mark as read" }, { identifier: "settings", text: "Settings" }] }), null, null, 5)
     is("a row has the buttons but the click's, no picture that is the app's own icon, and words cut short",
       [made.key, made.answers.map(answer => answer.says + answer.minor), made.image, made.summary.length, made.reply], ["5-1", ["Mark as readfalse", "Settingstrue"], "", 1024, "Reply"])
+    const broken = Notes.rowOf(note({ appName: "Ch\nat", summary: "one\n\n two\t", hasInlineReply: true, inlineReplyPlaceholder: "Re\nply", hints: { "nova-glyph": "\n\n" },
+      actions: [{ identifier: "read", text: "Mark\nas read" }] }), null, null, 5)
+    is("what has one line stays on it", [broken.app, broken.summary, broken.reply, broken.glyph, broken.answers[0].says], ["Ch at", "one two", "Re ply", "", "Mark as read"])
     is("Nova's own answer to what was just done is only passing",
       [{ run: null, answers: [] }, null].map(said => Notes.rowOf(note({ appName: "nova-action", urgency: 0 }), said, null, 0).passing), [true, false])
 
