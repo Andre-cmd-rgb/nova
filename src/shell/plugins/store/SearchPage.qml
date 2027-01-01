@@ -12,7 +12,7 @@ AppGrid {
   readonly property string words: store.searched
   // The AUR's answer: null until it was asked for these words, then a list.
   property var aur: null
-  property bool aurFailed: false
+  property string aurFailure: ""
   // No more than what a person looks through.
   readonly property var found: Model.search(store.apps, words, 60)
 
@@ -21,7 +21,7 @@ AppGrid {
   model: found
   onWordsChanged: {
     aur = null
-    aurFailed = false
+    aurFailure = ""
     ask.running = false
     currentIndex = 0
   }
@@ -36,7 +36,11 @@ AppGrid {
         if (Array.isArray(read) && ask.about === page.words) page.aur = read
       }
     }
-    onExited: exitCode => { if (about === page.words) page.aurFailed = exitCode !== 0 }
+    stderr: StdioCollector { id: errors }
+    onExited: exitCode => {
+      if (exitCode !== 0 && about === page.words)
+        page.aurFailure = Util.failureText(errors.text, "The AUR could not be asked. Try again.")
+    }
   }
 
   // The view places the foot itself: the column stands in from its edge.
@@ -69,7 +73,7 @@ AppGrid {
       Caption {
         width: parent.width
         visible: text !== ""
-        text: page.aurFailed ? "The AUR could not be asked. Check the connection and try again."
+        text: page.aurFailure !== "" ? page.aurFailure
           : ask.running ? "Asking…"
           : page.aur && page.aur.length === 0 ? "The AUR has nothing for this." : ""
       }
@@ -79,7 +83,7 @@ AppGrid {
         bordered: true
         text: "Search the AUR"
         onClicked: {
-          page.aurFailed = false
+          page.aurFailure = ""
           ask.about = page.words
           ask.running = true
         }

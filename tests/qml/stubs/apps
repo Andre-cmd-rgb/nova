@@ -99,7 +99,7 @@ case $name in
     [[ $1 == search ]] || { note "$@"; exit 0; }
     case $2 in
       nothing) echo '[]' ;;
-      offline) exit 1 ;;
+      offline) echo "nova-apps-aur: the AUR could not be asked. Check the connection and try again." >&2; exit 1 ;;
       *)
         jq -nc --argjson now "$(date +%s)" '[
           {package: "gimp-git", version: "3.1.r120-1", summary: "GNU Image Manipulation Program, as its makers have it today", votes: 84, updated: ($now - 400000), outdated: false, orphaned: false},

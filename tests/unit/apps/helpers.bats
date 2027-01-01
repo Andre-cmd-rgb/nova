@@ -104,6 +104,19 @@ stub() { # name body
   grep -qx 'arg=some &app' "$CALLS"
 }
 
+@test "the AUR: too few letters or too many packages are not the connection's fault" {
+  stub curl '[[ -s $SCRATCH/answer ]] && cat "$SCRATCH/answer"'
+  try() { # answer words
+    printf '%s' "$1" >"$SCRATCH/answer"
+    run nova-apps-aur search x
+    [[ $status == 1 && $output == *"$2"* ]] || { echo "$output"; return 1; }
+  }
+  try '{"error":"Query arg too small.","resultcount":0,"results":[],"type":"error","version":5}' "two letters or more"
+  try '{"error":"Too many package results.","resultcount":0,"results":[],"type":"error","version":5}' "more of the name"
+  try '<html>Sign in</html>' "Try again in a while"
+  try '' "Check the connection"
+}
+
 @test "the AUR: built by the user's own helper, in a terminal, and the App Center hears of it" {
   stub nova-launch-tui 'shift; "$@" </dev/null'
   for helper in yay paru; do
