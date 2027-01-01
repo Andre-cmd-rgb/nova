@@ -1,6 +1,5 @@
+// platform: wayland
 // stub: bin/nova-tray-quit nova-tray-quit
-// warns: hyprland_focus_grab_v1
-// warns: Failed to create wl_display
 // warns: XDG_CURRENT_DESKTOP sucks
 import QtQuick
 import QtTest
@@ -52,9 +51,9 @@ ShellRoot {
 
   // --------------------------------------------- the bar and the card
 
-  FloatingWindow {
+  PanelWindow {
     id: barWindow
-    implicitWidth: 800
+    anchors { top: true; left: true; right: true }
     implicitHeight: 30
     Item {
       id: spot
@@ -204,10 +203,10 @@ ShellRoot {
       calls.reload()
       check(calls.text().includes("nova-tray-quit check steam Steam"), "and Quit by the name nova-tray-quit gives the app")
       check(!row("Offline").usable && row("Store").usable, "one the app greys out cannot be chosen")
-      const full = menu.height
+      const full = menu._cardHeight
       menu.entries = [entry("Store")]
       settled(() => {
-        check(menu.height < full && words().length === 3, "the card follows a menu the app changes")
+        check(menu._cardHeight < full && words().length === 3, "the card follows a menu the app changes")
         tall()
       })
     })
@@ -223,7 +222,7 @@ ShellRoot {
 
   function scrolls() {
     settled(() => {
-      check(menu.height <= barWindow.screen.height - barWindow.height, "a menu taller than the screen is held to it")
+      check(menu._cardHeight <= barWindow.screen.height - barWindow.height, "a menu taller than the screen is held to it")
       same([cut(), signs()], [[false, true], ["below"]], "and says there is more below")
       const at = view()
       input.mouseWheel(at, at.width / 2, at.height - 5, 0, -120)
@@ -260,23 +259,24 @@ ShellRoot {
   function keys() {
     chosen = []
     const games = entry("Games", { hasChildren: true, subEntries: many(40, "Game") })
-    show("Steam", [entry("Store"), entry("Offline", { enabled: false }), games], () => {
-      const walk = (...names) => names.every(name => { menu.step(1); return menu.current?.words === name })
+    show("Steam", [entry("Store"), entry("Offline", { enabled: false }), games], () => waiter.when(() => menu.keys.activeFocus, "the card has the keys at once", () => {
+      input.parent = menu.contentItem
+      const walk = (...names) => names.every(name => { key(Qt.Key_Down); return menu.current?.words === name })
       check(walk("Store", "Games", "Quit Steam", "Store"), "Down goes from row to row, past one that cannot be chosen, and round")
-      menu.step(-1)
-      menu.step(-1)
-      menu.current.choose(Qt.LeftButton)
+      key(Qt.Key_Up)
+      key(Qt.Key_Up)
+      key(Qt.Key_Right)
       settled(() => {
-        for (let i = 0; i < 31; i++) menu.step(1)
+        for (let i = 0; i < 31; i++) key(Qt.Key_Down)
         const at = menu.current.mapToItem(view(), 0, 0).y
         check(menu.current.words === "Game 30" && at >= 0 && at + menu.current.height <= view().height, "the rows scroll with it")
-        menu.ascend()
+        key(Qt.Key_Left)
         settled(() => {
           check(menu.here === null && menu.wanted, "Left leads back")
           quits()
         })
       })
-    })
+    }))
   }
 
   function quits() {

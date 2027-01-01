@@ -24,6 +24,13 @@ ShellRoot {
     return null
   }
 
+  // A button of the page's, which Tab stops at.
+  function button(text) {
+    const made = find(page, text)
+    check(made && made.activeFocusOnTab, "Tab gets to " + text)
+    return made
+  }
+
   QtObject {
     id: service
     property bool running: false
@@ -70,15 +77,15 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(() => waiter.when(() => page.looked && find(page, "Download"), "without the model, it is offered", downloads))
 
   function downloads() {
-    find(page, "Download").clicked()
+    button("Download").clicked()
     service.progress = 40
     check(find(page, "Downloading, 40%") !== null, "the download says how far it is")
-    find(page, "Stop").clicked()
+    button("Stop").clicked()
     check(find(page, "Download") !== null, "and stops")
     service.downloading = true
     setup.running = true
     waiter.when(() => find(page, "Remove"), "the model is there once it is done", () => {
-      find(page, "Remove").clicked()
+      button("Remove").clicked()
       check(find(page, "Remove " + page.modelSize) !== null, "Remove asks once more, and says what goes")
       check(find(page, "LAST DICTATION") === null, "nothing was dictated yet")
       dictation.running = true
@@ -87,6 +94,8 @@ ShellRoot {
   }
 
   function microphone() {
+    button("Copy")
+    button("Edit")
     page.microphones = [{ value: "alsa_input.usb-Yeti", label: "Blue Yeti" }]
     page.choose("alsa_input.usb-Yeti")
     waiter.when(() => { file.reload(); return file.text() === "alsa_input.usb-Yeti\nBlue Yeti\n" }, "the microphone chosen is written down", () => {

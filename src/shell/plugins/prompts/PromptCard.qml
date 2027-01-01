@@ -512,6 +512,7 @@ Item {
               interactive: contentHeight > height
               boundsBehavior: Flickable.StopAtBounds
               spacing: Style.spacing.xxs
+              TouchpadScroll { flickable: choices }
               model: root.ask?.choices ?? []
 
               delegate: Column {

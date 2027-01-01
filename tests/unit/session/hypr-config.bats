@@ -270,6 +270,7 @@ look() {
     local keys, active = {}, nil
     hl.bind = function(combo, action) keys[combo] = action end
     hl.get_active_window = function() return active end
+    hl.get_layers = function() return {} end
     require("default.hypr.keys.clipboard")
     for _, window in ipairs({ false, { tags = { "browser" } }, { tags = { "terminal*" } }, { tags = { "terminal" } } }) do
       active = window or nil
@@ -280,6 +281,29 @@ look() {
   plain=$'key CTRL+C down\nafter 50 oneshot\nkey CTRL+C up\nkey CTRL+V down\nafter 50 oneshot\nkey CTRL+V up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
   terminal=$'key CTRL SHIFT+C down\nafter 50 oneshot\nkey CTRL SHIFT+C up\nkey CTRL SHIFT+V down\nafter 50 oneshot\nkey CTRL SHIFT+V up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
   [ "$output" = "$plain"$'\n'"$plain"$'\n'"$terminal"$'\n'"$terminal"$'\nnova-shell shell toggle nova.clipboard' ]
+}
+
+@test "SUPER + V in the shell's menu or panel over a terminal is a field's Ctrl + V, which has no Shift" {
+  run hypr '
+    hl.dsp.send_key_state = function(k) return k.state == "down" and k.mods .. "+" .. k.key end
+    hl.dispatch = function(what) if what then print(what) end end
+    hl.timer = function(f) f() end
+    local keys, layers = {}, {}
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.get_active_window = function() return { tags = { "terminal*" } } end
+    hl.get_layers = function() return layers end
+    require("default.hypr.keys.clipboard")
+    local function over(namespace, takes, mapped)
+      layers = { { namespace = "nova-bar", keyboard_interactivity = 0, mapped = true }, { namespace = namespace, keyboard_interactivity = takes, mapped = mapped } }
+      keys["SUPER + V"]()
+    end
+    over("nova-menu", 1, true)
+    over("nova-keyboard-panel", 2, true)
+    over("nova-menu", 1, false)
+    over("nova-keyboard-panel", 0, true)
+    over("dock", 2, true)'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'CTRL+V\nCTRL+V\nCTRL SHIFT+V\nCTRL SHIFT+V\nCTRL SHIFT+V' ] || { echo "$output"; false; }
 }
 
 @test "SUPER + O: the window pops out whole on any display, out of full screen too, and goes back" {
@@ -587,13 +611,32 @@ below 54' ] || { echo "$output"; false; }
   [ "$output" = 'below 38' ] || { echo "$output"; false; }
 }
 
-@test "every key that opens something to type in keeps what is typed next for it" {
+@test "where the key opened nothing, the shell has the keys go on to the window at once" {
+  run typing '
+    press("SUPER + CTRL + code:18")
+    type_key(54)
+    nova.drop_keys()
+    type_key(38)
+    nova.drop_keys()' desktop
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = 'submap nova:typing
+nova:panel-right-9
+submap reset
+below 38' ] || { echo "$output"; false; }
+}
+
+@test "every key that opens something to type in, or a panel, keeps what is typed next for it" {
   run typing '
     for keys, layer in pairs({
       ["SUPER + SPACE"] = "nova-menu", ["SUPER + SHIFT + code:201"] = "nova-menu", ["SUPER + ALT + SPACE"] = "nova-menu",
       ["SUPER + ESCAPE"] = "nova-menu", ["CTRL + ALT + DELETE"] = "nova-menu", ["SUPER + CTRL + O"] = "nova-menu", ["SUPER + K"] = "nova-menu", ["SUPER + CTRL + C"] = "nova-menu",
       ["SUPER + CTRL + E"] = "nova-emojis", ["SUPER + CTRL + V"] = "nova-clipboard",
       ["SUPER + CTRL + SPACE"] = "nova-image-picker", ["SUPER + SHIFT + CTRL + SPACE"] = "nova-image-picker",
+      ["XF86Favorites"] = "nova-menu", ["XF86NotificationCenter"] = "nova-keyboard-panel", ["XF86Display"] = "nova-keyboard-panel",
+      ["SUPER + B"] = "nova-keyboard-panel", ["SUPER + SHIFT + ALT + comma"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + A"] = "nova-keyboard-panel", ["SUPER + CTRL + B"] = "nova-keyboard-panel", ["SUPER + CTRL + W"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + P"] = "nova-keyboard-panel", ["SUPER + CTRL + D"] = "nova-keyboard-panel", ["SUPER + CTRL + ALT + D"] = "nova-keyboard-panel",
+      ["SUPER + CTRL + ALT + W"] = "nova-keyboard-panel", ["SUPER + CTRL + code:10"] = "nova-keyboard-panel", ["SUPER + CTRL + code:18"] = "nova-keyboard-panel",
     }) do
       local sent, say = 0, print
       print = function(line) if line:match("^down") then sent = sent + 1 end end
@@ -602,6 +645,26 @@ below 54' ] || { echo "$output"; false; }
       if sent ~= 1 then print(keys) end
     end
     print("done")' desktop clipboard capture
+  [ "$output" = done ] || { echo "$output"; false; }
+}
+
+@test "no key of the shell's menus and panels is without that, a new one neither" {
+  run typing '
+    local say, found = print, 0
+    for keys in pairs(bound) do
+      local said = ""
+      print = function(line) said = said .. line .. "\n" end
+      pcall(press, keys)
+      if late then late() late = nil end
+      print = say
+      for _, opens in ipairs({ "nova:menu%-", "nova:panel%-", "nova:bar%-keys", "nova:notification%-history" }) do
+        if said:match(opens) then
+          found = found + 1
+          if not said:match("^submap nova:typing\n") then print(keys .. " has no field (nova.bind, data/hypr/lib.lua)") end
+        end
+      end
+    end
+    print(found > 25 and "done" or "only " .. found)' desktop
   [ "$output" = done ] || { echo "$output"; false; }
 }
 

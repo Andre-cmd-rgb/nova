@@ -110,6 +110,57 @@ def types_at_once(vm):
     close_all(vm)
 
 
+def panels_at_once(vm):
+    """The same for the bar's panels, as one opens in another's place too, and for the bar itself: by the keys alone, and none of them for the window below."""
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.still()
+    vm.type("cat >~/below\n")
+    for name in ("Sound panel", "Calendar", "Notifications"):
+        vm.press(name, 0)
+        for _ in range(3):
+            vm.type("zz", 0)
+            vm.key("tab", 0)
+        vm.still()
+        vm.key("escape", 0.5)
+        vm.type(name[0])
+    vm.key("super+ctrl+9", 0.3)  # no such panel
+    vm.type("9")
+
+    vm.press("Go to the bar")
+    vm.key("right")
+    vm.shot("the keys on the bar")
+    vm.key("down", 0)
+    vm.type("zz", 0)
+    vm.key("tab", 0)
+    vm.type("zz", 0)
+    vm.shot("a panel opened from the bar")
+    vm.key("escape", 0.5)
+    vm.type("B")
+
+    vm.me("printf '1234*5' | wl-copy >/dev/null 2>&1")
+    vm.press("Nova menu", 0.5)
+    vm.press("Paste", 0.5)
+    vm.key("enter", 0.5)
+    answer = vm.me("wl-paste -n", check=False)
+    vm.check("Super+V pastes into the menu over a terminal", "" if answer == "6170" else f"the clipboard holds {answer!r}")
+
+    # Round from the right to the workspaces on the left, past Nova's menu and the first.
+    vm.press("Go to the bar", 0)
+    for _ in range(7):
+        vm.key("right", 0)
+    vm.key("enter", 0.5)
+    workspace = int(vm.me("hyprctl -j activeworkspace | jq .id"))
+    vm.check("the arrows and Return pressed at once after the bar's key click what they come to", "" if workspace > 1 else "still on the first workspace")
+    vm.key("super+1", 0.5)
+
+    vm.key("enter"); vm.key("ctrl+d", 0.5)
+    got = vm.run(f"cat /home/{USER}/below; rm /home/{USER}/below").strip()
+    vm.check("what is pressed at once goes to the panels and the bar, and the window below has the keyboard back after Escape",
+             "" if got == "SCN9B" else f"the window below was given {got!r}")
+    close_all(vm)
+
+
 def tour(vm):
     vm.install()
     vm.reboot()
@@ -156,6 +207,7 @@ def tour(vm):
     vm.key("escape")
     pastes(vm)
     types_at_once(vm)
+    panels_at_once(vm)
 
     pages = vm.run("cd /usr/share/nova/shell/plugins/settings; jq -r '(.pages? // .)[].id' pages.json 2>/dev/null || sed -n 's/^PAGES=\"\\(.*\\)\"/\\1/p' /usr/lib/nova/bin/nova-settings")
     for page in pages.split():

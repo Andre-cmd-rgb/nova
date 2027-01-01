@@ -64,6 +64,7 @@ Row {
       fontFamily: group.fontFamily
       fontSize: group.fontSize
       _role: Accessible.RadioButton
+      Accessible.focused: index === group._at
 
       onClicked: group.changed(Options.valueOf(modelData))
     }

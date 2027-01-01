@@ -115,6 +115,7 @@ Card {
 
   ButtonGroup {
     visible: sheet.adding
+    name: "Kind of account"
     options: [{ value: "icloud", label: "iCloud" }, { value: "google", label: "Google" }, { value: "caldav", label: "CalDAV" },
       { value: "subscription", label: sheet.width < Style.space(420) ? "Link" : "Subscription" }]
     value: sheet.type

@@ -193,6 +193,7 @@ Column {
       }
       ButtonGroup {
         id: picker
+        name: "Battery use"
         anchors.right: parent.right
         y: head.under ? parent.height - height : (parent.height - height) / 2
         options: [{ value: "today", label: "Today" }, { value: "week", label: "Week" }]

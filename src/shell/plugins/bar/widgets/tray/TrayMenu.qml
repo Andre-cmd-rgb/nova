@@ -16,13 +16,13 @@ import "../../../../Commons/TrayKey.js" as TrayKey
 // leads back. The first level ends with Quit, which ends the app for good,
 // where nova-tray-quit can. A menu taller than the screen scrolls, with a
 // sign at each end that has more, which scrolls on while it is pointed at.
-// The keys work once the pointer has been on the card: the arrows, Return and
-// Escape.
+// The arrows, Return and Escape work it; Right opens a submenu, and the menu
+// of an icon the bar has no room for.
 //
 // It opens while the tray wants it (<wanted>) and there is something to show:
 // some apps fill their menus late. One still empty after <patience>, or
 // waiting while another card opens, is given up (<unwanted>).
-BarPopup {
+PanelSurface {
   id: root
 
   property var item: null
@@ -159,6 +159,7 @@ BarPopup {
   readonly property bool whole: !asking && !(item?.menu && level.length === 0)
   readonly property Timer soon: Timer { interval: 200 }
 
+  keys: hands
   open: wanted && !empty && (whole || !soon.running)
   padding: Style.space(6)
   // style-values: as wide as an app's own rows ask for
@@ -192,11 +193,13 @@ BarPopup {
   }
 
   PanelKeys {
+    id: hands
     anchors.fill: parent
     panel: root.host
     onStepped: (dx, dy) => {
       if (dy !== 0) root.step(dy)
       else if (dx < 0) root.ascend()
+      else if (root.overflow) root.current?.choose(Qt.RightButton)
       else if (root.current?.arrow) root.current.choose(Qt.LeftButton)
     }
     onActivated: root.current?.choose(Qt.LeftButton)
@@ -230,6 +233,8 @@ BarPopup {
       boundsBehavior: Flickable.StopAtBounds
       interactive: contentHeight > height
       ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+      TouchpadScroll { flickable: rows }
 
       Column {
         id: list

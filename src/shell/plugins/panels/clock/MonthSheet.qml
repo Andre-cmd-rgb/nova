@@ -240,8 +240,15 @@ PanelKeys {
         width: parent.width
         height: grid.height
 
+        // In whole notches: a touchpad's turns are many and small.
         WheelHandler {
-          onWheel: event => sheet.turn(-Math.sign(event.angleDelta.y))
+          property real left: 0
+          acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+          onWheel: event => {
+            const turned = Util.wheelSteps(left, event.angleDelta.y)
+            left = turned.remainder
+            if (turned.steps !== 0) sheet.turn(-turned.steps)
+          }
         }
 
         MonthGrid {

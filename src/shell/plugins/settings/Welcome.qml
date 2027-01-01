@@ -437,7 +437,7 @@ Item {
                 height: width
                 text: row.tried ? "󰗠" : "󰄰"
                 fontSize: Style.font.iconLarge
-                color: row.tried ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.25)
+                color: row.tried ? Commons.Color.accent : Commons.Color.mutedText
                 Behavior on color { ColorAnimation { duration: Style.motion.quick } }
               }
             }

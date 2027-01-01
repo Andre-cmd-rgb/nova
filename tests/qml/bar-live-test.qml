@@ -11,8 +11,9 @@ import "plugins/bar" as Parts
 // The real bar on a real screen, and then on two, with widgets of the test's
 // own: it is there once it is shown, its widgets in it; a change of shell.json
 // keeps the widgets that stay; a widget is clicked and dragged; panels open one
-// at a time and by their keys; the bar is tucked away; what a command asks
-// reaches the right copy; and a user's command runs once for every screen.
+// at a time and by their keys; the keys go along the bar; the bar is tucked
+// away; what a command asks reaches the right copy; and a user's command runs
+// once for every screen.
 ShellRoot {
   id: test
 
@@ -76,6 +77,7 @@ ShellRoot {
   component Card: Block {
     id: card
     property bool opened: false
+    onClicksChanged: open()
     function open() { bar.claimPopup(card, true); opened = true }
     function close() { bar.claimPopup(card, false); opened = false }
     function stateIpc() { return QsWindow.window.screen.name }
@@ -184,6 +186,10 @@ ShellRoot {
     same([bar.panelAt("right", 1), bar.panelAt("right", "3"), bar.panelAt("right", 4), bar.panelAt("left", 1)], ["one", "two", "", ""],
       "the keys count a section's panels")
     check(bar.openPanel("one") && !bar.openPanel("a") && !bar.openPanel("gone"), "a panel opens by its id, a widget without one does not")
+    const empty = slot("two").widget
+    empty.visible = false
+    check(!bar.openPanel("two") && bar.panelOpen("one"), "nor does one of a widget with nothing to show")
+    empty.visible = true
     same(opened(), ["one"], "the panel is open")
     bar.openPanel("nova.clock")
     same(opened(), ["nova.clock"], "another takes its place")
@@ -198,7 +204,42 @@ ShellRoot {
       same(said, "HEADLESS-1", "a command reaches a widget")
       ipc(["call", "nova.monitor", "brightness", "40"], said => {
         same(said, "", "and one the widget does not know does nothing")
-        tuck()
+        ipc(["call", "nova.bar", "keys"], () => byKeys())
+      })
+    })
+  }
+
+  // As Super+B opens it.
+  function byKeys() {
+    const card = bar.keys.data.find(child => child.host === bar.keys)
+    const on = () => bar.keys.lit?.parent.widgetId ?? ""
+    const press = key => { input.keyClick(key); return on() }
+    const held = then => waiter.when(() => card.keys.activeFocus, "the bar has the keys", then)
+    held(() => {
+      input.parent = card.contentItem
+      same(on(), "one", "the keys go to the bar, to the first widget on its right")
+      check(bar.peeks(slot("peek").widget), "  and the middle shows what it hides")
+      same([Qt.Key_Left, Qt.Key_Left, Qt.Key_Left, Qt.Key_Left, Qt.Key_Left, Qt.Key_Right, Qt.Key_Tab].map(press),
+        ["nova.clock", "peek", "a", "b", "disk", "b", "a"], "the arrows and Tab go along all of it, and round")
+      const clicks = slot("a").widget.clicks
+      same([press(Qt.Key_Down), slot("a").widget.clicks - clicks], ["a", 0], "Down does nothing on a widget with nothing to open")
+      same([press(Qt.Key_Return), slot("a").widget.clicks - clicks, bar.popup], ["", 1, null], "Return clicks one, and leaves the bar")
+      check(!card.open && !bar.peeks(slot("peek").widget), "  which is then as it was")
+      bar.keys.open()
+      held(() => {
+        press(Qt.Key_Down)
+        check(slot("one").widget.opened && bar.popup === slot("one").widget && !bar.keys.opened, "Down opens a widget's panel, in the place of the cursor")
+        bar.closePanel("one")
+        bar.keys.open()
+        held(() => {
+          same([press(Qt.Key_Escape), bar.popup], ["", null], "Escape leaves the bar")
+          bar.keys.open()
+          const under = slot("one").widget
+          under.visible = false
+          check(!bar.keys.opened, "and so does the widget under the cursor as it goes")
+          under.visible = true
+          tuck()
+        })
       })
     })
   }
@@ -210,6 +251,9 @@ ShellRoot {
       waiter.when(() => bar.tucked, "the bar hides", () => {
         check(strip.visible && strip.margins.top === -bar.thickness && strip.exclusionMode === ExclusionMode.Ignore,
           "a hidden bar is past the screen's edge, and its room is the windows'")
+        bar.keys.open()
+        check(strip.margins.top === 0 && strip.exclusionMode === ExclusionMode.Ignore, "  but out, over them, while the keys are on it")
+        bar.keys.close()
         command.go(["rm", flag], () => ipc(["call", "nova.bar", "syncHidden"], () =>
           waiter.when(() => !bar.tucked && strip.margins.top === 0 && strip.exclusionMode === ExclusionMode.Auto, "and comes back", two)))
       })))

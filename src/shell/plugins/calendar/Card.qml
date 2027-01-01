@@ -92,6 +92,8 @@ FocusScope {
       interactive: contentHeight > height
       clip: interactive
 
+      TouchpadScroll { z: -1; flickable: scroll }
+
       Column {
         id: form
         width: scroll.width

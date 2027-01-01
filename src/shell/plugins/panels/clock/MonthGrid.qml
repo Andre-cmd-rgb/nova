@@ -147,6 +147,7 @@ Row {
         Accessible.role: Accessible.Button
         Accessible.name: grid.english.toString(Model.noonOf(key), "dddd, MMMM d") + (modelData.today ? ", today" : "") + (grid.panel.busy[key] === true ? ", busy" : "")
         Accessible.selected: key === grid.panel.chosen
+        Accessible.focused: key === grid.panel.chosen
         Accessible.onPressAction: grid.panel.choose(key)
 
         TapHandler {

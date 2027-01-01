@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import qs.Ui
 import "lib"
 import "plugins/bar" as Parts
@@ -131,6 +132,9 @@ ShellRoot {
     const spots = Math.floor(row.children[0].width)
     for (let x = 0; x < spots; x++) input.mouseClick(row, x, 2)
     same([asked.length, Array.from(new Set(asked))], [spots, ["1", "2", "3", "4", "5"]], "a click between two workspaces goes to one of them")
+    const empty = row.children[0].children.find(button => button.text === "3")
+    const paper = Qt.color("#faf4ed"), ink = Qt.color("#575279")
+    check(Util.contrast(Qt.tint(paper, Qt.alpha(ink, empty.opacity)), paper) >= 3, "the number of one with no windows is faint, and is seen in Rosé Pine too")
     names()
   }
 
