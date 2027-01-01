@@ -375,7 +375,12 @@ ShellRoot {
         key(Qt.Key_A, "a")
       },
       until(() => win.findInput.text === "a" && win.chosenPaths.length === 0, "finding passes over them too"),
-      () => win.findInput.text = "",
+      () => win.findInput.accepted(),
+      run("sleep 0.5"),
+      () => {
+        same([!!win, test.heard], [true, []], "and Return there, with none found, does not choose the whole folder")
+        win.findInput.text = ""
+      },
       until(() => win.count() > 8, "all again"),
       () => win.accept()
     ], answered(answer([test.scratch]), "with none chosen, the folder shown"),

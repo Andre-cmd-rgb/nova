@@ -634,7 +634,8 @@ FloatingWindow {
             visible: !win.locating
             placeholderText: "Find here"
             Accessible.name: "Find in this folder"
-            onAccepted: win.open(win.at)
+            // With nothing found, not the folder itself.
+            onAccepted: if (win.at >= 0) win.open(win.at)
           }
 
           Tool {
