@@ -148,7 +148,7 @@ FloatingWindow {
     property var paths: []
     onAnswered: text => {
       const say = Model.linkCheck(text, paths, win.home, win.mode, win.places)
-      if (say.question) sheet.ask(say.question, say.yes, 0, () => win.answerNow(say.answer))
+      if (say.question) sheet.ask(say.question, say.yes, () => win.answerNow(say.answer))
       else if (say.refused) win.message = say.refused
       else win.answerNow(say.answer)
     }
@@ -238,7 +238,7 @@ FloatingWindow {
       } else if (why === "save") {
         if (kind === "") win.answer([path])
         else sheet.ask("“" + Model.baseName(path) + "” already exists in “" + (Model.baseName(win.folder) || "/") + "”. Replace it?",
-          "Replace", 1, () => win.answer([path]))
+          "Replace", () => win.answer([path]))
       } else if (kind === "") {
         win.message = "There is no such file or folder."
       } else if (win.picksFolders) {
@@ -1031,11 +1031,12 @@ FloatingWindow {
       anchors.fill: parent
 
       property var then: null
+      // Return once too often keeps what there is.
+      startOn: 0
 
-      function ask(what, word, first, done) {
+      function ask(what, word, done) {
         question = what
         yes = word
-        startOn = first
         then = done
         asking = true
         forceActiveFocus()

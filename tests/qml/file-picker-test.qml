@@ -328,7 +328,7 @@ ShellRoot {
       until(() => win.confirm.asking, "a file there already is asked about"),
       picture("picker-replace"),
       () => {
-        same(win.confirm.question, "“a.txt” already exists in “scratch”. Replace it?", "by its name")
+        same([win.confirm.question, win.confirm.choice], ["“a.txt” already exists in “scratch”. Replace it?", 0], "by its name, on Cancel")
         key(Qt.Key_Escape)
         same([win.confirm.asking, win.done, win.nameInput.activeFocus], [false, false, true], "Esc keeps it, and the name has the keys")
         win.startNaming()
@@ -356,7 +356,10 @@ ShellRoot {
         win.accept()
       },
       until(() => win.confirm.asking, "asked again"),
-      () => key(Qt.Key_Return)
+      () => {
+        key(Qt.Key_Tab)
+        key(Qt.Key_Return)
+      }
     ], answered(answer([at("a.txt")], 1, { encoding: "latin1", bom: "true" }), "Replace answers, with the app's own options"))
   }
 
