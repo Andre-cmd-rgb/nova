@@ -362,7 +362,7 @@ impl<'a> CalendarSync<'a> {
         Ok((changed, gone))
     }
 
-    /// None where the server no longer takes the token.
+    /// None where the server no longer takes the token, or fails at this.
     fn changes_since_token(&mut self) -> Result<Option<Changes>, SyncError> {
         let href = self.href();
         let mut token = self.state.fields.text("token").to_string();
@@ -375,7 +375,7 @@ impl<'a> CalendarSync<'a> {
                 escape(&token)
             );
             let resp = self.http().xml("REPORT", &href, &body, "1")?;
-            if matches!(resp.status, 400 | 403 | 409) {
+            if resp.status != 207 && resp.status != 401 {
                 return Ok(None);
             }
             check(&resp)?;

@@ -1159,6 +1159,25 @@ fn a_listing_with_nothing_in_it_deletes_nothing() {
 }
 
 #[test]
+fn a_server_that_fails_at_sync_collection_is_read_by_its_listing() {
+    let pc = Pc::new("sync-fails");
+    let server = Server::new();
+    let phone = Phone::new(&server);
+    phone.event("home", "a", "A");
+    pc.add(&server);
+    pc.sync();
+    for (status, uid) in [(501, "b"), (410, "c")] {
+        server.fake.state().sync_fails = Some(status);
+        phone.event("home", uid, uid);
+        pc.sync();
+        pc.check(
+            pc.items("Home").contains(uid) && pc.status_of(&pc.account()).text("state") == "ok",
+            format!("sync-collection answered {status}: the calendar still syncs"),
+        );
+    }
+}
+
+#[test]
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
     let server = Server::of(Some("me@icloud.com"), Some("abcd-efgh-ijkl-mnop"), None);
