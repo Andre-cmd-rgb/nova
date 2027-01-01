@@ -94,7 +94,7 @@ ShellRoot {
       Section {
         id: listed
         Item { readonly property bool settingsRow: true; width: parent.width; height: 56 }
-        Item { id: printer; readonly property bool settingsRow: true; property real textX: 40; property bool lit: false; width: parent.width; height: 56 }
+        Item { id: printer; readonly property bool settingsRow: true; property real textX: 40; property bool lit: false; property bool found: false; width: parent.width; height: 56 }
         Line {
           id: byDefault
           label: "Default printer"
@@ -207,30 +207,25 @@ ShellRoot {
     })
   }
 
-  // The row a search opened (the section's found) hides them as a row lit
+  // The row a search opened (its found) hides them as a row lit
   // does, and is lit itself, inside the frame.
   function found() {
     check(true, "unlit, they are back")
-    listed.found = printer
+    printer.found = true
     const cut = () => cutsOf(listed)
     const light = group(listed).children.find(c => c.objectName === "found")
     waiter.when(() => !cut()[0].visible && !cut()[1].visible && light.opacity === 1, "a row a search opened is lit, without the hairlines next to it", () => {
       const at = light.mapToItem(printer, 0, 0)
       check(at.x >= 0 && at.y >= 0 && at.x + light.width <= printer.width && at.y + light.height <= printer.height, "inside the row")
-      listed.found = null
-      waiter.when(() => cut().every(h => h.visible) && !light.visible, "and they are back after", failing)
-    })
-  }
-
-  // A change that failed says so under its section.
-  function failing() {
-    const before = grouped.height
-    grouped.failure = "Could not set the speed."
-    waiter.when(() => grouped.height > before && textIn(grouped, "Could not set the speed."), "a failure shows under the group", () => {
-      const said = textIn(grouped, "Could not set the speed.")
-      check(Math.abs(leftIn(grouped, said) - leftIn(grouped, note)) < 0.5, "in the text's column")
-      console.log("DONE")
-      Qt.quit()
+      printer.found = false
+      waiter.when(() => cut().every(h => h.visible) && !light.visible, "and they are back after", () => {
+        listed.found = true
+        waiter.when(() => light.opacity === 1, "a section a search opened is lit", () => {
+          check(light.width === group(listed).width && light.height === group(listed).height, "all of it")
+          console.log("DONE")
+          Qt.quit()
+        })
+      })
     })
   }
 }

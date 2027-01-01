@@ -7,6 +7,7 @@ import qs.Commons
 Item {
   id: block
   property bool joined: false
+  property bool found: false
   property alias spacing: pieces.spacing
   default property alias content: pieces.data
 

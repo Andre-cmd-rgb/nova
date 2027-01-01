@@ -48,7 +48,7 @@ Column {
     onExited: code => {
       const files = chosen.text.split("\n").filter(Boolean)
       if (code === 0 && files.length) root.run(["nova-theme", "bg", "add", "--set", "--"].concat(files), null)
-      else if (code > 1) background.failure = Util.failureText(wrong.text, "Could not open the file picker.")
+      else if (code > 1) refused.text = Util.failureText(wrong.text, "Could not open the file picker.")
     }
   }
 
@@ -90,13 +90,13 @@ Column {
   }
 
   Section {
-    id: background
     title: "BACKGROUND"
     Tiles {
       objectName: "ours"
       across: 4
       Repeater { model: root.ours; delegate: Picture {} }
     }
+    Failure { id: refused }
     footer: Row {
       anchors.right: parent.right
       spacing: Style.space(8)
@@ -114,7 +114,7 @@ Column {
         tabStop: true
         enabled: !picking.running
         onClicked: {
-          background.failure = ""
+          refused.text = ""
           picking.running = true
         }
       }

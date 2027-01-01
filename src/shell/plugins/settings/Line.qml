@@ -16,6 +16,8 @@ Item {
   property string label: ""
   property string detail: ""
   property bool joined: false
+  // Lit by a search that opened it (Section.qml).
+  property bool found: false
   property string icon: ""
   property bool app: false
   default property alias control: slot.data

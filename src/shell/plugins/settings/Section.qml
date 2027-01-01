@@ -21,10 +21,9 @@ Column {
   property alias title: header.text
   default property alias content: rows.data
   property alias footer: under.data
-  // Why a change made here failed; "" for none. Settings sets it.
-  property string failure: ""
-  // The row a search opened, lit while it is this, or the section itself.
-  property Item found: null
+  // Lit by a search that opened it, as a row of it is that is `found`.
+  property bool found: false
+  readonly property Item _foundRow: Array.from(rows.children).find(row => row.found === true) || null
 
   readonly property bool framed: rows.held > 0
   readonly property var _frame: Border.controlSpec("normal", Commons.Color.foreground, Commons.Color.accent)
@@ -50,7 +49,7 @@ Column {
 
   // A row chosen (Printers') or found has no hairline next to it.
   function _lit(row) {
-    return !!row && (row.lit === true || row === section.found)
+    return !!row && (row.lit === true || row.found === true)
   }
 
   width: parent ? parent.width : 0
@@ -73,25 +72,21 @@ Column {
 
     Rectangle {
       id: light
-      // The last one found, which fades once none is.
+      readonly property bool lit: section.found || section._foundRow !== null
+      // The row lit last, while it fades; null for the whole group.
       property Item row: null
-      readonly property bool whole: !row || row.parent !== rows
-      readonly property real gap: whole ? 0 : Style.smallRadius
+      onLitChanged: if (lit) row = section._foundRow
+      readonly property real gap: row ? Style.smallRadius : 0
       objectName: "found"
-      x: whole ? 0 : group.inset.left + gap
-      y: whole ? 0 : rows.y + row.y + gap
-      width: whole ? group.width : rows.width - 2 * gap
-      height: whole ? group.height : row.height - 2 * gap
-      radius: whole ? group.radius : Style.smallRadius
+      x: row ? group.inset.left + gap : 0
+      y: row ? rows.y + row.y + gap : 0
+      width: row ? rows.width - 2 * gap : group.width
+      height: row ? row.height - 2 * gap : group.height
+      radius: row ? Style.smallRadius : group.radius
       color: Style.selectedFill
-      opacity: section.found ? 1 : 0
+      opacity: lit ? 1 : 0
       visible: opacity > 0
-      Behavior on opacity { NumberAnimation { duration: section.found ? Style.motion.quick : Style.motion.fade } }
-
-      Connections {
-        target: section
-        function onFoundChanged() { if (section.found) light.row = section.found }
-      }
+      Behavior on opacity { NumberAnimation { duration: light.lit ? Style.motion.quick : Style.motion.fade } }
     }
 
     Column {
@@ -132,15 +127,5 @@ Column {
     topPadding: section._footed ? Style.space(8) : 0
     spacing: Style.space(4)
     onPositioningComplete: section._footed = Array.from(children).some(child => child.visible && child.height > 0)
-  }
-
-  Caption {
-    x: section.textInset
-    width: Math.max(0, parent.width - section.textInset - section._textInsetRight)
-    topPadding: Style.space(8)
-    visible: text !== ""
-    text: section.failure
-    color: Commons.Color.urgent
-    Accessible.role: Accessible.AlertMessage
   }
 }

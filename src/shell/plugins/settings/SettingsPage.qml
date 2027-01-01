@@ -114,12 +114,12 @@ Column {
 
   // The section last used, by the pointer or the keys: a change that fails
   // says so under it.
-  property Section touched: null
-  property Section blamed: null
+  property Item touched: null
+  readonly property Item blamed: settings.failure === "" ? null : settings.failedAt
 
   function sectionOf(item) {
     while (item && item !== page) {
-      if (item instanceof Section) return item
+      if (item.framed !== undefined) return item
       item = item.parent
     }
     return null
@@ -144,13 +144,12 @@ Column {
     if (at) touched = at
   }
 
-  Connections {
-    target: page.settings
-    function onFailureChanged() {
-      if (page.blamed) page.blamed.failure = ""
-      page.blamed = page.settings.failure === "" ? null : page.settings.failedAt
-      if (page.blamed) page.blamed.failure = page.settings.failure
-    }
+  Failure {
+    parent: page.blamed
+    leftPadding: page.blamed ? page.blamed.textInset : 0
+    rightPadding: leftPadding
+    topPadding: Style.space(8)
+    text: page.blamed ? page.settings.failure : ""
   }
 
   // ---- what shows

@@ -16,7 +16,9 @@ QtObject {
 
   property var target: null
   property string label: ""
-  property Item section: null
+  // Whether the page showed it, and what was lit for it.
+  property bool seen: false
+  property Item lit: null
   // Where the page was scrolled to for it; null once the user scrolls.
   property var at: null
 
@@ -30,12 +32,28 @@ QtObject {
   }
 
   function stop() {
-    if (section) section.found = null
-    section = null
+    light(null)
+    seen = false
     target = null
     note = ""
     patience.stop()
     fading.stop()
+  }
+
+  function light(item) {
+    if (lit) lit.found = false
+    lit = item
+    if (item) item.found = true
+  }
+
+  // What lights for <hit>: the row it is in, or its section.
+  function lightOf(hit) {
+    let row = null
+    for (let item = hit; item; item = item.parent) {
+      if (item.settingsRow === true && "found" in item) row = item
+      if (item.framed !== undefined) return row || ("found" in item ? item : null)
+    }
+    return null
   }
 
   function place() {
@@ -43,15 +61,9 @@ QtObject {
     Search.layOut(page)
     const hit = Search.targetIn(page, target)
     if (!hit) return
-    let row = hit
-    let home = hit
-    while (home && !(home instanceof Section)) {
-      if (home.settingsRow === true) row = home
-      home = home.parent
-    }
-    if (home && !section) {
-      section = home
-      home.found = row
+    if (!seen) {
+      seen = true
+      light(lightOf(hit))
       fading.restart()
     }
     if (at === null) return
@@ -71,15 +83,13 @@ QtObject {
   property Timer patience: Timer {
     interval: 1500
     onTriggered: {
-      if (!reveal.section) reveal.note = "“" + reveal.label + "” is not here now: it shows only when it applies."
+      if (!reveal.seen) reveal.note = "“" + reveal.label + "” is not here now: it shows only when it applies."
       reveal.target = null
     }
   }
 
   property Timer fading: Timer {
     interval: Style.motion.beat
-    onTriggered: {
-      if (reveal.section) reveal.section.found = null
-    }
+    onTriggered: reveal.light(null)
   }
 }

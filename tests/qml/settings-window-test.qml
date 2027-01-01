@@ -106,12 +106,13 @@ ShellRoot {
   function fails() {
     refusals.setText("1\n")
     const section = part => { while (part && part.framed === undefined) part = part.parent; return part }
+    const said = () => text("That did not work")
     const top = label => row(label).mapToItem(null, 0, 0).y
     waiter.when(() => top("CPU") > top("Transparent"), "its rows one under another", () => {
       hand.mouseClick(row("CPU"))
       same(row("CPU").checked, true, "a click shows the change at once")
-      waiter.when(() => row("CPU") && !row("CPU").checked && section(row("CPU")).failure !== "", "one that fails goes back, and says so under its section", () => {
-        same(section(row("Transparent")).failure, "", "and under no other")
+      waiter.when(() => row("CPU") && !row("CPU").checked && said() && section(said()) === section(row("CPU"))
+        && said().mapToItem(null, 0, 0).y > top("CPU"), "one that fails goes back, and says so under its section", () => {
         const before = readCount().length
         settings.close()
         settings.open(JSON.stringify({ page: "bar" }))

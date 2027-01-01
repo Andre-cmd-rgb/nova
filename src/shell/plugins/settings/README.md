@@ -42,8 +42,8 @@ stops the scan once the page is gone.
 
 It is made of `Section`, with a `title` in capitals, holding `Line`, `Toggle`
 and `Block` rows; a note or an adding button is the section's `footer`.
-Details and questions go in a `SettingsSheet`. Sections stand
-`Style.space(22)` apart.
+Details and questions go in a `SettingsSheet`, and why something the view ran
+itself failed in a `Failure`. Sections stand `Style.space(22)` apart.
 
 The search reads titles, labels, details and options written as plain text in
 the QML (`SettingsSearch.js`). A view whose rows come as it runs names a
