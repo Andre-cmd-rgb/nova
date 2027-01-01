@@ -5,7 +5,7 @@ import signal
 import subprocess
 import time
 
-from desktop import CORES, PASSWORD, PERSON, crash, processes, read, run, ticks, wait
+from desktop import CORES, PASSWORD, PERSON, Broken, crash, processes, read, run, ticks, wait
 from services import SERVICES, Service
 
 from . import close_all, scenario
@@ -142,31 +142,73 @@ def killed_often(desk, trial):
     time.sleep(3)
 
 
-@scenario("every helper of the session killed", allow=[r"[Ss]cheduled restart|Main process exited|Failed with result|killed|[Pp]ipe[Ww]ire|pipewire|wireplumber|portal|pulse"], grows=90)
+RESTARTS = [r"[Ss]cheduled restart|[Ss]tart request repeated|Failed to start|Main process exited|Failed with result|killed|[Pp]ipe[Ww]ire|pipewire|wireplumber|portal|pulse"]
+
+
+def about(desk, unit, what):
+    return desk.person("systemctl", "--user", "show", "-p", what, "--value", unit).stdout.strip()
+
+
+def pid(desk, unit):
+    return int(about(desk, unit, "MainPID") or 0)
+
+
+def heard(desk):
+    """Whether there is sound, and the shell's volume keys turn it."""
+    def volume():
+        found = re.search(r"Volume: ([\d.]+)", desk.person("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@", timeout=3).stdout)
+        return float(found[1]) if found else None
+    before = volume()
+    if before is None:
+        return False
+    desk.ipc("keys", "volume", "-5" if before > 0.5 else "5")
+    return wait(lambda: volume() not in (None, before), 1.5, 0.1)
+
+
+@scenario("the sound breaks, and comes back", allow=RESTARTS)
+def sound(desk, trial):
+    """By itself: systemd gives a program up that it started five times in ten
+    seconds, and then there would be none until the next login."""
+    if not wait(lambda: heard(desk), 15, 0.3):
+        raise Broken("there is no sound to break, or the volume keys do not turn it")
+    for what, unit, times in (("WirePlumber crashed", "wireplumber.service", 1), ("PipeWire crashed", "pipewire.service", 1),
+                              ("WirePlumber crashed six times in a row", "wireplumber.service", 6)):
+        time.sleep(11)  # systemd counts anew
+        for _ in range(times):
+            number = wait(lambda: pid(desk, unit), 3, 0.05)
+            if number:
+                os.kill(number, signal.SIGSEGV)
+                wait(lambda: pid(desk, unit) != number, 5, 0.02)
+        began = time.monotonic()
+        back = wait(lambda: heard(desk), 45, 0.3)
+        trial.note(f"{what}: " + (f"sound after {time.monotonic() - began:.1f} s" if back else "no sound"))
+        trial.check(back, f"{what}, and there is no sound 45 s later: {unit} is {about(desk, unit, 'ActiveState')}, {about(desk, unit, 'Result')}")
+        if not back:
+            desk.person("systemctl", "--user", "reset-failed")
+            desk.person("systemctl", "--user", "start", "pipewire.service", "wireplumber.service")
+            trial.check(wait(lambda: heard(desk), 20, 0.3), "nor once they were started by hand: the shell does not find it again")
+    drop_cores(("wireplumber", "wp-", "pipewire", "(wireplumber)", "(pipewire)"))  # in brackets as systemd starts them
+
+
+@scenario("every helper of the session killed", allow=RESTARTS, grows=90)
 def helpers(desk, trial):
     def units():
         listed = desk.person("systemctl", "--user", "list-units", "--type=service", "--state=active", "--plain", "--no-legend").stdout
         names = [line.split()[0] for line in listed.splitlines()]
         return [name for name in names if re.match(r"nova-|pipewire|wireplumber|xdg-desktop-portal|hypr", name)]
 
-    def about(unit, what):
-        return desk.person("systemctl", "--user", "show", "-p", what, "--value", unit).stdout.strip()
-
-    def pid(unit):
-        return int(about(unit, "MainPID") or 0)
-
-    found = [(unit, pid(unit)) for unit in units()]
+    found = [(unit, pid(desk, unit)) for unit in units()]
     trial.note("killed: " + ", ".join(unit for unit, number in found if number))
     trial.check(any(unit.startswith("nova-sessiond") for unit, _ in found), "nova-sessiond does not run")
     for how in (signal.SIGKILL, signal.SIGABRT):  # Rust takes a SIGSEGV from outside for nothing
         for unit, number in found:
-            number = pid(unit)
+            number = pid(desk, unit)
             if not number:
                 continue
             os.kill(number, how)
-            back = wait(lambda: pid(unit) not in (0, number), 12, 0.2)
-            trial.check(back or about(unit, "TriggeredBy") or about(unit, "BusName"),
-                        f"{unit} does not come back after {how.name}: {about(unit, 'ActiveState')}, {about(unit, 'Result')}, {about(unit, 'NRestarts')} restarts")
+            back = wait(lambda: pid(desk, unit) not in (0, number), 12, 0.2)
+            trial.check(back or about(desk, unit, "TriggeredBy") or about(desk, unit, "BusName"),
+                        f"{unit} does not come back after {how.name}: {about(desk, unit, 'ActiveState')}, {about(desk, unit, 'Result')}, {about(desk, unit, 'NRestarts')} restarts")
     drop_cores()
     # Helpers the shell runs itself.
     shell = desk.shell()
@@ -229,9 +271,10 @@ def services(desk, trial):
         time.sleep(3)
         look(service.name, "mad")
         service.stop()
-    time.sleep(1)
-    # WirePlumber reads BlueZ too, and has not Nova's patience.
-    drop_cores("wireplumber")
+    # WirePlumber reads BlueZ too, and has not Nova's patience: it may crash,
+    # its threads by names of their own, but the sound comes back.
+    trial.check(wait(lambda: heard(desk), 45, 0.3), f"there is no sound 45 s after the services answered nonsense: wireplumber.service is {about(desk, 'wireplumber.service', 'Result')}")
+    drop_cores(("wireplumber", "wp-"))
 
 
 @scenario("services that come after the login", allow=LINKS, login={}, restore=all_gone, grows=90)

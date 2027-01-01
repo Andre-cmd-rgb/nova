@@ -261,6 +261,22 @@ def sleep(desk, trial):
     window.terminate()
 
 
+@scenario("asleep right after the right password", allow=SLEEP + GONE)
+def at_once(desk, trial):
+    """A lid shut just after Return: what was typed before a sleep does not
+    open the lock in it, or whoever wakes the computer has the desktop."""
+    for pause in (0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3):
+        lock(desk)
+        desk.type(PASSWORD)
+        time.sleep(pause)
+        suspend()
+        trial.check(wait(asleep, 10, 0.02), "the computer did not go to sleep")
+        trial.check(held(desk) and not wait(lambda: not held(desk), 1.3, 0.02), f"a sleep {pause:.2f} s after the password is one without a lock")
+        wait(lambda: not asleep(), 5)
+        if held(desk):
+            unlock(desk, trial)
+
+
 @scenario("locks, sleeps and wakes in every order", allow=SLEEP + GONE)
 def orders(desk, trial):
     """Whatever came before, a computer that sleeps is locked, and a lock opens."""
@@ -274,10 +290,13 @@ def orders(desk, trial):
         for _ in range(4):
             word = trial.random.choice([*hands, "sleep"])
             said.append(word)
+            # This sleep stops no program: nobody types in one, or starts another.
+            if word in ("sleep", "password"):
+                wait(lambda: not asleep(), 5)
             hands[word]()
             if word == "sleep" and wait(asleep, 5, 0.02):
                 slept += 1
-                trial.check(held(desk), "asleep and not locked after: " + ", ".join(said))
+                trial.check(held(desk) and not wait(lambda: not held(desk), 0.5), "asleep and not locked after: " + ", ".join(said))
             time.sleep(trial.random.choice([0, 0.05, 0.3, 1]))
         wait(lambda: not asleep(), 5)
         desk.ipc("lock", "hidePreview")
