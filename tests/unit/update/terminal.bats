@@ -73,7 +73,8 @@ in_terminal() { script -qec "$REPO_ROOT/src/update/nova-update" /dev/null | sed 
   grep -F ' 50 %  Installing 1 of 2: a' "$SCRATCH/screen"
   grep -F '━━━' "$SCRATCH/screen"
   grep -F "Update the AUR's packages too, with paru?" "$SCRATCH/screen"
-  grep -F 'PARU -Sua' "$SCRATCH/screen"
+  # Another program is called nova there.
+  grep -F 'PARU -Sua --ignore nova,' "$SCRATCH/screen"
   echo n | in_terminal >"$SCRATCH/screen"
   fails grep -F 'PARU' "$SCRATCH/screen"
 }

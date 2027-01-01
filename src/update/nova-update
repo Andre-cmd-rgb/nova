@@ -83,7 +83,7 @@ if ((status == 0)) && $live && [[ -t 0 ]] && nova-update-check --json | jq -e 'a
     command -v "$helper" >/dev/null || continue
     echo
     read -r -p "Update the AUR's packages too, with $helper? Nobody checks them but you. [y/N] " answer || answer=''
-    [[ $answer != [yY]* ]] || "$helper" -Sua || status=$?
+    [[ $answer != [yY]* ]] || "$helper" -Sua --ignore nova,nova-wallpapers,nova-keyring,nova-dictation || status=$?
     break
   done
 fi

@@ -187,7 +187,10 @@ aur() {
   fi
   for helper in paru yay; do
     command -v "$helper" >/dev/null || continue
-    timeout 60 "$helper" -Qua --color never </dev/null 2>/dev/null | awk '$3 == "->" && !/\[/ { print $1, $2, $4 }' >aur || true
+    # The AUR's `nova` is another program. Installed from a file, Nova is taken
+    # for an old one of it.
+    timeout 60 "$helper" -Qua --color never </dev/null 2>/dev/null |
+      awk '$3 == "->" && !/\[/ && $1 !~ /^nova(-(wallpapers|keyring|dictation))?$/ { print $1, $2, $4 }' >aur || true
     return
   done
 }
