@@ -45,6 +45,8 @@ mkdir -p /etc/systemd/system/seatd.service.d
 printf '[Service]\nEnvironment=SEATD_VTBOUND=0\nExecStart=\nExecStart=seatd -g video\n' >/etc/systemd/system/seatd.service.d/perf.conf
 systemctl enable --quiet nova-login seatd NetworkManager bluetooth power-profiles-daemon
 systemctl set-default --quiet graphical.target
+# Twice a day, at a minute of chance: within some runs, and not within others.
+systemctl --global mask --quiet nova-update-check.timer
 # The runner's own business.
 systemctl mask --quiet systemd-udevd.service systemd-udevd-kernel.socket systemd-udevd-control.socket systemd-udev-trigger.service \
   systemd-networkd.service systemd-resolved.service getty@.service console-getty.service systemd-modules-load.service \
