@@ -83,6 +83,19 @@ ended() { # phase back
   [ "$(calls nova-notification-send)" -eq 1 ]
 }
 
+@test "that word goes once the update was finished, in a terminal say" {
+  echo linux >"$NOVA_UPDATE_UNFINISHED"
+  stub nova-notification-send 'echo 7'
+  stub busctl 'echo "busctl $*" >>"$CALLS"; [[ $* != *GetNameOwner* ]] || echo "s \":1.34\""'
+  after
+  after
+  [ "$(calls CloseNotification)" -eq 0 ]
+  rm "$NOVA_UPDATE_UNFINISHED"
+  after
+  after
+  [ "$(calls '^busctl .*call :1\.34 .*CloseNotification u 7$')" -eq 1 ]
+}
+
 @test "one that failed, and said so, is not said to be cut off too" {
   echo linux >"$NOVA_UPDATE_UNFINISHED"
   touch -d '1 minute ago' "$NOVA_UPDATE_UNFINISHED"

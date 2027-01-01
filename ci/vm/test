@@ -373,6 +373,8 @@ def power_cut(vm):
     begin_update(vm)
     cut_at_the_last_hooks(vm, "/run/nova-update/progress")
     vm.log_in()
+    told = f"grep -q 'An update was cut off' /run/user/$(id -u {USER})/nova/notifications/rows.json"
+    vm.wait(told, 30, "a word on the update that was cut off")
     vm.run("nmcli networking off")  # its modules might be among those that went
     begin_update(vm)
     vm.wait("grep -q '\"phase\":\"\\(done\\|failed\\)\"' /run/nova-update/progress", 400, "the end of the update")
@@ -380,6 +382,7 @@ def power_cut(vm):
     vm.run("nmcli networking on")
     vm.check("the update ends well, without a network", "" if vm.ok("jq -e '.phase == \"done\"' /run/nova-update/last") else vm.run("cat /run/nova-update/last"))
     vm.check("its packages are whole", vm.run(f"pacman -Qkq {names}; pacman -Dk | grep -v '^No'", check=False))
+    vm.wait(f"! {told}", 30, "the word on it to go")
     vm.check("nothing is left to finish", vm.run("cat /var/lib/nova/update-unfinished 2>/dev/null", check=False))
     no_older_kernel(vm, running)
     close_all(vm)
