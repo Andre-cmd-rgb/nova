@@ -79,6 +79,7 @@ depends=(
   curl
   dconf
   diffutils
+  fakeroot # new lists of packages, without touching pacman's
   fontconfig
   glib2
   jq

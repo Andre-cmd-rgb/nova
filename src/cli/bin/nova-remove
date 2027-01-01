@@ -14,6 +14,7 @@
 ((EUID != 0)) || export PATH=/usr/bin
 set -euo pipefail
 
+bin=/usr/lib/nova/bin
 state=/var/lib/nova/install
 screen=/etc/systemd/system/display-manager.service
 
@@ -43,9 +44,9 @@ plan() {
   say "  ${#names[@]} packages go, which came with it and nothing else needs:"
   { printf '%s, ' "${told[@]}"; printf 'and %s that these need\n' $((${#names[@]} - ${#told[@]})); } |
     fold -sw 66 | sed "s/^/      $soft/; s/ *\$/$off/"
-  kept=$(nova-home list 2>/dev/null | wc -l) || true
+  kept=$("$bin/nova-home" list 2>/dev/null | wc -l) || true
   ((kept == 0)) || say "  files of yours that Nova changed come back as they were: $kept"
-  [[ $(nova login status 2>/dev/null) != on* ]] || say '  the login this computer had before comes back'
+  [[ $("$bin/nova-login" status 2>/dev/null) != on* ]] || say '  the login this computer had before comes back'
   [[ ! -e /etc/pacman.d/nova-mirrorlist ]] || say "  pacman forgets Nova's repository and key"
   echo
   if [[ -n $purge ]]; then
@@ -66,7 +67,7 @@ agreed() {
 # --- As root --------------------------------------------------------------
 
 packages() {
-  local mine guarded=() files name failed=''
+  local mine guarded=() units files failed=''
   # What was here before Nova stays, also where nothing asks for it any more:
   # as if installed by hand, for as long as this takes.
   while mapfile -t mine < <(going | grep -xFf <(before packages)) && ((${#mine[@]})); do
@@ -75,11 +76,14 @@ packages() {
   done
   files=$(going | xargs pacman -Qlq)
   leftovers <<<"$files"
-  while read -r name; do systemctl disable "$name" || true; done < <(before units)
+  mapfile -t units < <(before units)
+  ((${#units[@]} == 0)) || systemctl disable "${units[@]}" || true
   # In a session of its own: no Ctrl+C or closed window leaves half of it.
   setsid -w pacman -Rnsu --noconfirm "${list[@]}" || failed=yes
   ((${#guarded[@]} == 0)) || pacman -D --asdeps "${guarded[@]}"
-  [[ -z $failed ]]
+  [[ -n $failed ]] || return 0
+  ((${#units[@]} == 0)) || systemctl enable "${units[@]}"
+  return 1
 }
 
 # The accounts and the folders that the packages going, whose files are on
@@ -110,12 +114,12 @@ leftovers() {
 sweep() {
   local name folder
   # Without install.sh's notes nobody can say whose these are.
-  [[ -s $state/folders ]] || return 0
+  [[ -s $state/packages ]] || return 0
   for name in "${accounts[@]}"; do userdel -f "$name" || true; done
   for name in "${groups[@]}"; do ! getent group "$name" >/dev/null || groupdel "$name" || true; done
   for folder in "${folders[@]}"; do
     [[ $folder =~ ^/var/(lib|cache|log)/[A-Za-z0-9] && $folder != *..* && -d $folder ]] || continue
-    grep -qxF -- "$folder" "$state/folders" || rm -rf -- "$folder"
+    grep -qxF -- "$folder" "$state/folders" || pacman -Qqo "$folder" || rm -rf -- "$folder"
   done
 }
 
@@ -147,7 +151,8 @@ as_root() {
   log=$(mktemp /tmp/nova-remove.XXXXXX)
   tools=$(mktemp -d /run/nova-remove.XXXXXX)
   chmod 755 "$tools"
-  cp /usr/lib/nova/bin/nova-home "$tools/"
+  chmod 644 "$log"
+  cp "$bin/nova-home" "$tools/"
   exec 3>&1 >>"$log" 2>&1
   trap ':' INT HUP
   echo >&3

@@ -19,15 +19,15 @@ never() { ! "$@" || wrong "not: $*"; }
 failed=''
 
 # Every file but what only says when something ran: caches, logs, pacman's own
-# notes, and the indexes its hooks make again. And but what pacman leaves of a
-# package in this container, which lacks the translations of all: their
-# folders, empty, and a link of ldconfig's.
+# notes, and the indexes its hooks make again. Of /usr the folders are left out
+# too: this container has no translations, and pacman leaves their folders.
+# libvsscript.so is a link of ldconfig's.
 computer() {
   local skip=(-path /proc -o -path /sys -o -path /dev -o -path /tmp -o -path /run -o -path /__w -o -path /__e -o -path /github
     -o -path "$here" -o -path /root -o -path /repo -o -path /var/cache/pacman -o -path /var/lib/pacman -o -path /var/log/pacman.log
-    -o -path /etc/pacman.d/gnupg -o -path /var/cache/ldconfig -o -name '*.cache' -o -name '*-' -o -path '/usr/*' -type d -empty -o -name libvsscript.so)
+    -o -path /etc/pacman.d/gnupg -o -path /var/cache/ldconfig -o -name '*.cache' -o -name '*-' -o -name libvsscript.so)
   {
-    find / -xdev \( "${skip[@]}" \) -prune -o -printf '%p %y %m %u %g %l\n'
+    find / -xdev \( "${skip[@]}" \) -prune -o ! \( -path '/usr/*' -type d \) -printf '%p %y %m %u %g %l\n'
     find / -xdev \( "${skip[@]}" \) -prune -o -type f -print0 | xargs -0 sha256sum | sed -E 's/^([^ ]+) +(.*)$/\2 \1/'
   } | sort
 }
