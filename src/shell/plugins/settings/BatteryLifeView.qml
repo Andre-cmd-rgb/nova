@@ -6,458 +6,533 @@ import qs.Commons as Commons
 import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 
-// Battery Life's place in Settings' Battery page: how long a charge lasts, an
-// hour-by-hour or day-by-day chart of the draw, and the last runs on battery.
-//
-// It owns no data: everything on it comes from one `nova-battery json` call, so the
-// page and the CLI can never disagree. The plugin's service makes that call for
-// the bar as well, and the page shows its answer.
-Item {
+// Settings' Battery page: how long the charge lasts, where it went today and
+// in the last week, and what the computer does with it. The figures are
+// `nova-battery json`'s, read again as the charge moves.
+Column {
   id: root
 
-  // Settings' shell, for the plugin's sampler; null in a smoke test.
   property var shell: null
-  property var service: null
-  // The bar clock's hours, 24 or 12, which every time of day follows.
-  readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
-  // Today or the last week; the picker asks Settings, which owns it.
+  // The state's battery section, and the window's run(argv, changes), which
+  // the charge limit, the lid and the power button go through.
+  property var info: ({})
+  property var run: null
   property string range: "today"
   signal rangePicked(string range)
-  readonly property string helper: "nova-battery"
-  // Named `info` rather than `data`: `data` is QQuickItem's default property.
-  // localInfo is the page's own read, in a shell without the service.
-  property var localInfo: ({})
-  readonly property var info: service && service.info !== undefined ? service.info : localInfo
 
+  property var record: ({})
+  readonly property var now: record.now || ({})
+  readonly property var spell: (weekly ? record.week : record.today) || ({})
   readonly property bool weekly: range === "week"
-  readonly property var hours: info.hours || []
-  readonly property var days: info.days || []
-  readonly property var sessions: info.sessions || []
-  readonly property var typical: info.typical || ({})
-  readonly property var now: info.now || ({})
+  readonly property bool twentyFour: ClockFormat.twentyFourIn(shell ? shell.shellConfig : null)
 
-  readonly property int atRate: Number(now.atRateSeconds || 0)
-  readonly property real nowWatts: Number(now.displayWatts || 0)
-  readonly property bool onBattery: String(now.state || "") === "D"
-  readonly property bool charging: String(now.state || "") === "C"
-  readonly property int typicalSeconds: Number(typical.seconds || 0)
-  readonly property bool haveHistory: typicalSeconds > 0
-  readonly property int shownRuns: Math.min(5, sessions.length)
+  spacing: Style.space(22)
 
-  implicitHeight: content.implicitHeight
+  // ------------------------------------------------------------- the record
 
-  Component.onCompleted: refresh()
-  Component.onDestruction: holdService(null)
+  readonly property var device: Charge.present ? Charge.device : null
+  readonly property string moved: device ? device.energy + " " + device.state : ""
+  onMovedChanged: soon.restart()
 
-  function refresh() {
-    holdService(root.shell && typeof root.shell.serviceFor === "function" ? root.shell.serviceFor("nova.batterylife") : null)
-    if (root.service && typeof root.service.sample === "function") root.service.sample()
-    loadTimer.restart()
-  }
-
-  // The service reads the record after a sample only while something shows
-  // it: the page holds it while it is there.
-  function holdService(next) {
-    if (next === root.service) return
-    if (root.service && typeof root.service.release === "function") root.service.release()
-    root.service = next
-    if (root.service && typeof root.service.hold === "function") root.service.hold()
-  }
-
-  function load() {
-    if (service && typeof service.refresh === "function") service.refresh()
-    else if (!jsonProc.running) jsonProc.running = true
-  }
-
+  // The shell notes a reading at the same moment: its first, then this.
   Timer {
-    id: loadTimer
-    interval: 200
-    repeat: false
-    onTriggered: root.load()
+    id: soon
+    interval: 300
+    onTriggered: reader.running = true
   }
-
-  // The service reads after every sample, so the page follows the record
-  // while it is open without polling on its own.
 
   Process {
-    id: jsonProc
-    command: [root.helper, "json", "--days", "7", "--sessions", "12"]
+    id: reader
+    running: true
+    command: ["nova-battery", "json"]
     stdout: StdioCollector {
-      waitForEnd: true
       onStreamFinished: {
         try {
-          var parsed = JSON.parse(String(text))
-          if (parsed && typeof parsed === "object") root.localInfo = parsed
+          root.record = JSON.parse(text)
         } catch (e) {
-          // A truncated read is not worth blanking the page over.
+          // What is shown stays.
         }
       }
     }
   }
 
-  // ---- formatting ---------------------------------------------------------
+  // -------------------------------------------------------------- the words
 
-  function formatDuration(seconds) {
-    var total = Math.max(0, Math.round(Number(seconds) || 0))
-    var h = Math.floor(total / 3600)
-    var m = Math.floor((total % 3600) / 60)
-    if (h > 0) return h + "h " + (m < 10 ? "0" : "") + m + "m"
-    if (m > 0) return m + "m"
-    return total + "s"
+  function duration(seconds) {
+    const minutes = Math.round((Number(seconds) || 0) / 60)
+    const hours = Math.floor(minutes / 60)
+    const rest = minutes % 60
+    return hours === 0 ? rest + "m" : rest === 0 ? hours + "h" : hours + "h " + rest + "m"
   }
 
-  // As the Performance page has them: a decimal under ten watts.
-  function formatWatts(value) {
-    var w = Number(value || 0)
-    return (w >= 10 ? w.toFixed(0) : w.toFixed(1)) + " W"
+  function power(watts) {
+    return Number(watts).toFixed(watts < 9.95 ? 1 : 0) + " W"
   }
 
-  // "14:03" for a run that started today, "Mon 20:16" for one that did not,
-  // on the bar clock's hours.
-  function startedAt(epoch) {
-    var d = new Date(Number(epoch || 0) * 1000)
-    var today = new Date()
-    var sameDay = d.getFullYear() === today.getFullYear()
-      && d.getMonth() === today.getMonth()
-      && d.getDate() === today.getDate()
-    var time = ClockFormat.timePattern(twentyFour)
-    return Qt.formatDateTime(d, sameDay ? time : "ddd " + time)
+  function percent(value) {
+    return (value > 0 && value < 1 ? "under 1" : Math.round(value)) + "%"
   }
 
-  // What a full charge gives at the rate in force right now. It moves with
-  // the machine, which is the point: a terminal and a video are twenty watts
-  // apart here, and one pooled number describes neither.
-  readonly property string headline: {
-    if (atRate > 0) return formatDuration(atRate)
-    if (haveHistory) return formatDuration(typicalSeconds)
-    return "—"
+  // "45m on battery at 7.2 W".
+  function use(spell) {
+    return duration(spell.awake) + " on battery at " + power(spell.watts)
   }
 
-  readonly property string subtitle: {
-    if (atRate <= 0 && !haveHistory) return "No history yet"
-    var parts = []
-    // While charging there is no drain to quote, so the live figure describes
-    // the fill instead of pretending to describe a battery that is not
-    // draining.
-    if (charging && nowWatts > 0) parts.push("Charging at " + formatWatts(nowWatts))
-    else if (atRate > 0) parts.push("At " + formatWatts(nowWatts) + (onBattery ? " right now" : ""))
-    if (haveHistory) parts.push(formatDuration(typicalSeconds) + " typical")
-    return parts.join("  ·  ")
+  function charge(spell) {
+    return percent(spell.used) + " of a charge" + (spell.asleep >= 1 ? ", " + percent(spell.asleep) + " of it asleep" : "")
   }
 
-  // A bare Section: its pieces stand in the column of the page's text,
-  // as the titles of the sections under it do (Section.qml).
-  Section {
-    id: content
-    width: parent.width
+  readonly property string doing: {
+    const limit = (info.limit || {}).limit
+    switch (now.state) {
+    case "discharging": return now.left ? duration(now.left) + " left" : "On battery"
+    case "charging": return now.toFull ? duration(now.toFull) + " to " + (limit > 0 && limit < 100 ? limit + "%" : "full") : "Charging"
+    case "holding": return "Held at the charge limit"
+    case "fully-charged": return "Fully charged"
+    case "pending-charge": return "Plugged in, not charging"
+    }
+    return ""
+  }
 
-    Column {
+  readonly property string since: {
+    const words = now.watts > 0.05 ? [power(now.watts)] : []
+    const stretch = record.stretch
+    if (stretch && stretch.awake >= 60) words.push(duration(stretch.awake) + " since " + stretch.percent + "%")
+    return words.join("  ·  ")
+  }
+
+  component Figure: Column {
+    property alias value: figure.text
+    property alias label: figureLabel.text
+    property alias detail: figureDetail.text
+    property int side: Text.AlignLeft
+    spacing: Style.space(2)
+
+    Text {
+      id: figure
       width: parent.width
+      horizontalAlignment: parent.side
+      color: Commons.Color.foreground
+      font.family: Style.font.family
+      font.pixelSize: Style.font.displayLarge
+      textFormat: Text.PlainText
+    }
+    Text {
+      id: figureLabel
+      width: parent.width
+      horizontalAlignment: parent.side
+      color: Commons.Color.foreground
+      font.family: Style.font.family
+      font.pixelSize: Style.font.title
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+    }
+    Caption {
+      id: figureDetail
+      width: parent.width
+      horizontalAlignment: parent.side
+    }
+  }
+
+  Section {
+    Row {
+      width: parent.width
+
+      Figure {
+        width: parent.width / 2
+        value: root.now.percent === undefined ? "" : root.now.percent + "%"
+        label: root.doing
+        detail: root.since
+      }
+      Figure {
+        width: parent.width / 2
+        side: Text.AlignRight
+        visible: !!root.record.usual
+        value: root.record.usual ? root.duration(root.record.usual.seconds) : ""
+        label: "From a full charge"
+        detail: root.record.usual ? "At your usual " + root.power(root.record.usual.watts) : ""
+      }
+    }
+  }
+
+  // -------------------------------------------------------------- the chart
+
+  Section {
+    visible: root.record.present === true
+
+    Item {
+      width: parent.width
+      height: picker.height
+
+      Caption {
+        anchors { left: parent.left; right: picker.left; rightMargin: Style.space(16); verticalCenter: parent.verticalCenter }
+        elide: Text.ElideRight
+        wrapMode: Text.NoWrap
+        color: Commons.Color.foreground
+        text: chart.at >= 0 ? chart.words(chart.at) : chart.summary
+      }
+      ButtonGroup {
+        id: picker
+        anchors.right: parent.right
+        options: [{ value: "today", label: "Today" }, { value: "week", label: "Week" }]
+        value: root.range
+        onChanged: value => {
+          root.rangePicked(value)
+          if (root.range !== value) root.range = value
+        }
+      }
+    }
+
+    // Today: the charge at each hour's end. The week: the charge each day
+    // used. The pointer, or the arrow keys, read a column out above.
+    Item {
+      id: chart
+
+      readonly property var columns: {
+        if (root.weekly) return (root.record.week || {}).days || []
+        const hours = (root.record.today || {}).hours || []
+        return Array.from({ length: 24 }, (_, hour) => hours[hour] || null)
+      }
+      readonly property real gap: root.weekly ? Style.space(12) : Style.space(3)
+      readonly property real step: (width + gap) / Math.max(1, columns.length)
+      readonly property real peak: root.weekly ? Math.max(20, ...columns.map(day => day.used)) : 100
+      property int pointed: -1
+      property int walked: -1
+      readonly property int at: pointed >= 0 ? pointed : activeFocus ? walked : -1
+
+      readonly property string summary: {
+        if (!root.weekly) return root.spell.awake > 0 ? root.use(root.spell) + "  ·  " + root.charge(root.spell) : "Not on battery today"
+        const days = columns.filter(day => day.awake > 0)
+        if (days.length === 0) return "Not on battery in the last 7 days"
+        const awake = days.reduce((sum, day) => sum + day.awake, 0)
+        return root.duration(awake) + " on battery in the last 7 days"
+      }
+
+      function when(index) {
+        if (!root.weekly) return ClockFormat.hourOf(index, root.twentyFour)
+        return Qt.formatDate(new Date(columns[index].date + "T12:00"), "dddd")
+      }
+
+      function words(index) {
+        const column = columns[index]
+        if (!column) return when(index)
+        if (root.weekly) return when(index) + "  ·  " + (column.awake > 0 ? root.use(column) + "  ·  " + root.charge(column) : "not on battery")
+        const did = column.awake > 0 ? root.use(column) : column.plugged ? "plugged in" : "asleep or off"
+        return when(index) + "  ·  " + column.percent + "%  ·  " + did
+      }
+
+      width: parent.width
+      height: Style.space(160)
+      activeFocusOnTab: true
+      onActiveFocusChanged: walked = columns.length - 1
+      onColumnsChanged: walked = Math.min(walked, columns.length - 1)
+      Keys.onLeftPressed: walked = Math.max(0, walked - 1)
+      Keys.onRightPressed: walked = Math.min(columns.length - 1, walked + 1)
+
+      Accessible.role: Accessible.Chart
+      Accessible.name: (root.weekly ? "The last 7 days" : "Today") + ": " + (at >= 0 ? words(at) : summary)
+      Accessible.focusable: true
+
+      Repeater {
+        model: chart.columns.length
+
+        Item {
+          id: column
+          required property int index
+          readonly property var given: chart.columns[index] || null
+          readonly property real level: !given ? 0 : (root.weekly ? given.used : given.percent) / chart.peak
+          readonly property bool charged: !root.weekly && !!given && given.plugged
+
+          x: index * chart.step
+          width: chart.step - chart.gap
+          height: chart.height - axis.height - Style.space(4)
+
+          Rectangle {
+            anchors.fill: parent
+            radius: Style.smallRadius
+            color: Commons.Color.foreground
+            opacity: chart.at === column.index ? 0.16 : 0.07
+          }
+          Rectangle {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: column.level > 0 ? Math.max(Style.space(2), parent.height * Math.min(1, column.level)) : 0
+            radius: Style.smallRadius
+            color: column.charged || root.weekly ? Commons.Color.accent : Commons.Color.foreground
+            opacity: column.charged || root.weekly ? 1 : 0.5
+
+            Behavior on height {
+              NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
+            }
+          }
+          Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height + Style.space(4)
+            // The quarters of a day; 24 numbers would be a ruler.
+            visible: root.weekly || column.index % 6 === 0
+            text: root.weekly ? chart.when(column.index).slice(0, 3) : ClockFormat.hourOf(column.index, root.twentyFour)
+            color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.6)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
+            textFormat: Text.PlainText
+          }
+        }
+      }
+
+      Item {
+        id: axis
+        height: Style.font.caption + Style.space(6)
+      }
+
+      MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+        onPositionChanged: mouse => chart.pointed = Math.min(chart.columns.length - 1, Math.floor(mouse.x / chart.step))
+        onExited: chart.pointed = -1
+      }
+    }
+
+    Row {
+      visible: !root.weekly
       spacing: Style.space(16)
 
-      // ---- header ---------------------------------------------------
-      Item {
-        width: parent.width
-        implicitHeight: Math.max(titleBlock.implicitHeight, rangePicker.implicitHeight)
+      Repeater {
+        model: [{ text: "On battery", charged: false }, { text: "Plugged in", charged: true }]
 
-        Column {
-          id: titleBlock
-          anchors.left: parent.left
-          anchors.top: parent.top
-          spacing: Style.space(2)
+        Row {
+          id: key
+          required property var modelData
+          spacing: Style.space(6)
+
+          Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(8)
+            height: width
+            radius: Style.cornerRadius > 0 ? Style.space(2) : 0
+            color: key.modelData.charged ? Commons.Color.accent : Commons.Color.foreground
+            opacity: key.modelData.charged ? 1 : 0.5
+          }
+          Caption { text: key.modelData.text }
+        }
+      }
+    }
+  }
+
+  // ----------------------------------------------------------- what used it
+
+  // The names nova-battery gives what is no app.
+  readonly property var ours: ({ ".desktop": "Nova", ".background": "Background Tasks" })
+
+  function entry(id) {
+    // Read again once the entries are there, or change.
+    DesktopEntries.applications.values.length
+    return ours[id] ? null : DesktopEntries.heuristicLookup(id) || DesktopEntries.heuristicLookup(id.replace(/-stable$/, ""))
+  }
+
+  Section {
+    title: root.weekly ? "WHAT USED IT, LAST 7 DAYS" : "WHAT USED IT TODAY"
+    visible: (root.spell.apps || []).length > 0
+    footer: Caption {
+      width: parent.width
+      text: "Each one's share of the processor's work on battery."
+    }
+
+    Repeater {
+      model: root.spell.apps || []
+
+      Line {
+        id: app
+        required property var modelData
+        readonly property var entry: root.entry(modelData.id)
+
+        app: true
+        label: root.ours[modelData.id] || (entry ? entry.name : modelData.id)
+        icon: entry && root.shell && root.shell.appLibrary ? root.shell.appLibrary.iconSource(entry.icon) : ""
+
+        Row {
+          spacing: Style.space(12)
+
+          ProgressLine {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(140)
+            fraction: app.modelData.share / 100
+          }
           Text {
-            textFormat: Text.PlainText
-            text: root.headline
+            width: Style.space(36)
+            horizontalAlignment: Text.AlignRight
+            text: app.modelData.share + "%"
             color: Commons.Color.foreground
             font.family: Style.font.family
-            font.pixelSize: Style.font.displayLarge
-          }
-
-          Text {
+            font.pixelSize: Style.font.body
             textFormat: Text.PlainText
-            width: Math.max(1, titleBlock.parent.width - rangePicker.width - Style.space(16))
-            wrapMode: Text.WordWrap
-            text: root.subtitle
-            color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
           }
-        }
-
-        ButtonGroup {
-          id: rangePicker
-          anchors.right: parent.right
-          anchors.top: parent.top
-          value: root.range
-          options: [
-            { label: "Today", value: "today" },
-            { label: "Week", value: "week" }
-          ]
-          foreground: Commons.Color.foreground
-          accent: Commons.Color.accent
-          fontFamily: Style.font.family
-          fontSize: Style.font.bodySmall
-          tabStop: false
-          onChanged: function (value) { root.rangePicked(value) }
         }
       }
+    }
+  }
 
-      // ---- chart ----------------------------------------------------
-      //
-      // One component for both ranges: 24 hours of today, or one bar per
-      // day of the week. Every column shares a scale taken from the
-      // tallest, so the shape is readable on a quiet day too.
-      Item {
-        id: chartArea
-        width: parent.width
-        implicitHeight: Style.space(170)
+  // --------------------------------------------------------- the power modes
 
-        // The columns and the scale they are drawn against come out of one
-        // binding, deliberately. Held apart, they are two bindings over the
-        // same data with no guaranteed order between them: the moment the
-        // first reading arrives, a column can be re-evaluated against the
-        // scale of the empty chart it replaces — a bar hundreds of times the
-        // height of the chart, over the header and off the page, until
-        // the scale catches up a frame later.
-        readonly property var chart: {
-          var rows = root.weekly ? root.days : root.hours
-          var values = []
-          for (var i = 0; i < rows.length; i++)
-            values.push(Number(rows[i].watts || 0))
-          var peak = 1
-          for (var j = 0; j < values.length; j++) peak = Math.max(peak, values[j])
-          return { values: values, peak: peak, rows: rows }
-        }
-        readonly property int columns: chart.values.length
-        readonly property real gap: root.weekly ? Style.space(10) : Style.space(3)
-        readonly property real columnWidth: columns > 0
-          ? Math.max(1, (width - gap * (columns - 1)) / columns)
-          : 0
-        property int hoveredIndex: -1
+  Component.onCompleted: PowerModes.hold(root)
+  Component.onDestruction: PowerModes.release(root)
 
-        function columnLabel(index) {
-          var row = chart.rows[index]
-          if (!row) return ""
-          var when = root.weekly
-            ? row.label + " " + String(row.date).slice(5)
-            : ClockFormat.hourOf(row.hour, root.twentyFour)
-          if (Number(row.awake || 0) <= 0) return when + "  ·  not on battery"
-          return when + "  ·  " + root.formatDuration(row.awake) + " on battery"
-        }
+  // The mode each source starts in.
+  property var modes: ({})
 
-        // One readout for the whole chart rather than a popup per column:
-        // no popups, and it cannot fall off the edge.
-        Text {
-          textFormat: Text.PlainText
-          anchors.right: parent.right
-          anchors.top: parent.top
-          visible: chartArea.hoveredIndex >= 0 && chartArea.hoveredIndex < chartArea.columns
-          text: {
-            if (!visible) return ""
-            var label = chartArea.columnLabel(chartArea.hoveredIndex)
-            var value = chartArea.chart.values[chartArea.hoveredIndex]
-            return value > 0 ? label + "  ·  " + root.formatWatts(value) : label
-          }
-          color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
+  function setMode(source, mode) {
+    modes = Object.assign({}, modes, { [source]: mode })
+    modeSetter.command = ["nova-power-profile", "default", source, mode]
+    modeSetter.running = true
+  }
 
-        Text {
-          textFormat: Text.PlainText
-          anchors.left: parent.left
-          anchors.top: parent.top
-          visible: chartArea.columns > 0
-          text: root.formatWatts(chartArea.chart.peak)
-          color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.35)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
+  Process {
+    id: modeReader
+    running: true
+    command: ["nova-power-profile", "default"]
+    stdout: StdioCollector {
+      onStreamFinished: root.modes = Object.fromEntries(text.trim().split("\n").map(line => line.split("\t")))
+    }
+  }
+  Process {
+    id: modeSetter
+    onExited: {
+      modeReader.running = true
+      PowerModes.refresh()
+    }
+  }
 
-        Row {
-          id: chartRow
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.top: parent.top
-          anchors.topMargin: Style.space(18)
-          anchors.bottom: axisRow.top
-          spacing: chartArea.gap
+  component ModeLine: Line {
+    id: modeLine
+    required property string source
+    // Another mode picked for now, from the menu or the bar.
+    readonly property bool other: PowerModes.pluggedIn === (source === "plugged-in") && PowerModes.active !== ""
+      && !!root.modes[source] && PowerModes.active !== root.modes[source] && !modeSetter.running
 
-          Repeater {
-            model: chartArea.columns
+    detail: other ? PowerModes.name(PowerModes.active) + " for now" : ""
 
-            delegate: Item {
-              id: column
-              required property int index
-              readonly property real value: chartArea.chart.values[index] || 0
-              // A share of the track, never more than all of it.
-              readonly property real fill: value > 0
-                ? Math.min(1, value / chartArea.chart.peak)
-                : 0
-              readonly property bool isNow: root.weekly
-                ? index === chartArea.columns - 1
-                : index === new Date().getHours()
+    ButtonGroup {
+      options: PowerModes.names.map(name => ({ value: name, label: PowerModes.name(name) }))
+      value: root.modes[modeLine.source] || ""
+      onChanged: value => root.setMode(modeLine.source, value)
+    }
+  }
 
-              width: chartArea.columnWidth
-              height: chartRow.height
+  Section {
+    title: "POWER MODE"
+    visible: PowerModes.names.length > 0 && !!root.modes.battery
 
-              // The track keeps every column present at full height, so an
-              // hour spent plugged in reads as an empty hour and not as a
-              // gap in the chart.
-              Rectangle {
-                anchors.fill: parent
-                radius: Style.smallRadius
-                color: Commons.Color.foreground
-                opacity: chartArea.hoveredIndex === column.index ? 0.14 : 0.07
-              }
+    ModeLine {
+      source: "battery"
+      label: "On battery"
+    }
+    ModeLine {
+      source: "plugged-in"
+      label: "Plugged in"
+    }
+  }
 
-              Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: column.fill > 0
-                  ? Math.min(parent.height, Math.max(Style.space(2), parent.height * column.fill))
-                  : 0
-                radius: Style.smallRadius
-                color: column.isNow ? Commons.Color.accent : Commons.Color.foreground
-                opacity: column.isNow ? 0.95 : 0.55
+  // --------------------------------------------------------- the charge limit
 
-                Behavior on height {
-                  NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
-                }
-              }
+  readonly property var limit: info.limit || ({})
 
-              HoverHandler {
-                onHoveredChanged: {
-                  if (hovered) chartArea.hoveredIndex = column.index
-                  else if (chartArea.hoveredIndex === column.index) chartArea.hoveredIndex = -1
-                }
-              }
-            }
-          }
-        }
+  Section {
+    title: "CHARGE LIMIT"
+    visible: !!root.run && (root.limit.kind === "threshold" || root.limit.kind === "switch")
 
-        Row {
-          id: axisRow
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: Style.space(16)
-          spacing: chartArea.gap
+    Line {
+      visible: root.limit.kind === "threshold"
+      label: "Stop charging at"
+      detail: root.limit.on && root.limit.start ? "Charges again below " + root.limit.start + "%" : ""
 
-          Repeater {
-            model: chartArea.columns
-
-            delegate: Text {
-              textFormat: Text.PlainText
-              required property int index
-              width: chartArea.columnWidth
-              horizontalAlignment: Text.AlignHCenter
-              // Weekday initials, or the quarter-day marks — 24 numbers in
-              // a row is a ruler, not an axis.
-              text: {
-                var row = chartArea.chart.rows[index]
-                if (!row) return ""
-                if (root.weekly) return String(row.label).slice(0, 1)
-                return index % 6 === 0 ? String(row.hour) : ""
-              }
-              elide: Text.ElideRight
-              color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.45)
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
-          }
-        }
-
-        Text {
-          textFormat: Text.PlainText
-          anchors.centerIn: parent
-          visible: chartArea.columns === 0
-          width: parent.width - Style.space(40)
-          horizontalAlignment: Text.AlignHCenter
-          wrapMode: Text.WordWrap
-          text: root.weekly ? "Not on battery in the last 7 days" : "Not on battery today"
-          color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-        }
+      ButtonGroup {
+        // A limit set elsewhere, in KDE say, has its place among them.
+        options: [60, 70, 80, 90, 100].concat(root.limit.limit).filter((at, i, all) => at > 0 && all.indexOf(at) === i)
+          .sort((a, b) => a - b).map(at => ({ value: String(at), label: at + "%" }))
+        value: String(root.limit.limit)
+        onChanged: value => root.run(["nova-battery-limit", value], {
+          "battery.limit.limit": Number(value), "battery.limit.on": value !== "100", "battery.limit.start": null
+        })
       }
+    }
+    Toggle {
+      visible: root.limit.kind === "switch"
+      width: parent.width
+      label: "Stop charging below full"
+      checked: root.limit.on === true
+      onClicked: root.run(["nova-battery-limit", checked ? "off" : "on"], { "battery.limit.on": !checked })
+    }
+  }
 
-      // ---- runs -----------------------------------------------------
-      //
-      // One line each: when it started, the charge it spanned, how long it
-      // ran, what it drew. No section header and no bars — four columns of
-      // numbers do not need a chart underneath them to be read.
-      Column {
-        width: parent.width
-        spacing: Style.space(9)
+  // ------------------------------------------------------- sleep and the lid
 
-        Repeater {
-          model: root.shownRuns
+  component Choice: Line {
+    id: choice
+    required property string tool
+    required property string key
+    property alias options: group.options
+    readonly property string chosen: root.info[key] || ""
 
-          delegate: Row {
-            id: runRow
-            required property int index
-            readonly property var session: root.sessions[index]
-            readonly property bool live: !!(session && session.active)
+    visible: chosen !== ""
 
-            width: parent.width
+    ButtonGroup {
+      id: group
+      value: choice.chosen
+      onChanged: value => root.run([choice.tool, value], { ["battery." + choice.key]: value })
+    }
+  }
 
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width * 0.26
-              elide: Text.ElideRight
-              text: runRow.session ? root.startedAt(runRow.session.start) : ""
-              color: Commons.Color.foreground
-              opacity: runRow.live ? 1 : 0.75
-              font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
-            }
+  Section {
+    title: "SLEEP"
+    visible: !!root.run && root.info.present === true
 
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width * 0.26
-              elide: Text.ElideRight
-              text: runRow.session
-                ? Math.round(runRow.session.startPct) + "% → " + Math.round(runRow.session.endPct) + "%"
-                : ""
-              color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-              font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
-            }
+    Line {
+      label: "Nearly empty"
+      detail: "Warns at 10%"
+      Caption { text: root.info.hibernate ? "Hibernates at 3%" : "Sleeps at 3%" }
+    }
+    Choice {
+      label: "Asleep on battery, hibernate after"
+      tool: "nova-power-hibernate"
+      key: "hibernate"
+      options: [{ value: "1h", label: "1 Hour" }, { value: "2h", label: "2 Hours" }, { value: "4h", label: "4 Hours" }, { value: "never", label: "Never" }]
+    }
+    Choice {
+      label: "Closing the lid, plugged in"
+      tool: "nova-power-lid"
+      key: "lid"
+      options: [{ value: "sleep", label: "Sleep" }, { value: "lock", label: "Lock, Keep Running" }]
+    }
+    Choice {
+      label: "Power button"
+      tool: "nova-power-button"
+      key: "powerButton"
+      options: [{ value: "menu", label: "Menu" }, { value: "sleep", label: "Sleep" }, { value: "off", label: "Shut Down" }]
+    }
+  }
 
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width * 0.24
-              horizontalAlignment: Text.AlignRight
-              text: runRow.session ? root.formatDuration(runRow.session.awake) : ""
-              color: runRow.live ? Commons.Color.accent : Commons.Color.foreground
-              font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
-            }
+  // --------------------------------------------------------------- health
 
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width * 0.24
-              horizontalAlignment: Text.AlignRight
-              text: runRow.session ? root.formatWatts(runRow.session.watts) : ""
-              color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-              font.family: Style.font.family
-              font.pixelSize: Style.font.bodySmall
-            }
-          }
-        }
+  component Value: Text {
+    color: Commons.Color.foreground
+    font.family: Style.font.family
+    font.pixelSize: Style.font.body
+    textFormat: Text.PlainText
+  }
 
-        Text {
-          visible: root.sessions.length === 0
-          width: parent.width
-          wrapMode: Text.WordWrap
-          text: "No runs on battery yet"
-          color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.5)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-        }
-      }
+  Section {
+    title: "HEALTH"
+    visible: root.record.fullWh > 0
+
+    Line {
+      visible: root.record.health > 0
+      label: "Of its capacity when new"
+      detail: root.record.fullWh + " of " + root.record.designWh + " Wh"
+      Value { text: root.record.health + "%" }
+    }
+    Line {
+      visible: (root.record.cycles || []).length > 0
+      label: "Charge cycles"
+      Value { text: (root.record.cycles || []).join(" and ") }
     }
   }
 }

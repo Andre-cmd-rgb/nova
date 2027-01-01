@@ -1,0 +1,59 @@
+#!/bin/bash
+# The installed shell under a headless sway with nothing going on: how often
+# it wakes the processor, and what it uses, over some seconds. Run by
+# idle.bats in a session bus of its own; prints
+#   <wake-ups a second> <processor time, in thousandths>
+# and then what each of its threads adds to the first, the most first.
+#
+#   idle-session <installed tree> <scratch folder> <seconds>
+
+set -euo pipefail
+
+root=$1 work=$2 seconds=$3
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+mkdir -p "$work/bin" "$work/home"
+# Nothing of the computer's own is asked, nor changed.
+for stub in systemctl loginctl pkexec nmcli bluetoothctl rfkill brightnessctl ddcutil hyprctl curl; do
+  printf '#!/bin/sh\nexit 1\n' >"$work/bin/$stub"
+done
+chmod +x "$work/bin"/*
+
+WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c /dev/null >"$work/sway.log" 2>&1 &
+for ((i = 0; i < 100; i++)); do
+  WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n')
+  [[ -z $WAYLAND_DISPLAY ]] || break
+  sleep 0.1
+done
+export WAYLAND_DISPLAY
+
+shell=$root/usr/share/nova/shell
+env HOME="$work/home" PATH="$work/bin:$root/usr/lib/nova/bin:/usr/bin" NOVA_PATH="$root/usr/share/nova" NOVA_LIB="$root/usr/lib/nova" \
+  DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" NOVA_POWER_SUPPLY="$work/no-battery" \
+  LIBGL_ALWAYS_SOFTWARE=1 QS_DISABLE_FILE_WATCHER=1 QS_DISABLE_CRASH_HANDLER=1 \
+  qs -n --no-color -p "$shell" >"$work/shell.log" 2>&1 &
+pid=$!
+for ((i = 0; i < 300; i++)); do
+  [[ $(qs ipc -p "$shell" call shell ping 2>/dev/null || true) != ok ]] || break
+  sleep 0.1
+done
+((i < 300)) || { echo "the shell did not start" >&2; tail -n 20 "$work/shell.log" >&2; exit 1; }
+# What starting up leaves to do a little later.
+sleep 15
+
+# A thread's switches of its own accord are its sleeps: each ends in a wake-up.
+switches() { awk '/^Name:/ { name = $2 } /^voluntary/ { split(FILENAME, at, "/"); print at[5], name, $2 }' "/proc/$pid/task"/*/status 2>/dev/null; }
+# Its own processor time and that of the commands it ran, in ticks.
+ticks() { sed 's/.*) //' "/proc/$pid/stat" | awk '{ print $12 + $13 + $14 + $15 }'; }
+
+switches >"$work/before"
+before=$(ticks)
+sleep "$seconds"
+after=$(ticks)
+switches >"$work/after"
+awk -v seconds="$seconds" -v cpu=$((after - before)) -v hz="$(getconf CLK_TCK)" '
+  NR == FNR { was[$1] = $3; next }
+  { count = $3 - was[$1]; all += count; of[$2] += count }
+  END {
+    printf "%.1f %.1f\n", all / seconds, cpu * 1000 / hz / seconds
+    for (name in of) if (of[name] > 0) printf "  %s %.1f\n", name, of[name] / seconds | "sort -k2 -nr"
+  }' "$work/before" "$work/after"

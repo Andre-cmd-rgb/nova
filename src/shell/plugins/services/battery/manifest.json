@@ -1,7 +1,7 @@
 {
   "id": "nova.battery",
   "name": "Battery",
-  "description": "Low battery warning, the hibernate before the battery runs out, and the power mode that follows the power source",
+  "description": "Low battery warning, sleep before the battery runs out, the power mode of each power source, and the battery's record",
   "kinds": [
     "service"
   ],

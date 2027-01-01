@@ -182,12 +182,10 @@ impl Spell {
     }
 }
 
-/// An hour of today: the charge at its end, whether a charger was in, and
-/// whether the computer was on at all.
+/// An hour of today: the charge at its end, and whether a charger was in.
 pub struct Hour {
     pub percent: i64,
     pub plugged: bool,
-    pub on: bool,
     pub spell: Spell,
 }
 
@@ -214,12 +212,11 @@ pub fn hours(rows: &[Row], now: i64) -> Vec<Option<Hour>> {
         .map(|(hour, spell)| {
             let newest = of_today.iter().rev().find(|r| clock::hour(r.time) == hour);
             if let Some(newest) = newest {
-                last = Some((*newest).clone());
+                last = Some(Row::clone(newest));
             }
             last.as_ref().map(|row| Hour {
                 percent: row.percent,
                 plugged: row.state != State::Discharging,
-                on: newest.is_some(),
                 spell,
             })
         })
@@ -401,8 +398,8 @@ mod tests {
         assert_eq!(hours.len(), first + 4);
         assert!(hours[..first].iter().all(Option::is_none));
         let at = |h: usize| hours[first + h].as_ref().unwrap();
-        assert_eq!((at(1).percent, at(1).on), (rows[90].percent, true));
-        assert_eq!((at(2).percent, at(2).on), (rows[90].percent, false));
+        assert_eq!((at(1).percent, at(1).spell.awake), (rows[90].percent, 1860));
+        assert_eq!((at(2).percent, at(2).spell.awake), (rows[90].percent, 0));
     }
 
     #[test]

@@ -91,8 +91,7 @@ fn sample(keep: bool) -> io::Result<()> {
     record().note(&battery, counters, clock::now(), clock::awake(), keep)
 }
 
-/// Right now, from the last two weeks' readings: and those of the last two
-/// days, for the rest.
+/// Right now, the usual draw, and the readings of two weeks they come from.
 fn look(battery: &Battery, time: i64) -> (Now, Option<f64>, Vec<Row>) {
     let (rows, _) = record().read(&clock::dates(time, figures::USUAL_DAYS));
     let usual = figures::usual(&rows);
@@ -133,7 +132,7 @@ fn doing(battery: &Battery, now: &Now) -> String {
 }
 
 fn wh(energy: i64) -> String {
-    format!("{}", (energy + 500_000) / 1_000_000)
+    ((energy + 500_000) / 1_000_000).to_string()
 }
 
 /// "144 cycles", and of two batteries "586 and 120 cycles".
@@ -246,10 +245,9 @@ fn spell_json(spell: &Spell) -> String {
 fn hour_json(hour: &Option<Hour>) -> String {
     or_null(hour.as_ref().map(|hour| {
         format!(
-            "{{\"percent\":{},\"plugged\":{},\"on\":{},{}}}",
+            "{{\"percent\":{},\"plugged\":{},{}}}",
             hour.percent,
             hour.plugged,
-            hour.on,
             spell_json(&hour.spell)
         )
     }))

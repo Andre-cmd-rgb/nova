@@ -1,141 +1,127 @@
 #!/bin/bash
 
-# nova:summary=Show or set the power mode, plugged in and on battery each its own
-# nova:args=get | list [--active-state] | set <profile> | restore
+# nova:summary=Show or set the power mode, on battery and plugged in each its own
+# nova:args=get | list [--active-state] | set <mode> | default [battery|plugged-in <mode>] | restore | end
 
-# Talks to power-profiles-daemon over D-Bus. Each power source has a mode of
-# its own, and a plug or an unplug switches between the two:
+# Talks to power-profiles-daemon, or to tuned-ppd, which answers by the same
+# name. In Nova's session each power source has a mode: power-saver on battery
+# and performance plugged in, unless others are chosen.
 #
-# - Plugged in it is performance (full power) unless another is chosen, and
-#   one chosen plugged in is kept, for every plug-in after and across a
-#   restart, in the state directory.
-# - On battery it is the battery first: every unplug, and every start on
-#   battery, begins in power-saver. `set` on battery changes the mode for this
-#   stretch only, until the next plug-in or restart, so a mode picked for one
-#   job is not left draining the battery for days (fact 52 in
-#   docs/hardware/thinkpad-p1-gen4i.md).
-# - A computer without a battery (a desktop) always runs at full power, with
-#   nothing to choose: list and set refuse.
-#
-# `set` chooses the mode of the side the computer is on now. `restore` (run by
-# the shell at login and whenever the power policy changes sides, as a plug or
-# an unplug makes it) puts back the mode of that side. Where Nova's power
-# governor runs, the mode is also how high it lets the processor climb
-# (docs/power.md), and nova-power sets each side's own (performance,
-# power-saver) as it changes sides, before the shell restores a mode chosen,
-# so that with no shell (the greeter, a login over SSH) the side's holds.
-#
-# Plugged in and on battery are the power policy's. Where Nova's runs (the
-# ThinkPad P1 Gen 4i), that is the one nova-power last applied, which is the
-# battery's on a USB-C charger too; elsewhere it is UPower's.
+#   set <mode>   the mode from now on: plugged in it is kept; on battery it
+#                lasts until the charger goes in, so that one picked for one
+#                job does not drain the battery for days
+#   default battery|plugged-in <mode>
+#                the mode that source starts in; alone it shows both
+#   restore      the mode of the source in use, run as the session starts and
+#                at each plug and unplug (the shell's battery service)
+#   end          gives back the mode from before Nova's session
+#                (nova-battery.service)
 
 set -euo pipefail
 
-# The mode chosen on battery, kept in the runtime directory so that a restart
-# forgets it as a plug-in does; and the one chosen plugged in, kept for good.
-chosen=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/power-profile
-chosen_ac=${XDG_STATE_HOME:-$HOME/.local/state}/nova/power-profile-plugged-in
+kept=${XDG_STATE_HOME:-$HOME/.local/state}/nova
+stretch=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/power-profile
+before=$kept/power-profile-before
 readonly ppd=(org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles)
-readonly battery_default=power-saver
-# The power policy nova-power last applied, ac or battery (NOVA_POWER_SOURCE
-# for the tests).
-readonly applied=${NOVA_POWER_SOURCE:-/run/nova-power.source}
-readonly no_battery="nova-power-profile: this computer has no battery, so it always runs at full power."
 
 usage() {
-  echo "Usage: nova-power-profile get | list [--active-state] | set <profile> | restore" >&2
+  echo "Usage: nova-power-profile get | list [--active-state] | set <mode> | default [battery|plugged-in <mode>] | restore | end" >&2
   exit 2
 }
 
-profiles() {
-  busctl --system --json=short get-property "${ppd[@]}" Profiles 2>/dev/null |
-    jq -r '.data[].Profile.data'
+die() {
+  echo "nova-power-profile: $*" >&2
+  exit 1
 }
 
-active() {
-  busctl --system --json=short get-property "${ppd[@]}" ActiveProfile 2>/dev/null | jq -r '.data'
-}
+property() { busctl --system --json=short get-property "${ppd[@]}" "$1" 2>/dev/null; }
+active() { property ActiveProfile | jq -r .data; }
+offered() { property Profiles | jq -r '.data[].Profile.data'; }
+apply() { busctl --system set-property "${ppd[@]}" ActiveProfile s "$1"; }
 
-source_name() {
-  local policy=''
-  [[ -r $applied ]] && read -r policy <"$applied"
-  if [[ $policy == ac || $policy == battery ]]; then
-    echo "$policy"
-    return
-  fi
+# The modes on offer, asked for once.
+modes=$(offered || true)
+available() { [[ -n $1 && $'\n'$modes$'\n' == *$'\n'"$1"$'\n'* ]]; }
+
+source_now() {
   if [[ $(busctl --system get-property org.freedesktop.UPower /org/freedesktop/UPower \
-    org.freedesktop.UPower OnBattery 2>/dev/null || true) == "b true" ]]; then
-    echo battery
-  else
-    echo ac
+    org.freedesktop.UPower OnBattery 2>/dev/null) == "b true" ]]; then echo battery; else echo plugged-in; fi
+}
+
+keep() { # file mode
+  mkdir -p "${1%/*}"
+  printf '%s\n' "$2" >"$1"
+}
+
+# Without a driver for it (a virtual machine's processor) there is no
+# performance, and balanced is full power.
+mode_of() { # source
+  local mode
+  mode=$(cat "$kept/power-profile-$1" 2>/dev/null || true)
+  if available "$mode"; then echo "$mode"
+  elif [[ $1 == battery ]]; then echo power-saver
+  elif available performance; then echo performance
+  else echo balanced
   fi
 }
 
-apply() {
-  busctl --system set-property "${ppd[@]}" ActiveProfile s "$1"
-}
-
-available() {
-  local want=$1 p
-  while IFS= read -r p; do [[ $p == "$want" ]] && return 0; done < <(profiles)
-  return 1
-}
-
-# The computer's own battery, not a mouse's (nova-hw-battery).
-has_battery() { nova-hw-battery >/dev/null 2>&1; }
-
-# Full power is performance where power-profiles-daemon offers it, and
-# balanced where it does not: with no driver for performance (no platform
-# profile, and a CPU driver it cannot set, as acpi-cpufreq or a virtual
-# machine's) it has power-saver and balanced alone, and the power-saver of the
-# last unplug would have stayed on the charger.
-full_power() {
-  if available performance; then echo performance; else echo balanced; fi
+restore() {
+  local now mode last
+  now=$(source_now)
+  mode=$(mode_of "$now")
+  if [[ $now == plugged-in ]]; then
+    rm -f "$stretch"
+  else
+    last=$(cat "$stretch" 2>/dev/null || true)
+    ! available "$last" || mode=$last
+  fi
+  last=$(active)
+  # The first time in a session; one a power cut kept from ending is older.
+  mkdir -p "$kept"
+  (set -o noclobber; printf '%s\n' "$last" >"$before") 2>/dev/null || true
+  [[ $last == "$mode" ]] || apply "$mode"
 }
 
 case ${1:-} in
-  get)
-    (($# == 1)) || usage
-    current=$(active) && [[ -n $current ]] || { echo "nova-power-profile: power-profiles-daemon is not running" >&2; exit 1; }
-    echo "$current"
+  get | list | set | default) [[ -n $modes ]] || die "power-profiles-daemon is not running" ;;
+  # Nothing to do on a computer without it.
+  restore | end) [[ -n $modes ]] || exit 0 ;;
+esac
+case ${1:-} in
+  # A desktop's modes are not offered: it runs at full power.
+  list | set | default) nova-hw-battery >/dev/null || die "this computer has no battery: it always runs at full power" ;;
+esac
+
+case $#:${1:-} in
+  1:get) active ;;
+  1:list) echo "$modes" ;;
+  2:list)
+    [[ $2 == --active-state ]] || usage
+    now=$(active)
+    while IFS= read -r mode; do
+      if [[ $mode == "$now" ]]; then printf '%s\t1\n' "$mode"; else printf '%s\t0\n' "$mode"; fi
+    done <<<"$modes"
     ;;
-  list)
-    [[ $# == 1 || ($# == 2 && $2 == --active-state) ]] || usage
-    has_battery || { echo "$no_battery" >&2; exit 1; }
-    list=$(profiles) && [[ -n $list ]] || { echo "nova-power-profile: power-profiles-daemon is not running" >&2; exit 1; }
-    if (($# == 2)); then
-      current=$(active || true)
-      while IFS= read -r p; do
-        if [[ $p == "$current" ]]; then printf '%s\t1\n' "$p"; else printf '%s\t0\n' "$p"; fi
-      done <<<"$list"
-    else
-      echo "$list"
-    fi
-    ;;
-  set)
-    (($# == 2)) || usage
-    has_battery || { echo "$no_battery" >&2; exit 1; }
-    available "$2" || { echo "nova-power-profile: no power mode '$2'" >&2; exit 1; }
-    if [[ $(source_name) == ac ]]; then file=$chosen_ac; else file=$chosen; fi
-    mkdir -p "${file%/*}"
-    printf '%s\n' "$2" >"$file"
+  1:default) printf 'battery\t%s\nplugged-in\t%s\n' "$(mode_of battery)" "$(mode_of plugged-in)" ;;
+  2:set)
+    available "$2" || die "no power mode '$2'"
+    if [[ $(source_now) == battery ]]; then keep "$stretch" "$2"; else keep "$kept/power-profile-plugged-in" "$2"; fi
     apply "$2"
     ;;
-  restore)
-    (($# == 1)) || usage
-    if ! has_battery; then
-      profile=$(full_power)
-    elif [[ $(source_name) == ac ]]; then
-      # A plug-in ends the stretch on battery, and the mode chosen in it.
-      rm -f "$chosen"
-      profile=$(cat "$chosen_ac" 2>/dev/null || true)
-      available "$profile" || profile=$(full_power)
-    else
-      profile=$(cat "$chosen" 2>/dev/null || true)
-      available "$profile" || profile=$battery_default
+  3:default)
+    [[ $2 == battery || $2 == plugged-in ]] || usage
+    available "$3" || die "no power mode '$3'"
+    keep "$kept/power-profile-$2" "$3"
+    if [[ $(source_now) == "$2" ]]; then
+      rm -f "$stretch"
+      apply "$3"
     fi
-    available "$profile" || exit 0
-    [[ $(active || true) == "$profile" ]] || apply "$profile"
+    ;;
+  1:restore) restore ;;
+  1:end)
+    mode=$(cat "$before" 2>/dev/null || true)
+    if available "$mode" && [[ $(active) != "$mode" ]]; then apply "$mode"; fi
+    rm -f "$before" "$stretch"
     ;;
   *) usage ;;
 esac

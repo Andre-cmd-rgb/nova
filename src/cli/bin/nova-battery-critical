@@ -1,49 +1,26 @@
 #!/bin/bash
 
-# nova:summary=Hibernate before the battery runs out
+# nova:summary=Put the computer to sleep before its battery runs out
 # nova:args=soon <seconds> | now
 # nova:hidden=true
 
-# The shell's battery service runs this once the charge is down to where
-# Nova hibernates, on a battery seen to run out before its gauge's zero
-# (Battery Life, `nova battery empty`): UPower acts at its own point on the
-# gauge, which such a battery never reaches.
-#
-#   soon <seconds>  says it is coming, as UPower waits before its own action:
-#                   time to plug in the charger, which stops it
-#   now             starts nova-battery-critical.service, which checks the
-#                   battery itself, as root, and hibernates the computer past
-#                   any program holding sleep off; where the computer cannot
-#                   hibernate now, it does nothing, and soon has said so
-#                   (data/battery/nova-battery-critical-apply)
+# The shell's battery service runs `soon`, waits, and runs `now` unless the
+# charger went in. It hibernates where the computer can, and else sleeps: at
+# 2% UPower would turn it off, and what is open would be lost.
 
 set -euo pipefail
 
-usage() {
-  echo "Usage: nova-battery-critical soon <seconds> | now" >&2
-  exit 2
-}
-
 case $#:${1:-} in
   2:soon)
-    [[ $2 =~ ^[0-9]+$ ]] || usage
-    # As the root half chooses: hibernate unless logind says the computer
-    # cannot now (3 is no answer, and it tries).
-    can=0
-    nova-hibernation-available --supported || can=$?
-    if ((can == 0 || can == 3)); then
-      # It goes by itself once the time is up: after the hibernate, a notice
-      # still saying it is coming would be wrong.
-      nova-notification-send -g 󰂃 -u normal "Battery nearly empty" \
-        "Hibernating in $2 seconds. Plug in the charger to stop it." -t "$(($2 * 1000))" || true
-    else
-      # Nothing will be done, so it stays until it is read.
-      nova-notification-send -g 󰂃 -u critical "Battery nearly empty" \
-        "This computer cannot hibernate now. Plug in the charger, or save your work: the battery may run out at any moment." || true
-    fi
+    [[ $2 =~ ^[0-9]+$ ]] || exit 2
+    word=Sleeping
+    ! nova-hibernation-available --supported || word=Hibernating
+    nova-notification-send -g 󰂃 -u normal "Battery nearly empty" \
+      "$word in $2 seconds. Plug in the charger to stop it." -t "$(($2 * 1000))"
     ;;
-  1:now)
-    exec systemctl start --no-block nova-battery-critical.service
+  1:now) exec pkexec /usr/lib/nova/nova-battery-critical-apply ;;
+  *)
+    echo "Usage: nova-battery-critical soon <seconds> | now" >&2
+    exit 2
     ;;
-  *) usage ;;
 esac

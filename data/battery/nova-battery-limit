@@ -3,64 +3,209 @@
 # nova:summary=Show or set the battery charge limit, for long stretches plugged in
 # nova:args=[50-100|on|off] [--json]
 
-# A percentage on most laptops, of the values the battery takes (an LG gram's
-# and a Toshiba's stop only at 80%); on Lenovo IdeaPads, Yogas and Legions,
-# Acers and older Samsungs the firmware has a fixed limit that is either on or
-# off. The value is read back from the battery after it is set, and kept
-# across restarts.
+# Most laptops take a percentage (charge_control_end_threshold); Lenovo's
+# IdeaPads and a few others have a limit of the firmware's own, on or off
+# (Long_Life in charge_types). Setting one is root's: this runs itself again
+# through pkexec, and takes only those values from whoever called.
+#
+# Not every battery keeps its limit through a restart or a sleep, so Nova's
+# units run `remember` before one and `restore` after. What is remembered is
+# what the battery has by then, whoever set it: KDE has a charge limit too.
 
 set -euo pipefail
+((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
-APPLY=${NOVA_BATTERY_LIMIT_APPLY:-/usr/lib/nova/nova-battery-limit-apply}
+SUPPLY=${NOVA_POWER_SUPPLY:-/sys/class/power_supply}
+KEPT=${NOVA_BATTERY_LIMIT_KEPT:-/var/lib/nova/battery-limit}
+SELF=/usr/lib/nova/bin/nova-battery-limit
 
 usage() {
-  cat <<'EOF'
+  cat <<'USAGE'
 Usage: nova battery limit [50-100|on|off] [--json]
 
-  nova battery limit          what is set, and what this battery supports
-  nova battery limit 80       stop charging at 80% (and start again below 75%,
-                              where the battery has a start)
+  nova battery limit          what is set
+  nova battery limit 80       stop charging at 80%
   nova battery limit off      charge to 100% again
-  nova battery limit on       the firmware's limit, where the battery has a switch
-EOF
+  nova battery limit on       the firmware's own limit, where it has only that
+USAGE
 }
 
-json=false
-value=
-for arg in "$@"; do
-  case $arg in
-    --json) json=true ;;
-    -h | --help) usage; exit 0 ;;
-    -*) usage >&2; exit 2 ;;
+die() {
+  echo "nova-battery-limit: $*" >&2
+  exit 1
+}
+
+# A file's value; some firmware refuses to give one before a limit was set.
+value() { cat -- "$1" 2>/dev/null || true; }
+
+write() { # file value
+  printf '%s\n' "$2" 2>/dev/null >"$1" || true
+}
+
+# charge_types lists them all and brackets the one in force.
+type_of() { sed -n 's/.*\[\([A-Za-z_]*\)\].*/\1/p' "$1/charge_types" 2>/dev/null || true; }
+has_type() { grep -qw -- "$2" "$1/charge_types" 2>/dev/null; }
+
+# Firmware that came up with two types in force takes only Standard.
+use_type() { # battery type
+  write "$1/charge_types" "$2"
+  [[ $(type_of "$1") == "$2" ]] && return
+  write "$1/charge_types" Standard
+  write "$1/charge_types" "$2"
+}
+
+kind=none batteries=()
+find_batteries() {
+  local bat
+  while IFS= read -r bat; do
+    if [[ -f $bat/charge_control_end_threshold ]]; then
+      [[ $kind == threshold ]] || batteries=()
+      kind=threshold
+    elif [[ $kind != threshold ]] && has_type "$bat" Long_Life; then
+      kind=switch
+    else
+      continue
+    fi
+    batteries+=("$bat")
+  done < <(nova-hw-battery)
+}
+
+# The limit in force: a percentage, 100 for none, or on and off. Of two
+# batteries the higher one: the computer charges until then.
+limit() {
+  local bat end most=0 on=on
+  for bat in "${batteries[@]}"; do
+    if [[ $kind == switch ]]; then
+      [[ $(type_of "$bat") == Long_Life ]] || on=off
+      continue
+    fi
+    end=$(value "$bat/charge_control_end_threshold")
+    # 0 is a limit never set. Dell's holds in its Custom type alone.
+    [[ $end =~ ^[1-9][0-9]?$ ]] || end=100
+    if has_type "$bat" Custom && [[ $(type_of "$bat") != Custom ]]; then end=100; fi
+    ((end <= most)) || most=$end
+  done
+  if [[ $kind == switch ]]; then echo "$on"; else echo "$most"; fi
+}
+
+# Where charging starts again, if this battery has such a point and it is set.
+start() { # limit
+  local at
+  at=$(value "${batteries[0]}/charge_control_start_threshold")
+  if [[ $1 != 100 && $at =~ ^[1-9][0-9]?$ ]] && ((at < $1)); then echo "$at"; fi
+}
+
+status() {
+  local now percent=null start=null on=false
+  now=$(limit)
+  [[ $kind == none || $now == off || $now == 100 ]] || on=true
+  if [[ $kind == threshold ]]; then percent=$now start=$(start "$now"); fi
+  printf '{"kind":"%s","limit":%s,"on":%s,"start":%s}\n' "$kind" "$percent" "$on" "${start:-null}"
+}
+
+apply() { # 50-100, on or off
+  local bat
+  for bat in "${batteries[@]}"; do
+    if [[ $kind == switch ]]; then
+      if [[ $1 == on ]]; then use_type "$bat" Long_Life; else use_type "$bat" Standard; fi
+      continue
+    fi
+    # Drivers refuse a start above the end, or move the one with the other:
+    # the end first, then the start, then the end again holds in every case.
+    write "$bat/charge_control_end_threshold" "$1"
+    if [[ -f $bat/charge_control_start_threshold ]]; then
+      write "$bat/charge_control_start_threshold" $(($1 < 100 ? $1 - 5 : 0))
+      write "$bat/charge_control_end_threshold" "$1"
+    fi
+    if has_type "$bat" Custom; then
+      if (($1 < 100)); then use_type "$bat" Custom; else use_type "$bat" Standard; fi
+    fi
+  done
+}
+
+# The value in the kind this battery takes: a limit kept from another
+# battery, or from before a firmware update, may not be.
+fit() { # value
+  case $kind:$1 in
+    threshold:off) echo 100 ;;
+    threshold:on) echo 80 ;;
+    switch:100) echo off ;;
+    switch:[0-9]*) echo on ;;
+    *) echo "$1" ;;
+  esac
+}
+
+set_limit() { # value, as root
+  local want took
+  [[ $1 == on || $1 == off || $1 =~ ^([5-9][0-9]|100)$ ]] || { usage >&2; exit 2; }
+  [[ $kind != none ]] || die "this computer has no battery charge limit"
+  want=$(fit "$1")
+  took=$(limit)
+  [[ $took != "$want" ]] || took=
+  apply "$want"
+  # An LG gram stops at 80% alone, a Dell at 55% or more.
+  [[ $(limit) != "$took" ]] || die "this battery does not take $1; it keeps $took"
+  mkdir -p "${KEPT%/*}"
+  limit >"$KEPT"
+  systemctl --quiet enable --now nova-battery-limit.service 2>/dev/null || true
+}
+
+words() {
+  local now from
+  now=$(limit)
+  case $kind:$now in
+    none:*) echo "This computer has no battery charge limit." ;;
+    switch:on) echo "The charge limit is on: the firmware stops charging below full." ;;
+    switch:off) echo "No charge limit: the battery charges to 100%. Set one with: nova battery limit on" ;;
+    threshold:100) echo "No charge limit: the battery charges to 100%. Set one with: nova battery limit 80" ;;
     *)
-      [[ -z $value ]] || { usage >&2; exit 2; }
-      value=$arg
+      from=$(start "$now")
+      echo "Charging stops at $now%${from:+ and starts again below $from%}."
       ;;
   esac
-done
+}
 
-if [[ -n $value ]]; then
-  if ((EUID == 0)); then
-    "$APPLY" set "$value"
-  else
-    pkexec "$APPLY" set "$value"
+main() {
+  local json=false asked='' arg kept
+  find_batteries
+  case ${1:-} in
+    set)
+      set_limit "${2:-}"
+      return
+      ;;
+    remember)
+      [[ ! -e $KEPT || $kind == none ]] || limit >"$KEPT"
+      return
+      ;;
+    restore)
+      kept=$(value "$KEPT")
+      [[ -n $kept && $kind != none ]] || return 0
+      kept=$(fit "$kept")
+      [[ $(limit) == "$kept" ]] || apply "$kept"
+      return
+      ;;
+  esac
+  for arg in "$@"; do
+    case $arg in
+      --json) json=true ;;
+      -h | --help)
+        usage
+        return
+        ;;
+      *)
+        [[ $arg != -* && -z $asked ]] || { usage >&2; return 2; }
+        asked=$arg
+        ;;
+    esac
+  done
+  if [[ -n $asked ]]; then
+    if ((EUID == 0)); then set_limit "$asked"; else pkexec "$SELF" set "$asked"; fi
+    # The bar says 100% for a battery resting full, but not for one a limit holds.
+    nova-shell -q battery limitChanged >/dev/null 2>&1 || true
   fi
-  # The bar shows a battery resting full as 100% only with no limit on; the
-  # shell reads the limit again.
-  nova-shell -q battery limitChanged >/dev/null 2>&1 || true
-fi
+  if $json; then status; else words; fi
+}
 
-status=$("$APPLY" status)
-if $json; then
-  printf '%s\n' "$status"
-  exit 0
-fi
-
-kind=$(jq -r .kind <<<"$status")
-case $kind:$(jq -r .on <<<"$status") in
-  threshold:true) jq -r '"Charging stops at \(.limit)%" + (if .start then " and starts again below \(.start)%." else "." end)' <<<"$status" ;;
-  threshold:false) echo "No charge limit: the battery charges to 100%. Set one with: nova battery limit 80" ;;
-  switch:true) echo "The charge limit is on: the firmware stops charging below full." ;;
-  switch:false) echo "The charge limit is off. Turn it on with: nova battery limit on" ;;
-  none:*) echo "This computer has no battery charge limit." ;;
-esac
+# The tests read it in, to stand in for the firmware.
+[[ ${BASH_SOURCE[0]} != "$0" ]] || main "$@"
