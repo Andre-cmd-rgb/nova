@@ -1,0 +1,210 @@
+#!/bin/bash
+
+# nova:summary=Take Nova off this computer, and leave everything as it was before
+# nova:args=[--yes] [--purge]
+
+# The packages that came with Nova go, unless something else needs them. The
+# files it changed in anybody's home come back (nova-home), and so does the
+# login screen there was: that is the package's own last act
+# (packaging/nova/nova.install). install.sh noted what was here before Nova, in
+# /var/lib/nova/install.
+#
+# --purge also deletes what you made with Nova, its settings and calendars.
+
+((EUID != 0)) || export PATH=/usr/bin
+set -euo pipefail
+
+bin=/usr/lib/nova/bin
+state=/var/lib/nova/install
+screen=/etc/systemd/system/display-manager.service
+
+say() { printf '  %s\n' "$*"; }
+before() { cat "$state/$1" 2>/dev/null || true; }
+
+# Nova's packages, and the apps install.sh chose for a computer that had none.
+targets() {
+  {
+    LC_ALL=C pacman -Qi | awk '/^Name / { name = $3 } /^URL / && $3 ~ /\/Andre-cmd-rgb\/nova$/ { print name }'
+    pacman -Qdq | grep -xFf <(before extra | grep .)
+  } | grep -vxFf <(before packages) || true
+}
+
+# Those, and what only they need.
+going() { pacman -Rsu --print --print-format '%n' "${list[@]}"; }
+
+plan() {
+  local names told kept
+  mapfile -t names < <(going | grep -vxFf <(before packages))
+  # Those Nova asked for by name; what they in turn need is only counted.
+  mapfile -t told < <(LC_ALL=C pacman -Qi nova | sed -n 's/^Depends On *: //p' | tr -s ' ' '\n' | sed 's/[<>=].*//' |
+    cat - <(before extra) | grep -xFf <(printf '%s\n' "${names[@]}") | sort)
+  echo
+  say "This takes ${bold}Nova${off} off this computer:"
+  echo
+  say "  ${#names[@]} packages go, which came with it and nothing else needs:"
+  { printf '%s, ' "${told[@]}"; printf 'and %s that these need\n' $((${#names[@]} - ${#told[@]})); } |
+    fold -sw 66 | sed "s/^/      $soft/; s/ *\$/$off/"
+  kept=$("$bin/nova-home" list 2>/dev/null | wc -l) || true
+  ((kept == 0)) || say "  files of yours that Nova changed come back as they were: $kept"
+  [[ $("$bin/nova-login" status 2>/dev/null) != on* ]] || say '  the login this computer had before comes back'
+  [[ ! -e /etc/pacman.d/nova-mirrorlist ]] || say "  pacman forgets Nova's repository and key"
+  echo
+  if [[ -n $purge ]]; then
+    say "Your settings and calendars in Nova are ${bold}deleted${off} too."
+  else
+    say 'Your settings stay in ~/.config/nova, your calendars in ~/.local/share/nova.'
+  fi
+}
+
+agreed() {
+  local answer
+  [[ -z $yes ]] || return 0
+  printf '\n  Go ahead? [y/N] '
+  read -r answer || return 1
+  [[ $answer == [yY]* ]]
+}
+
+# --- As root --------------------------------------------------------------
+
+packages() {
+  local mine guarded=() units files failed=''
+  # What was here before Nova stays, also where nothing asks for it any more:
+  # as if installed by hand, for as long as this takes.
+  while mapfile -t mine < <(going | grep -xFf <(before packages)) && ((${#mine[@]})); do
+    pacman -D --asexplicit "${mine[@]}"
+    guarded+=("${mine[@]}")
+  done
+  files=$(going | xargs pacman -Qlq)
+  leftovers <<<"$files"
+  mapfile -t units < <(before units)
+  ((${#units[@]} == 0)) || systemctl disable "${units[@]}" || true
+  # In a session of its own: no Ctrl+C or closed window leaves half of it.
+  setsid -w pacman -Rnsu --noconfirm "${list[@]}" || failed=yes
+  ((${#guarded[@]} == 0)) || pacman -D --asdeps "${guarded[@]}"
+  [[ -n $failed ]] || return 0
+  ((${#units[@]} == 0)) || systemctl enable "${units[@]}"
+  return 1
+}
+
+# The accounts and the folders that the packages going, whose files are on
+# standard input, had made: pacman leaves those.
+leftovers() {
+  local file
+  accounts=() groups=() folders=()
+  while read -r file; do
+    case $file in
+      /usr/lib/sysusers.d/*.conf)
+        mapfile -t -O "${#accounts[@]}" accounts < <(awk '$1 ~ /^u/ { print $2 }' "$file" | grep -vxFf <(before users))
+        mapfile -t -O "${#groups[@]}" groups < <(awk '$1 ~ /^[ug]/ { print $2 }' "$file" | grep -vxFf <(before groups))
+        ;;
+      /usr/lib/tmpfiles.d/*.conf)
+        mapfile -t -O "${#folders[@]}" folders < <(awk '$1 ~ /^[dDqQv]/ { print $2 }' "$file")
+        ;;
+      /usr/lib/systemd/system/*.service)
+        mapfile -t -O "${#folders[@]}" folders < <(awk -F= '
+          $1 == "StateDirectory" { base = "/var/lib/" }
+          $1 == "CacheDirectory" { base = "/var/cache/" }
+          $1 == "LogsDirectory" { base = "/var/log/" }
+          base { n = split($2, names, " "); for (i = 1; i <= n; i++) print base names[i]; base = "" }' "$file")
+        ;;
+    esac
+  done
+}
+
+sweep() {
+  local name folder
+  # Without install.sh's notes nobody can say whose these are.
+  [[ -s $state/packages ]] || return 0
+  for name in "${accounts[@]}"; do userdel -f "$name" || true; done
+  for name in "${groups[@]}"; do ! getent group "$name" >/dev/null || groupdel "$name" || true; done
+  for folder in "${folders[@]}"; do
+    [[ $folder =~ ^/var/(lib|cache|log)/[A-Za-z0-9] && $folder != *..* && -d $folder ]] || continue
+    grep -qxF -- "$folder" "$state/folders" || pacman -Qqo "$folder" || rm -rf -- "$folder"
+  done
+}
+
+# Everybody's home, each as its owner: root writes into none.
+homes() {
+  local name uid gid home notes
+  while IFS=: read -r name _ uid gid _ home _ <&4; do
+    ((uid >= 1000 && uid < 60000)) && [[ -d $home/.local/state/nova ]] || continue
+    as() { setpriv --reuid="$uid" --regid="$gid" --init-groups env -i PATH=/usr/bin HOME="$home" "$@"; }
+    if notes=$(as bash "$tools/nova-home" restore 2>&1); then
+      as rm -rf -- "$home/.local/state/nova" || true
+      as rmdir -- "$home/.local/state" "$home/.local" 2>/dev/null || true
+    fi
+    [[ -z $notes ]] || { [[ $uid == "${SUDO_UID:-0}" ]] || say "$name:"; sed 's/^/  /' <<<"$notes"; } >&3
+    as find "$home/.config/systemd/user" -type l -name 'nova-*' -delete 2>/dev/null || true
+    [[ -z $purge || $uid != "${SUDO_UID:-}" ]] || as rm -rf -- "$home/.config/nova" "$home/.local/share/nova"
+  done 4< <(getent passwd)
+}
+
+repository() {
+  sed -i '/^# nova: begin/,/^# nova: end/d' /etc/pacman.conf
+  rm -f /etc/pacman.d/nova-mirrorlist /var/lib/pacman/sync/nova.db{,.sig}
+  pacman-key --delete E517699D1B31F918EB8C9969640F350B639AD61A || true
+}
+
+as_root() {
+  local log list tools accounts groups folders
+  cd /
+  log=$(mktemp /tmp/nova-remove.XXXXXX)
+  tools=$(mktemp -d /run/nova-remove.XXXXXX)
+  chmod 755 "$tools"
+  chmod 644 "$log"
+  cp "$bin/nova-home" "$tools/"
+  exec 3>&1 >>"$log" 2>&1
+  trap ':' INT HUP
+  echo >&3
+  say 'Removing the packages' >&3
+  mapfile -t list < <(targets)
+  if ! LC_ALL=C packages; then
+    { echo; say "${bad}Nova is still here: its packages could not be removed.${off}"; } >&3
+    { grep '^error:' "$log" | tail -n 1 | sed 's/^/  /'; say "${soft}Details: $log${off}"; echo; } >&3
+    rm -rf "$tools"
+    exit 3
+  fi
+  say 'Putting everything back' >&3
+  sweep
+  homes
+  repository
+  # Never a computer that looks for a login screen that is gone.
+  [[ ! -L $screen || -e $screen ]] || rm -f "$screen"
+  rm -rf "$tools" /var/lib/nova /var/log/nova-install.log
+  rm -f "$log"
+}
+
+main() {
+  local yes='' purge='' root='' arg list status=0 login
+  for arg; do
+    case $arg in
+      --yes | -y) yes=yes ;;
+      --purge) purge=--purge ;;
+      --agreed) root=yes ;; # its own run as root, below
+      *) echo 'Usage: nova remove [--yes] [--purge]' >&2; exit 2 ;;
+    esac
+  done
+  bold='' soft='' bad='' off=''
+  if [[ -t 1 && -z ${NO_COLOR:-} ]]; then bold=$'\e[1m' soft=$'\e[90m' bad=$'\e[91m' off=$'\e[0m'; fi
+  if [[ -n $root ]]; then as_root; exit 0; fi
+
+  mapfile -t list < <(targets)
+  ((${#list[@]})) || { say 'Nova is not installed as a package on this computer.' >&2; exit 1; }
+  plan
+  agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
+  login=$(readlink "$screen" || true)
+  if ((EUID == 0)); then "$0" --agreed $purge || status=$?; else
+    echo
+    sudo -p "  Password for $(id -un): " "$0" --agreed $purge || status=$?
+  fi
+  ((status == 0)) || { ((status == 3)) || printf '\n  Nothing was changed.\n\n'; exit 1; }
+  echo
+  if [[ ${XDG_CURRENT_DESKTOP:-} == Nova* || $login != "$(readlink "$screen" || true)" ]]; then
+    say "${bold}Nova is off this computer.${off} Restart it to finish."
+  else
+    say "${bold}Nova is off this computer.${off}"
+  fi
+  echo
+}
+
+main "$@"

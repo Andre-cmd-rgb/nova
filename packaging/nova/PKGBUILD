@@ -1,301 +1,155 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 #
-# The `nova` package: everything in this repository, installed by `make install`.
-#
-# Source: by default this repository's own checkout (git+file://), so a local
-# `makepkg` builds the *committed* HEAD, not uncommitted changes. CI overrides it:
-#
-#   NOVA_SOURCE='git+https://github.com/Andre-cmd-rgb/nova.git#tag=v1.0.0-beta.1' makepkg
-#
-# pkgver comes from `git describe`. A tag v1.0.0-beta.1 becomes 1.0.0beta.1, which
-# pacman sorts before 1.0.0 (see docs/releasing.md); commits after a tag append
-# +<count>.g<hash>, which sorts after the tag.
+# Nova, as `make install` lays it out. Built from the commit that is checked
+# out, or from NOVA_SOURCE (a git+https:// address) where that is set.
+# Everything it depends on is in CachyOS's own repositories.
 
 pkgname=nova
-pkgver=0.0.0
+pkgver=2.0.0
 pkgrel=1
-pkgdesc='A small, fast Arch Linux desktop: Hyprland, a Quickshell shell, one CLI and a laptop power manager'
+pkgdesc='A desktop for CachyOS: Hyprland with a shell, settings and a look of its own'
 arch=(x86_64)
 url='https://github.com/Andre-cmd-rgb/nova'
-license=(MIT CC-BY-SA-3.0 Unicode-3.0 Apache-2.0)  # Nova's own; Nova Ad Block's rules (EasyList); the emoji data; Nova Ad Block's star (Material Design Icons) (NOTICE)
+license=(MIT Unicode-3.0) # its own; the emoji's names (NOTICE)
 depends=(
-  nova-keyring   # trusts the [nova] repository's key
+  nova-keyring
+  nova-wallpapers
 
-  # Session: compositor, shell, login
-  hyprland
-  quickshell
+  # The session
+  'hyprland>=0.57'
+  'quickshell>=0.3.2'
+  qt6-svg
+  qt6-wayland
   uwsm
-  greetd
-  greetd-agreety
+  greetd # its login screen, off until `nova login on`
   xdg-desktop-portal-hyprland
   xdg-desktop-portal-gtk
   xdg-terminal-exec
   xdg-utils
   hyprpicker
   hyprsunset
-  xsettingsd     # X11 apps' scale and theme, as XSETTINGS (nova-hyprland-x11-scale)
-  xorg-xrdb      # and the scale as Xft.dpi, in XWayland's resources
-  adw-gtk-theme  # GTK 3 apps in the theme's colors, drawn as libadwaita's (nova-theme-apply)
+  xsettingsd # the scale and the theme of X11 apps, with xrdb
+  xorg-xrdb
+  adw-gtk-theme
 
-  # Audio
+  # Sound, network, power, drives
   pipewire
   pipewire-pulse
-  pipewire-alsa
-  pipewire-jack
-  pipewire-audio # pw-record, for dictation
-  whisper-cpp    # libparakeet, dictation's speech engine (Nova's own build)
   wireplumber
-  rtkit          # realtime scheduling for PipeWire's audio threads
-  sof-firmware   # sound on recent Intel and AMD laptops
-
-  # Secrets and privilege
-  gnome-keyring
-  libgcrypt      # nova-sessiond: the password gnome-keyring asks for, sent back in gcr's secret exchange
-  libsecret      # secret-tool: the Calendar's passwords and tokens, in the login keyring
-  polkit
-
-  # Network, Bluetooth, power, backlight, removable disks, firmware
+  rtkit
+  libpulse # pactl
   networkmanager
-  libpsl         # psl: a Wi-Fi server's domain too broad to check against (bin/join-enterprise)
-  modemmanager   # mobile data, and the FCC unlocks Nova turns on (data/network)
-  mobile-broadband-provider-info # the APN for a SIM, looked up the first time
+  iw
   bluez
   bluez-utils
   upower
-  power-profiles-daemon
   brightnessctl
-  iw
-  wireless-regdb # the radio rules of the country the computer is in
-  udisks2        # removable drives, which nova-sessiond mounts while the session is unlocked
-  ddcutil        # brightness of external monitors
-  fwupd          # firmware updates from the makers (nova update firmware)
+  ddcutil # the brightness of external monitors
+  udisks2
 
-  # Printing and scanning: CUPS takes the jobs, Avahi finds the printers and
-  # scanners on the network, nss-mdns reaches them by their .local names
-  cups
-  cups-filters
-  avahi
-  nss-mdns
-  sane-airscan
-  ipp-usb        # a modern USB printer as a driverless one on the network (Settings → Printers adds the older ones)
+  # Passwords
+  polkit
+  org.freedesktop.secrets # KWallet where KDE is; else install.sh adds gnome-keyring
+  libsecret
 
-  # Apps the session launches
+  # A terminal, and its Activity window
   foot
-  nautilus
-  gvfs
-  gvfs-mtp       # phones and cameras over USB, in Nautilus
-  gvfs-gphoto2
-  gvfs-afc       # iPhones
-  gvfs-smb       # Windows shares
-  poppler        # pdftoppm: Quick Look's first page of a PDF (Space on a file in Files)
-  ffmpeg         # Quick Look's frame of a video and cover of a song; trimming screen recordings
-  bubblewrap     # the sandbox those decoders run in on a file from outside (nova-sandboxed)
-  loupe          # photos
-  mpv            # video and music
-  gnome-text-editor  # text files (Text Editor), and the code and settings files people open to read
-  # Sound and video for every app that plays them through GStreamer (GTK 4's
-  # video, WebKit, camera, recorder and music apps), which without these plays
-  # nothing: the common formats, decoded on the GPU where it can (VA-API), and
-  # PipeWire's cameras and screens.
-  gst-plugins-base
-  gst-plugins-good
-  gst-libav
-  gst-plugin-va
-  gst-plugin-pipewire
-  btop           # the Activity window (Super+Ctrl+T), in the theme's colors
-  fastfetch      # a summary of the system, in a terminal
-  cava           # the sound playing, as bars, in a terminal
-  cmatrix        # falling code, in a terminal
+  btop
 
-  # Games: AppImages, as many games and launchers come. Game controllers'
-  # rules (steam-devices) are multilib's, which an update may find off: the
-  # installer installs them, and nova update where multilib is on.
-  fuse2
-
-  # The App Center (docs/apps.md)
-  flatpak        # Flathub's apps, in each user's own installation
-  archlinux-appstream-data # what Arch's repositories hold: names, icons, pictures
-
-  # Capture, clipboard and backgrounds
+  # Screenshots, the clipboard, pictures, Quick Look
   grim
   slurp
+  satty
   wl-clipboard
-  satty          # marking up screenshots
-  wtype          # paste into the focused window
-  libvips        # vipsthumbnail, for the background and theme pickers, the App Center's icons, and the file and image pickers' and Quick Look's large pictures
-  nova-wallpapers # Nova's wallpaper for each theme, in a package of its own that seldom changes (packaging/nova-wallpapers)
-  libheif        # and for an iPhone's photos (HEIC) and AVIFs, there: libvips's own is optional
-
-  # Boot chain and snapshots
-  btrfs-progs
-  snapper
-  snap-pac
-  limine
-  limine-entry-tool
-  limine-snapper-sync
-  mkinitcpio
-  kernel-modules-hook # the running kernel's modules, kept until the restart after a kernel update (data/boot)
-  zram-generator
+  wtype
+  libvips
+  libheif
+  librsvg
+  ffmpeg
+  poppler
+  bubblewrap # what comes from outside is opened in it
 
   # Fonts
   ttf-jetbrains-mono-nerd
+  inter-font
   noto-fonts
   noto-fonts-emoji
 
-  # Commands the helpers and the shell call
-  bash
-  coreutils
-  base-devel     # nova apps install builds Chrome and VS Code from their AUR recipes
-  curl           # and libcurl: HTTP and TLS for the Calendar's sync (nova-calendar-sync)
-  dosfstools     # mkfs.fat for nova usb, fsck.fat for the boot partition
-  e2fsprogs      # chattr: the list of bad memory nova patch ram keeps in the firmware
-  fontconfig     # fc-list, fc-match
-  git            # nova apps install
-  glib2          # gsettings; and GIO, which Quick Look's front (nova-previewer) reads a file with
-  gum            # the screens of nova usb
-  iproute2
+  # What the commands run
+  curl
+  dconf
+  diffutils
+  fakeroot # new lists of packages, without touching pacman's
+  fontconfig
+  glib2
   jq
-  libnotify      # notify-send
-  libpulse       # pactl
-  libqalculate   # qalc, the sums and conversions in the menu's search and the Calculator
-  librsvg        # rsvg-convert: an SVG another program names, drawn as a PNG for the shell in nova-sandboxed (Commons/picture-copy.sh)
-  libxkbcommon   # xkbcli, for the keyboard layout widget and nova shortcuts
-  lua            # nova shortcuts and Super+K's list read the Hyprland config with it
-  mise
-  perl           # nova-menu-select
-  procps-ng      # pgrep, pkill
-  psmisc         # fuser, for nova-power
-  python         # Commons/picture-copy.sh opens a file another program names without waiting on it (O_PATH, O_NONBLOCK)
-  socat          # Hyprland event socket
-  systemd
-  util-linux     # setpriv, flock, rfkill, logger, prlimit
+  libnotify
+  libqalculate
+  libxkbcommon # xkbcli
+  lua
+  patch
+  python
 )
 makedepends=(
-  git            # pkgver() and the VCS source
-  jq             # tools/plugin-index, src/adblock/build
-  librsvg        # rsvg-convert: the cursors drawn at XCursor's sizes (theme/cursor/build), and the ad blocker's icons
-  xorg-xcursorgen # and packed as XCursor files
-  hyprcursor     # hyprcursor-util: and packed as Hyprcursor's
-  libarchive     # bsdtar: Nova Ad Block zipped (src/adblock/build)
-  openssl        # and signed
-  rust
-)
-checkdepends=(
-  bats
+  git
+  hyprcursor
   jq
+  librsvg
+  rust
+  xorg-xcursorgen
 )
 optdepends=(
-  'linux-nova: the Nova kernel (BORE scheduler, x86-64-v3)'
-  'linux-nova-headers: headers for building out-of-tree modules for linux-nova'
-  'linux-lts: fallback kernel, kept as the second boot entry'
-  'nvidia-open-nova: NVIDIA modules for linux-nova (hybrid-graphics laptops)'
-  'nvidia-open-lts: NVIDIA modules for the linux-lts fallback'
-  'nvidia-utils: NVIDIA userspace (hybrid-graphics laptops)'
-  'intel-ucode: Intel CPU microcode updates'
-  'linux-firmware: firmware for Wi-Fi, GPUs and other hardware'
-  'fprintd: fingerprint unlock'
+  'gnome-keyring: saved passwords, where there is no KWallet'
+  'power-profiles-daemon: power modes'
+  'pipewire-jack: sound of JACK apps'
+  'nautilus: a file manager, where there is no other'
+  'gvfs-mtp: phones in Nautilus'
+  'gvfs-smb: Windows shares in Nautilus'
+  'loupe: pictures'
+  'mpv: video and music'
+  'gnome-text-editor: text files'
   'gpu-screen-recorder: screen recording'
-  'tesseract-data-eng: copy text from a screen region'
+  'tesseract: text copied off the screen'
+  'tesseract-data-eng: English for it'
+  'flatpak: apps from Flathub in the App Center'
+  'archlinux-appstream-data: names and pictures of packages in the App Center'
+  'base-devel: apps from the AUR in the App Center'
+  'pacman-contrib: clearing out old packages when the disk is full'
+  'fprintd: unlocking with a fingerprint'
+  'fwupd: firmware updates'
+  'cups: printing'
 )
-# Quick Look answers Files on GNOME Sushi's D-Bus name, from the same service
-# file: the two cannot be installed together. Sushi was one of Nova's
-# dependencies, so every system that updates has it: replaces makes pacman
-# offer to swap it out in the same update, which --noconfirm (Settings'
-# updates) accepts, where a conflict alone is refused and stops the update.
-conflicts=(sushi)
-provides=(sushi)
-replaces=(sushi)
 options=(!debug)
-# Moves an install's own files on where an upgrade changes them (greetd's
-# autologin line).
 install=nova.install
-# Configuration under /etc: pacman keeps local edits across upgrades.
-backup=(
-  etc/UPower/UPower.conf.d/10-nova.conf
-  etc/chromium/policies/managed/nova-adblock.json
-  etc/chromium/policies/managed/nova-first-run.json
-  etc/limine-entry-tool.d/10-nova.conf
-  etc/mkinitcpio.conf.d/10-nova.conf
-  etc/mpv/mpv.conf
-  etc/opt/chrome/policies/managed/nova-adblock.json
-  etc/opt/chrome/policies/managed/nova-first-run.json
-  etc/pam.d/nova-greeter
-  etc/pam.d/nova-greeter-session
-  etc/pam.d/nova-lock-fingerprint
-  etc/pam.d/nova-lock-password
-  etc/pam.d/nova-sudo
-  etc/pam.d/polkit-1
-  etc/pinentry/preexec
-  etc/sudoers.d/20-nova-pam
-  etc/xdg-desktop-portal/hyprland-portals.conf
-)
 _repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)
 source=("nova::${NOVA_SOURCE:-git+file://$_repo}")
 sha256sums=(SKIP)
 
+# v2.0.0-beta.1 is 2.0.0beta.1, which pacman sorts before 2.0.0. Commits after
+# a tag add .r<count>.g<commit>, which sorts after it. Before the first tag of
+# Nova 2 it is an alpha.
 pkgver() {
   cd nova
-  local desc ver n hash
-  if desc=$(git describe --long --tags --match 'v[0-9]*' 2>/dev/null) &&
-     [[ $desc =~ ^v(.+)-([0-9]+)-g([0-9a-f]+)$ ]]; then
-    ver=${BASH_REMATCH[1]} n=${BASH_REMATCH[2]} hash=${BASH_REMATCH[3]}
-    # v1.0.0-beta.1 -> 1.0.0beta.1: pkgver cannot contain '-', and a letter directly
-    # after a digit makes pacman sort it before the release (vercmp 1.0.0beta.1 1.0.0).
-    ver=${ver/-/}
-    ver=${ver//-/.}
-    if (( n == 0 )); then
-      printf '%s' "$ver"
-    else
-      printf '%s+%s.g%s' "$ver" "$n" "$hash"
-    fi
-  else
-    # No release tag reachable (a fresh clone without tags, or before the first one).
-    printf '0.0.0+%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
-  fi
+  local tag count
+  tag=$(git describe --tags --abbrev=0 --match 'v2.*' 2>/dev/null) || tag=''
+  count=$(git rev-list --count "${tag:+$tag..}HEAD")
+  tag=${tag:-v2.0.0-alpha}
+  tag=${tag#v}
+  tag=${tag/-/}
+  printf '%s' "${tag//-/.}"
+  ((count == 0)) || printf '.r%s.g%s' "$count" "$(git rev-parse --short=7 HEAD)"
 }
 
 build() {
   cd nova
-  # One workspace at the root, no dependencies and a committed Cargo.lock, so
-  # --frozen needs no network. Binaries land in target/release/, where each
-  # component's install.mk expects them.
-  export CARGO_TARGET_DIR=target
-  cargo build --release --frozen
-}
-
-check() {
-  cd nova
-  export CARGO_TARGET_DIR=target
-  cargo test --release --frozen
-  make test
-}
-
-# depends, with nova-wallpapers at least as new as this commit's: an update
-# that brings code for new wallpapers brings them too. Their version comes
-# from the checkout (theme/wallpapers/version, packaging/nova-wallpapers'
-# pkgver), so it is set in package(), as nvidia-open-nova sets its kernel's.
-_depends_pinned() { # checkout
-  local wallpapers dep
-  wallpapers=$("$1/theme/wallpapers/version") || return 1
-  for dep in "${depends[@]}"; do
-    [[ $dep == nova-wallpapers ]] && dep+=">=$wallpapers"
-    printf '%s\n' "$dep"
-  done
+  CARGO_TARGET_DIR=target cargo build --release --frozen
 }
 
 package() {
-  local pinned
-  pinned=$(_depends_pinned nova) || return 1
-  mapfile -t depends <<<"$pinned"
-
   cd nova
-  make DESTDIR="$pkgdir" install
-  # The FCC unlocks are linked from the modemmanager installed here: a
-  # package without one would leave every locked modem off, saying nothing.
-  compgen -G "$pkgdir/usr/lib/ModemManager/fcc-unlock.d/*:*" >/dev/null ||
-    { echo "no FCC unlock was linked: is modemmanager installed?" >&2; return 1; }
-
-  install -Dm644 LICENSE NOTICE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  # New wallpapers come with the code that wants them.
+  depends=("${depends[@]/%nova-wallpapers/nova-wallpapers>=$(theme/wallpapers/version)}")
+  make DESTDIR="$pkgdir" CARGO_TARGET_DIR=target install
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE NOTICE
+  mapfile -t backup < <(cd "$pkgdir" && find etc -type f 2>/dev/null | sort)
 }
-
-# vim:set ts=2 sw=2 et:

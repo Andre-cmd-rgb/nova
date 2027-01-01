@@ -1,0 +1,411 @@
+#!/bin/bash
+# Puts Nova, a desktop, on a computer with CachyOS:
+#
+#   curl -fsSL https://andre-cmd-rgb.github.io/nova/install | bash
+#
+#   --yes                 asks nothing but the password
+#   --package <file>...   installs these packages, built from a clone, and adds no repository
+#
+# Run again, it updates Nova and repairs it. `nova remove` takes it off.
+# Everything is in functions, called on the last line: a download cut off half
+# way does nothing.
+
+set -euo pipefail
+
+site=${NOVA_REPO:-https://nova-packages.piserver.stream/cachyos/x86_64}
+key=${NOVA_KEY:-E517699D1B31F918EB8C9969640F350B639AD61A}
+log=/var/log/nova-install.log
+state=/var/lib/nova/install # what was here before Nova, for `nova remove`
+
+# --- What is seen ---------------------------------------------------------
+
+looks() {
+  bar='-' accent='' soft='' bold='' bad='' off='' live=''
+  [[ $(locale charmap 2>/dev/null) != UTF-8 ]] || bar='━'
+  # The console's own font has the thin line only.
+  [[ $bar != '━' || ${TERM:-} != linux ]] || bar='─'
+  [[ -t 1 && ${TERM:-dumb} != dumb ]] || return 0
+  live=yes
+  [[ -z ${NO_COLOR:-} ]] || return 0
+  accent=$'\e[94m' soft=$'\e[90m' bold=$'\e[1m' bad=$'\e[91m' off=$'\e[0m'
+}
+
+say() { printf '  %s\n' "$*"; }
+
+# One line, drawn over itself: how far it is, and what is being done.
+at=''
+progress() { # percent text
+  local full=$(($1 * 28 / 100)) drawn rest step=$1$2
+  [[ -n $live ]] || step=${2%%,*}
+  [[ $step != "$at" ]] || return 0
+  at=$step
+  [[ -n $live ]] || { say "$step"; return 0; }
+  printf -v drawn '%*s' "$full" ''
+  printf -v rest '%*s' "$((28 - full))" ''
+  printf '\r\e[K  %s%s%s%s%s  %s' "$accent" "${drawn// /$bar}" "$soft" "${rest// /$bar}" "$off" "$2"
+}
+
+show() { progress "$@" >&3 2>/dev/null || true; }
+
+progress_end() { [[ -z $live ]] || printf '\r\e[K'; }
+
+stop() { # message...
+  printf '\n  %s%s%s\n' "$bad" "$1" "$off" >&2
+  shift
+  (($# == 0)) || printf '  %s\n' "$@" >&2
+  echo >&2
+  exit 1
+}
+
+# --- As the person --------------------------------------------------------
+
+has() { [[ -n $(pacman -Qq "$@" 2>/dev/null) ]]; }
+
+# The login screen this computer starts with, by name, or nothing.
+login_screen() {
+  local unit
+  unit=$(readlink /etc/systemd/system/display-manager.service) || {
+    ! compgen -G '/etc/systemd/system/*.wants/ly@*.service' >/dev/null || echo 'Ly'
+    return 0
+  }
+  unit=${unit##*/}
+  case ${unit%.service} in
+    plasmalogin) echo 'Plasma Login Manager' ;;
+    sddm) echo 'SDDM' ;;
+    gdm) echo 'GDM' ;;
+    lightdm) echo 'LightDM' ;;
+    *) echo "${unit%.service}" ;;
+  esac
+}
+
+check() {
+  local ID='' PRETTY_NAME='this system' free file
+  ((EUID != 0)) || stop 'Run this as yourself, not as root.' 'It asks for your password once, when it needs it.'
+  [[ $(uname -m) == x86_64 ]] || stop "Nova needs a 64-bit Intel or AMD computer. This one is $(uname -m)."
+  # shellcheck source=/dev/null
+  [[ ! -r /etc/os-release ]] || . /etc/os-release
+  command -v pacman >/dev/null || stop "Nova is a desktop for CachyOS, and this is $PRETTY_NAME." 'CachyOS is at https://cachyos.org'
+  [[ $ID == cachyos || -n $(pacman-conf --repo-list | grep -x cachyos) ]] ||
+    stop "Nova is a desktop for CachyOS, and this is $PRETTY_NAME." \
+      "Arch works too once it has CachyOS's repositories: https://wiki.cachyos.org/features/optimized_repos"
+  [[ ! -d /run/archiso ]] || stop 'This is the system on the CachyOS stick.' 'Install CachyOS first, start it, and run this there.'
+  command -v sudo >/dev/null || stop 'This needs sudo, which is not installed.'
+  if [[ -e /var/lib/pacman/db.lck ]]; then
+    ! pgrep -x 'pacman|pamac|paru|yay|octopi-helper|shelly' >/dev/null ||
+      stop 'Something else is installing or updating right now.' 'Let it finish, and run this again.'
+    stop 'An earlier installation or update was cut off.' \
+      'Take its lock away with: sudo rm /var/lib/pacman/db.lck' 'Then run this again.'
+  fi
+  free=$(df --output=avail -BM / | tail -n 1)
+  ((${free//[!0-9]/} >= 3000)) || stop "There is too little room: ${free// /}B is free, and Nova wants 3 GB."
+  for file in "${files[@]}"; do [[ -r $file ]] || stop "$file cannot be read."; done
+  ((${#files[@]})) || curl -fsSL --max-time 20 -o /dev/null "$site/nova.db" ||
+    stop "Nova's packages cannot be reached." "Is the network on? They are at $site"
+}
+
+plan() {
+  if has nova; then
+    say "${bold}Nova is on this computer already.${off} This will:"
+    echo
+    say '  update CachyOS and Nova (pacman -Syu)'
+    say '  put back what is missing of Nova'
+  else
+    say "${bold}Nova${off}, a desktop for CachyOS. This will:"
+    echo
+    say '  update CachyOS, as before any installation (pacman -Syu)'
+    ((${#files[@]})) || say "  add Nova's signed repository to /etc/pacman.conf"
+    say "  install Nova and what it needs"
+    if [[ -n $screen ]]; then
+      say "  leave your desktop and login screen ($screen) as they are"
+    else
+      say "  switch on Nova's login screen, as this computer has none"
+    fi
+  fi
+  echo
+  [[ -z $snapshot ]] || say 'A snapshot of the system is made first.'
+  say "Your files are not touched. ${bold}nova remove${off} takes everything off again."
+}
+
+agreed() {
+  local answer
+  [[ -z $yes ]] || return 0
+  { exec 4</dev/tty; } 2>/dev/null || stop 'There is no terminal to ask on. Run it with --yes to go ahead.'
+  printf '\n  Go ahead? [Y/n] '
+  read -r answer <&4 || answer=n
+  exec 4<&-
+  [[ -z $answer || $answer == [yY]* ]]
+}
+
+main() {
+  local yes='' files=() extra=() screen snapshot='' status=0
+  while (($#)); do
+    case $1 in
+      --yes | -y) yes=yes ;;
+      --package)
+        while [[ -n ${2:-} && $2 != -* ]]; do files+=("$(realpath -- "$2")"); shift; done
+        ((${#files[@]})) || { echo '--package needs a file' >&2; exit 2; }
+        ;;
+      *) echo 'Usage: install.sh [--yes] [--package <file>...]' >&2; exit 2 ;;
+    esac
+    shift
+  done
+  looks
+  echo
+  trap 'printf "\n\n  Nothing was changed.\n\n"; exit 130' INT
+  check
+  screen=$(login_screen)
+  # snap-pac makes one around every pacman run.
+  if [[ -e /etc/snapper/configs/root ]]; then
+    if has snap-pac; then snapshot=pacman; else snapshot=snapper; fi
+  fi
+  # A computer with no desktop has no app for the everyday things either.
+  # Each of these is one of nova's optional packages.
+  if [[ -z $screen ]] && ! has nova; then
+    has dolphin nautilus thunar nemo pcmanfm-qt || extra+=(nautilus gvfs-mtp gvfs-smb)
+    has gwenview loupe eog imv nomacs || extra+=(loupe)
+    has mpv vlc haruna celluloid showtime || extra+=(mpv)
+    has kate gnome-text-editor gedit mousepad || extra+=(gnome-text-editor)
+    has pipewire-jack jack2 || extra+=(pipewire-jack)
+    has power-profiles-daemon tuned tlp auto-cpufreq || extra+=(power-profiles-daemon)
+  fi
+  # Where the login opens no KWallet, apps keep their passwords in gnome-keyring.
+  has nova || has kwallet-pam gnome-keyring || extra+=(gnome-keyring)
+  plan
+  agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
+  echo
+  trap ':' INT
+  # All that needs root is one program, so the password is asked for once.
+  sudo -p "  Password for $(id -un): " bash -c "$(declare -f); $(declare -p \
+    site key log state bar accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
+  ((status != 0)) || return 0
+  ((status == 3)) || printf '\n  Nothing was changed.\n\n'
+  exit 1
+}
+
+# --- As root --------------------------------------------------------------
+
+as_root() {
+  export PATH=/usr/bin LC_ALL=C
+  set -euo pipefail
+  umask 022
+  at='' doing='getting ready' packages=0 job=''
+  exec 3>&1 >>"$log" 2>&1
+  printf '\n%s\n' "$(date)"
+  begun=$(wc -l <"$log")
+  trap ended EXIT
+  trap interrupted INT TERM HUP
+  trap : PIPE
+
+  show 0 'Getting ready'
+  mkdir -p "$state"
+  has nova || remember
+  [[ $snapshot != snapper ]] || snapper -c root create -c number -d 'before Nova'
+  if ((${#files[@]} == 0)); then
+    doing="adding Nova's repository"
+    repository
+  fi
+  doing="reading the repositories' lists"
+  pacman -Sy
+  doing='installing'
+  # Files that went missing come back only when the package is put on again.
+  local needed=(--needed)
+  ! has nova || pacman -Qkq nova || needed=()
+  if ((${#files[@]})); then
+    transaction 5 60 -Su --needed "${extra[@]}"
+    transaction 60 95 -U "${needed[@]}" "${files[@]}"
+  else
+    transaction 5 95 -Su "${needed[@]}" nova/nova "${extra[@]}"
+  fi
+
+  doing='finishing'
+  show 96 'Finishing'
+  if [[ -e $state/unfinished ]]; then
+    settle
+    screen_on
+    rm "$state/unfinished"
+  else
+    screen=''
+  fi
+  trap - EXIT
+  finished >&3
+}
+
+# What `nova remove` must know to leave everything as it was: kept from the
+# first time on, and so never written over.
+remember() {
+  [[ ! -e $state/packages ]] || return 0
+  getent passwd | cut -d: -f1 >"$state/users"
+  getent group | cut -d: -f1 >"$state/groups"
+  find /var/lib /var/cache /var/log -maxdepth 2 -type d >"$state/folders"
+  touch "$state/units" "$state/unfinished"
+  printf '%s\n' "${extra[@]}" >"$state/extra"
+  pacman -Qq >"$state/packages.new"
+  mv "$state/packages.new" "$state/packages"
+}
+
+repository() {
+  local dir
+  dir=$(mktemp -d)
+  curl -fsSL --retry 3 --max-time 60 -o "$dir/nova.gpg" "$site/nova.gpg"
+  pacman-key --add "$dir/nova.gpg"
+  rm -r "$dir"
+  # Only the key this script names is trusted, whatever came with it.
+  pacman-key --lsign-key "$key"
+  printf "# Nova's repository. \`nova remove\` deletes this file.\nServer = %s\n" "$site" >/etc/pacman.d/nova-mirrorlist
+  if ! grep -q '^# nova: begin' /etc/pacman.conf; then
+    cp -a /etc/pacman.conf /etc/pacman.conf.nova
+    {
+      [[ -z $(tail -c 1 /etc/pacman.conf) ]] || echo
+      printf '%s\n' '# nova: begin (nova remove takes these lines out)' '[nova]' 'SigLevel = Required' \
+        'Include = /etc/pacman.d/nova-mirrorlist' '# nova: end'
+    } >>/etc/pacman.conf.nova
+    mv /etc/pacman.conf.nova /etc/pacman.conf
+  fi
+}
+
+no_repository() {
+  sed -i '/^# nova: begin/,/^# nova: end/d' /etc/pacman.conf
+  rm -f /etc/pacman.d/nova-mirrorlist /var/lib/pacman/sync/nova.db{,.sig}
+  pacman-key --delete "$key"
+}
+
+# One pacman run, as two: the download, which may be stopped, and then the
+# installation, which no Ctrl+C or closed window reaches.
+transaction() { # percent from, to, pacman's operation and targets
+  local from=$1 to=$2 size count start line now mid cache
+  shift 2
+  mid=$((from + (to - from) * 2 / 3))
+  cache=$(pacman-conf CacheDir | sed -n 1p)
+  pacman "$@" --noconfirm --print --print-format '%s' >"$state/sizes"
+  size=$(awk '/^[0-9]+$/ { sum += $1 } END { printf "%d", sum / 1e6 }' "$state/sizes")
+  count=$(grep -cE '^[0-9]+$' "$state/sizes" || true)
+  rm "$state/sizes"
+  ((count)) || return 0
+
+  doing='downloading'
+  start=$(megabytes "$cache") line=$(wc -l <"$log")
+  pacman "$@" --noconfirm --downloadonly &
+  job=$!
+  while kill -0 "$job" 2>/dev/null; do
+    now=$(($(megabytes "$cache") - start))
+    ((now <= size)) || now=$size
+    if (($(since "$line" 'checking ') > 0)); then
+      show "$mid" 'Checking the packages'
+    elif ((size > 0)); then
+      show $((from + (mid - from) * now / size)) "Downloading, $now of $size MB"
+    fi
+    sleep 0.5 || true
+  done
+  wait "$job"
+
+  doing='installing'
+  line=$(wc -l <"$log")
+  setsid pacman "$@" --noconfirm &
+  job=$!
+  packages=1
+  while kill -0 "$job" 2>/dev/null; do
+    now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
+    if ((now == 0)); then
+      show "$mid" 'Checking the packages'
+    elif ((now < count)); then
+      show $((mid + (to - mid) * now / count)) "Installing, $now of $count packages"
+    else
+      show "$to" 'Setting up'
+    fi
+    sleep 0.3 || true
+  done
+  wait "$job"
+  job='' packages=0
+}
+
+# How many lines of the log begin so, after this one.
+since() { # line, pattern
+  tail -n "+$(($1 + 1))" "$log" | grep -cE "^$2" || true
+}
+
+megabytes() { # of a folder that files move about in
+  { du -sm "$1" 2>/dev/null || true; } | awk '{ sum = $1 } END { print sum + 0 }'
+}
+
+# What came with Nova goes with it, and works at once.
+settle() {
+  local came=()
+  was_here() { grep -qxF "$1" "$state/packages"; }
+  mapfile -t came < <(pacman -Qq | grep -xFf <(printf '%s\n' nova-keyring nova-wallpapers; cat "$state/extra"))
+  ((${#came[@]} == 0)) || pacman -D --asdeps "${came[@]}"
+  if ! was_here bluez && has bluez; then
+    systemctl enable bluetooth.service
+    echo bluetooth.service >>"$state/units"
+  fi
+}
+
+screen_on() {
+  [[ -z $screen ]] || return 0
+  if nova login on; then screen=nova; else
+    echo 'nova login on failed'
+    screen=none
+  fi
+}
+
+interrupted() {
+  # An installation that has begun is seen through.
+  ((packages == 0)) || return 0
+  # By INT pacman takes its lock away with it.
+  [[ -z $job ]] || { kill -INT "$job" && wait "$job"; } || true
+  doing='stopped'
+  exit 130
+}
+
+ended() {
+  local why tip='Run the same command again to go on.'
+  trap - EXIT
+  trap '' INT TERM HUP PIPE
+  set +e
+  why=$(tail -n "+$begun" "$log" | grep -E '^(error|curl|==> ERROR): ?' | tail -n 1)
+  exec 5>&1 >&3
+  progress_end
+  if has nova; then
+    printf '\n  %sNova is installed, but this went wrong: %s.%s\n' "$bad" "$doing" "$off"
+    tip+=' Or take Nova off: nova remove'
+  elif [[ $doing == stopped ]]; then
+    printf '\n  Stopped.\n'
+  else
+    printf '\n  %sThis did not work: %s.%s\n' "$bad" "$doing" "$off"
+  fi
+  [[ -z $why || $doing == stopped ]] || say "$why"
+  if ! has nova; then
+    if [[ ! -e $state/packages || $(pacman -Qq) == "$(<"$state/packages")" ]]; then
+      ((${#files[@]})) || no_repository >&5
+      rm -rf /var/lib/nova
+      say 'Nothing of Nova is on this computer.'
+    else
+      say 'Some of the packages Nova needs are installed already.'
+      [[ -z $snapshot ]] || say 'To go back instead, start the snapshot made before this from the boot menu.'
+    fi
+  fi
+  say "$tip"
+  say "${soft}Details: $log${off}"
+  echo
+  exit 3
+}
+
+finished() {
+  progress 100 'Done'
+  [[ -z $live ]] || echo
+  echo
+  if [[ -z $screen ]]; then
+    say "Nova is up to date. What is new shows after you log in again."
+  elif [[ $screen == nova ]]; then
+    say "${bold}Nova is ready.${off} Restart the computer, and sign in."
+  elif [[ $screen == none ]]; then
+    say "${bold}Nova is installed,${off} but its login screen could not be switched on."
+    say "Try it with: sudo nova login on"
+  elif [[ -d /usr/lib/modules/$(uname -r) ]]; then
+    say "${bold}Nova is ready.${off} Log out, and choose Nova on the login screen."
+  else
+    say "${bold}Nova is ready.${off} Restart the computer, and choose Nova on the login screen."
+  fi
+  echo
+}
+
+main "$@"
