@@ -286,7 +286,8 @@ Column {
             }
           }
           Text {
-            anchors.horizontalCenter: parent.horizontalCenter
+            // A day's name under its middle; an hour where it begins.
+            x: root.weekly ? Math.round((parent.width - width) / 2) : 0
             y: parent.height + Style.space(4)
             // The quarters of a day; 24 numbers would be a ruler.
             visible: root.weekly || column.index % 6 === 0

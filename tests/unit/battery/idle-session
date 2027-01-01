@@ -3,7 +3,8 @@
 # it wakes the processor, and what it uses, over some seconds. Run by
 # idle.bats in a session bus and an environment of its own; prints
 #   <wake-ups a second> <processor time, in thousandths>
-# and then what each of its threads adds to the first, the most first.
+# and then where they come from: the commands it ran, each second, and each
+# thread's wake-ups, the most first.
 #
 #   idle-session <installed tree> <scratch folder> <seconds>
 
@@ -59,18 +60,26 @@ sleep 15
 
 # A thread's switches of its own accord are its sleeps: each ends in a wake-up.
 switches() { awk '/^Name:/ { name = $2 } /^voluntary/ { split(FILENAME, at, "/"); print at[5], name, $2 }' "/proc/$pid/task"/*/status 2>/dev/null; }
-# Its own processor time and that of the commands it ran, in ticks.
-ticks() { sed 's/.*) //' "/proc/$pid/stat" | awk '{ print $12 + $13 + $14 + $15 }'; }
+main_thread() { awk '/^voluntary/ { print $2 }' "/proc/$pid/status"; }
+# Processor time in ticks: its own, and that of the commands it ran.
+ticks() { sed 's/.*) //' "/proc/$pid/stat" | awk '{ print $12 + $13, $14 + $15 }'; }
 
 switches >"$work/before"
-before=$(ticks)
-sleep "$seconds"
-after=$(ticks)
+read -r own ran <<<"$(ticks)"
+last=$(main_thread) each=''
+for ((i = 0; i < seconds; i++)); do
+  sleep 1
+  now=$(main_thread)
+  each+=" $((now - last))" last=$now
+done
+read -r own_after ran_after <<<"$(ticks)"
 switches >"$work/after"
-awk -v seconds="$seconds" -v cpu=$((after - before)) -v hz="$(getconf CLK_TCK)" '
+awk -v seconds="$seconds" -v own=$((own_after - own)) -v ran=$((ran_after - ran)) -v each="$each" -v hz="$(getconf CLK_TCK)" '
   NR == FNR { was[$1] = $3; next }
   { count = $3 - was[$1]; all += count; of[$2] += count }
   END {
-    printf "%.1f %.1f\n", all / seconds, cpu * 1000 / hz / seconds
+    share = 1000 / hz / seconds
+    printf "%.1f %.1f\n", all / seconds, (own + ran) * share
+    printf "  commands it ran: %.1f of the time\n  second by second:%s\n", ran * share, each
     for (name in of) if (of[name] > 0) printf "  %s %.1f\n", name, of[name] / seconds | "sort -k2 -nr"
   }' "$work/before" "$work/after"
