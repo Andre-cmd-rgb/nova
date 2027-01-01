@@ -8,8 +8,8 @@ import "../menu" as Menu
 // The window the clipboard and the emoji picker are drawn in, as the menu is:
 // a card over the shaded screen, the search at its top and what it finds under
 // it, or a glyph and a line where that is nothing. Typing searches, and Escape
-// clears the search, then closes; the picker's own keys come to <keyPressed>
-// first, which accepts the ones it takes.
+// clears the search, then closes; the picker's own keys come to <keyPressed>,
+// which accepts the ones it takes, before the field's.
 PanelWindow {
   id: picker
 
@@ -39,7 +39,7 @@ PanelWindow {
   signal keyPressed(var event)
 
   function takeKeys() {
-    card.forceActiveFocus()
+    header.takeKeys()
   }
 
   // A key that types its character, from the keyboard or its keypad.
@@ -48,11 +48,16 @@ PanelWindow {
     return code >= 32 && code !== 127 && (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier | Qt.GroupSwitchModifier)) === 0
   }
 
+  // True for a key the picker took; the rest are the field's, as are those
+  // that edit while its caret is not at the end.
   function press(event) {
-    if (dialog && dialog.asking) return dialog.key(event)
-    if (event.key === Qt.Key_Escape) {
+    if (dialog && dialog.asking) {
+      dialog.key(event)
+    } else if (event.key === Qt.Key_Escape) {
       if (query) searched("")
       else dismissed()
+    } else if (!header.atEnd && (types(event) || [Qt.Key_Backspace, Qt.Key_Delete, Qt.Key_Left, Qt.Key_Right, Qt.Key_Home, Qt.Key_End].includes(event.key))) {
+      return false
     } else if (Util.editsFilter(event, query)) {
       searched(Util.editedFilter(event, query))
     } else {
@@ -93,12 +98,6 @@ PanelWindow {
     radius: picker.look.radius
     color: picker.look.paper
     frame: picker.look.frame
-    focus: true
-    Keys.onPressed: event => event.accepted = picker.press(event)
-
-    Accessible.role: Accessible.EditableText
-    Accessible.name: picker.placeholder
-    Accessible.description: picker.query
 
     // A click on the card is not one on the shade.
     MouseArea { anchors.fill: parent }
@@ -109,6 +108,8 @@ PanelWindow {
       look: picker.look
       title: picker.placeholder
       typed: picker.query
+      press: event => picker.press(event)
+      onEdited: text => picker.searched(text)
     }
 
     Item {

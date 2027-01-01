@@ -1,4 +1,5 @@
 // platform: wayland
+// warns: QWaylandTextInputv3
 // stub: bin/qalc qalc
 // stub: bin/nova-power-profile nova-power-profile
 // stub: bin/wl-copy record

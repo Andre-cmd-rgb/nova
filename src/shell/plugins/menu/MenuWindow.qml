@@ -16,6 +16,7 @@ PanelWindow {
   readonly property alias card: card
   readonly property alias question: question
   readonly property alias list: list
+  readonly property alias search: search
 
   visible: menu.opened && menu.ready
   anchors { top: true; bottom: true; left: true; right: true }
@@ -101,7 +102,7 @@ PanelWindow {
   }
 
   function takeKeys() {
-    card.forceActiveFocus()
+    search.takeKeys()
   }
 
   ListModel { id: shown }
@@ -127,12 +128,6 @@ PanelWindow {
     y: window.top
     color: window.look.paper
     frame: window.look.frame
-    focus: true
-    Keys.onPressed: event => { if (window.menu.press(event)) event.accepted = true }
-
-    Accessible.role: Accessible.EditableText
-    Accessible.name: window.menu.title
-    Accessible.description: window.menu.typed
 
     // A click on the card is not one on the shade.
     MouseArea { anchors.fill: parent }
@@ -143,12 +138,15 @@ PanelWindow {
       spacing: window.look.headerGap
 
       SearchHeader {
+        id: search
         width: parent.width
         look: window.look
         title: window.menu.title
         typed: window.menu.typed
         inMenu: window.menu.here !== "root"
+        press: event => window.menu.press(event)
         onBack: window.menu.back()
+        onEdited: text => window.menu.edit(text)
       }
 
       Item {

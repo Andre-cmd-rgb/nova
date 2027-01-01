@@ -1,4 +1,5 @@
 // platform: wayland
+// warns: QWaylandTextInputv3
 // stub: bin/nova-launch record
 // stub: bin/nova-power-profile nova-power-profile
 // stub: bin/nova-remove-launcher-entry record
@@ -141,6 +142,7 @@ ShellRoot {
       menu.press(key(Qt.Key_Escape))
       check(menu.asking === null && menu.opened && calls().length === 1, "Escape keeps it")
       menu.press(key(Qt.Key_Delete))
+      check(menu.press(key(Qt.Key_X, "x")) && menu.typed === "nova test", "what is typed meanwhile goes nowhere")
       menu.press(key(Qt.Key_Return, "\r"))
       uninstalls()
     })

@@ -252,17 +252,22 @@ Item {
 
   readonly property var steps: new Map([[Qt.Key_Up, -1], [Qt.Key_Backtab, -1], [Qt.Key_Down, 1], [Qt.Key_Tab, 1], [Qt.Key_PageUp, -6], [Qt.Key_PageDown, 6]])
 
+  // True for a key the menu took; the rest are the field's, as are all that
+  // edit while its caret is not at the end. Return held down does one thing:
+  // it would answer "Shut down the computer?" too.
   function press(event) {
     const key = event.key
     const enter = key === Qt.Key_Return || key === Qt.Key_Enter
-    if (asking) return window.question.key(event)
-    if (key === Qt.Key_Delete) askUninstall()
+    if (enter && event.isAutoRepeat) return true
+    if (asking) window.question.key(event)
     else if (key === Qt.Key_Escape) typed ? edit("") : close()
+    else if (steps.has(key)) move(steps.get(key))
+    else if (enter) event.modifiers & Qt.ControlModifier ? takeOther(cursor) : take(cursor)
+    else if (!window.search.atEnd) return false
+    else if (key === Qt.Key_Delete) askUninstall()
     else if (Util.editsFilter(event, typed)) edit(Util.editedFilter(event, typed))
     else if ((key === Qt.Key_Backspace || key === Qt.Key_Left) && !typed) back()
-    else if (steps.has(key)) move(steps.get(key))
-    else if (enter && (event.modifiers & Qt.ControlModifier)) takeOther(cursor)
-    else if (enter || (key === Qt.Key_Right && rows[cursor] && rows[cursor].kind === "menu")) take(cursor)
+    else if (key === Qt.Key_Right && rows[cursor] && rows[cursor].kind === "menu") take(cursor)
     else if (isText(event)) edit(typed + event.text)
     else return false
     return true

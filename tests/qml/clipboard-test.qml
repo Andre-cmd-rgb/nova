@@ -8,6 +8,7 @@
 // stub: bin/nova-clipboard-open record
 // stub: bin/nova-launch record
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import "lib"
@@ -119,8 +120,25 @@ ShellRoot {
     const hint = parts(object => String(object.text).startsWith("Return pastes"))[0]
     waiter.when(() => hint.width > 0, "the keys are shown", () => {
       check(hint.lineCount === 2 && !hint.truncated, "its keys are said whole, in two lines")
-      moves()
+      input.parent = parts(object => object.surfaceName === "nova-clipboard")[0].contentItem
+      const focused = () => hint.Window.window.activeFocusItem
+      waiter.when(() => focused() && focused().cursorPosition !== undefined, "the search has the keys", edits)
     })
+  }
+
+  // QtTest's key presses, to the picker's window.
+  TestCase {
+    id: input
+    name: "input"
+    when: false
+  }
+
+  function edits() {
+    for (const key of ["l", "a", "a", "s", "t", Qt.Key_Left, Qt.Key_Left, Qt.Key_Left, Qt.Key_Delete]) input.keyClick(key)
+    check(clipboard.query === "last" && history().entries.length === 7, "with the caret among the letters, Delete takes out a letter and no entry (" + clipboard.query + ")")
+    input.keyClick(Qt.Key_Escape)
+    check(clipboard.query === "" && clipboard.opened, "Escape clears the search")
+    moves()
   }
 
   function moves() {

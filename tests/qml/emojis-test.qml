@@ -1,4 +1,5 @@
 // platform: wayland
+// warns: QWaylandTextInputv3
 // stub: bin/nova-menu-emoji-insert record
 import QtQuick
 import Quickshell
