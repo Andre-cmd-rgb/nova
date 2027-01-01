@@ -22,6 +22,17 @@ def held(desk):
     return desk.hypr("locked").strip() == "true"
 
 
+def suspend():
+    """Asks for a sleep, which takes a second; nobody may refuse."""
+    done = run("systemctl", "suspend", timeout=20)
+    if done.returncode:
+        raise Broken("the computer does not sleep: " + done.stderr.strip())
+
+
+def asleep():
+    return run("systemctl", "is-active", "systemd-suspend.service").stdout.strip() == "activating"
+
+
 def lock(desk):
     desk.ipc("lock", "lock")
     if not secure(desk):
@@ -194,25 +205,21 @@ def sleep(desk, trial):
     window = paint(desk)
     eye = Eye(desk, trial.folder + "/eye")
     for turn in trial.rounds(6, 70):
-        mark = desk.journal_end()
-        run("systemctl", "suspend", timeout=20)
-
-        def awake():
-            return "Operation 'suspend' finished" in run("journalctl", "-q", "-u", "systemd-logind", "--after-cursor", mark).stdout
+        suspend()
         # The machine "sleeps" for a second; the lock must hold before that.
-        slept = wait(lambda: run("systemctl", "is-active", "systemd-suspend.service").stdout.strip() == "activating", 10, 0.02)
-        trial.check(slept, "the computer did not go to sleep")
+        trial.check(wait(asleep, 10, 0.02), "the computer did not go to sleep")
         trial.check(held(desk), "the computer sleeps, and the session is not locked")
         eye.forbid()
         if turn % 2:
             plug(desk, "SOAK-2", "1920x1080", 1.25)
-        wait(awake, 10)
-        time.sleep(0.5)
+        wait(lambda: not asleep(), 10)
+        time.sleep(0.8)
         trial.check(held(desk) and secure(desk), f"awake, and not locked: {desk.lock_state()}")
         if turn == 0:
             trial.picture(desk, "awake")
         if turn % 3 == 2:  # once more, still locked
-            run("systemctl", "suspend", timeout=20)
+            suspend()
+            wait(asleep, 10, 0.02)
             time.sleep(2)
         unplug_all(desk)
         eye.forbid(False)
@@ -224,9 +231,7 @@ def sleep(desk, trial):
 @scenario("locks, sleeps and wakes in every order", allow=SLEEP + GONE)
 def orders(desk, trial):
     """Whatever came before, a computer that sleeps is locked, and a lock opens."""
-    def asleep():
-        return run("systemctl", "is-active", "systemd-suspend.service").stdout.strip() == "activating"
-
+    slept = 0
     hands = {"lock": lambda: desk.ipc("lock", "lock"), "logind locks": lambda: run("loginctl", "lock-sessions"),
              "sleep": lambda: run("systemctl", "suspend", timeout=20), "woken": lambda: desk.person("nova-system-wake", timeout=10),
              "logind unlocks": lambda: run("loginctl", "unlock-sessions"), "password": lambda: desk.type(PASSWORD), "preview": lambda: desk.ipc("lock", "preview"),
@@ -238,6 +243,7 @@ def orders(desk, trial):
             said.append(word)
             hands[word]()
             if word == "sleep" and wait(asleep, 5, 0.02):
+                slept += 1
                 trial.check(held(desk), "asleep and not locked after: " + ", ".join(said))
             time.sleep(trial.random.choice([0, 0.05, 0.3, 1]))
         wait(lambda: not asleep(), 5)
@@ -253,3 +259,5 @@ def orders(desk, trial):
                 trial.picture(desk, "stuck")
                 unlock(desk, trial)
         trial.check(not desk.lock_state().get("locked"), "the shell thinks it is locked and the compositor does not, after: " + ", ".join(said))
+    trial.check(slept, "the computer never slept")
+    trial.note(f"slept {slept} times")

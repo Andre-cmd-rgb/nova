@@ -43,6 +43,7 @@ settle_system() { # card
     mkdir -p "/etc/systemd/system/systemd-$unit.service.d"
     printf '[Service]\nExecStart=\nExecStart=/usr/bin/sleep 1\n' >"/etc/systemd/system/systemd-$unit.service.d/soak.conf"
   done
+  systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service 2>/dev/null
   ln -sf /usr/lib/systemd/system/multi-user.target /etc/systemd/system/default.target
   mkdir -p /etc/systemd/system.conf.d /etc/systemd/user.conf.d /etc/environment.d /etc/dbus-1/system.d /var/tmp/soak/cores
   printf '[Manager]\nDefaultLimitCORE=infinity\n' | tee /etc/systemd/system.conf.d/soak.conf >/etc/systemd/user.conf.d/soak.conf
@@ -89,6 +90,8 @@ boot() {
       mount -t proc proc /proc
       umount -R /sys/fs/cgroup && mount -t cgroup2 cgroup2 /sys/fs/cgroup
       mount -t tmpfs -o mode=755 tmpfs /run
+      # Not every runner says it can sleep.
+      mount -t tmpfs tmpfs /sys/power && echo "freeze mem" >/sys/power/state && echo "[s2idle]" >/sys/power/mem_sleep
       exec env -i container=docker PATH=/usr/bin /usr/lib/systemd/systemd'
   ) </dev/null &>/var/tmp/soak/boot.log &
   local i first=''
@@ -112,7 +115,8 @@ up() {
   card=$(display_card | head -1)
   [[ -n $card ]] || { echo "soak: this kernel has no vkms" >&2; exit 1; }
   pacman -Sy --noconfirm --needed wl-clipboard hyprsunset hyprpicker xdg-desktop-portal-gtk \
-    xdg-desktop-portal-hyprland pipewire-pulse brightnessctl foot python-dbusmock >/dev/null
+    xdg-desktop-portal-hyprland pipewire-pulse wireplumber brightnessctl foot \
+    xsettingsd xorg-xrdb python-dbusmock gdb >/dev/null
   rsync -rlpt --omit-dir-times --chown=root:root --chmod=D755 "$tree"/ /
   glib-compile-schemas /usr/share/glib-2.0/schemas
   # CachyOS's container comes without the languages' sources.

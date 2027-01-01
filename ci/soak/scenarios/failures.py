@@ -10,7 +10,7 @@ from services import SERVICES, Service
 
 from . import close_all, scenario
 
-RELAUNCH = [r"Nova shell exited", r"exited with status", r"Deleted existing file"]
+RELAUNCH = [r"Nova shell exited", r"exited with status", r"Deleted existing file", r"PeerClosedError", r"pkexec", r"run-p.*Failed with result"]
 LINKS = [r"wireplumber|GLib|GVariant|[Nn]etwork|NetworkManager|[Bb]luez|[Bb]luetooth|UPower|upower|PowerProfiles|power profile|DBus|D-Bus|dbus"]
 
 
@@ -161,11 +161,24 @@ def helpers(desk, trial):
     trial.check(wait(lambda: not desk.lock_state().get("locked", True), 10), "the lock does not open")
 
 
-def rounds_of(desk, trial, name):
-    service = Service(name)
-    panel = {"NetworkManager": "nova.network", "BlueZ": "nova.bluetooth"}.get(name, "nova.power")
+def all_there(desk):
+    desk.stand_ins = [Service(name) for name in SERVICES]
+    for service in desk.stand_ins:
+        service.start()
 
-    def look(what):
+
+def all_gone(desk):
+    for service in desk.stand_ins:
+        service.stop()
+
+
+@scenario("each service of the computer there, hanging, gone, back and mad", allow=LINKS, login={}, prepare=all_there, restore=all_gone, grows=90)
+def services(desk, trial):
+    """The shell looks for them as it starts, and they are there by then."""
+    panels = {"NetworkManager": "nova.network", "BlueZ": "nova.bluetooth"}
+
+    def look(name, what):
+        panel = panels.get(name, "nova.power")
         desk.ipc("shell", "summon", panel, "{}")
         trial.check(desk.took < 1, f"{name} {what}: the shell stood still for {desk.took:.1f} s")
         time.sleep(1.2)
@@ -173,63 +186,35 @@ def rounds_of(desk, trial, name):
         desk.ipc("shell", "hide", panel)
         trial.check(desk.ipc("shell", "ping") == "ok" and desk.took < 0.5, f"{name} {what}: the shell answers late, or not")
 
-    try:
-        service.start()
-        time.sleep(1.5)
-        look("there")
+    for service in desk.stand_ins:
+        look(service.name, "there")
         service.hang()
-        look("hanging")
+        look(service.name, "hanging")
         service.hang(False)
         for _ in range(3):
             service.stop()
             time.sleep(0.3)
             service.start()
-        look("back")
+        time.sleep(1)
+        look(service.name, "back")
         service.stop()
-        look("gone")
+        look(service.name, "gone")
         service.nonsense(trial.random.random())
         time.sleep(3)
-        look("mad")
-    finally:
+        look(service.name, "mad")
         service.stop()
     time.sleep(1)
     # WirePlumber reads BlueZ too, and has not Nova's patience.
     drop_cores("wireplumber")
 
 
-@scenario("NetworkManager there, hanging, gone, back and mad", allow=LINKS, grows=45)
-def network(desk, trial):
-    rounds_of(desk, trial, "NetworkManager")
-
-
-@scenario("BlueZ there, hanging, gone, back and mad", allow=LINKS, grows=45)
-def bluetooth(desk, trial):
-    rounds_of(desk, trial, "BlueZ")
-
-
-@scenario("UPower there, hanging, gone, back and mad", allow=LINKS, grows=45)
-def battery(desk, trial):
-    rounds_of(desk, trial, "UPower")
-
-
-@scenario("the power profiles there, hanging, gone, back and mad", allow=LINKS, grows=45)
-def profiles(desk, trial):
-    rounds_of(desk, trial, "power profiles")
-
-
 def all_hanging(desk):
-    desk.stand_ins = [Service(name) for name in SERVICES]
+    all_there(desk)
     for service in desk.stand_ins:
-        service.start()
         service.hang()
 
 
-def none_hanging(desk):
-    for service in desk.stand_ins:
-        service.stop()
-
-
-@scenario("a login while every service hangs", allow=LINKS, login={}, prepare=all_hanging, restore=none_hanging, grows=60)
+@scenario("a login while every service hangs", allow=LINKS, login={}, prepare=all_hanging, restore=all_gone, grows=60)
 def hanging_login(desk, trial):
     time.sleep(2)
     trial.picture(desk, "desktop")

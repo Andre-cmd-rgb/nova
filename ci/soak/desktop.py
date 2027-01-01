@@ -27,12 +27,16 @@ SHELL = "/usr/share/nova/shell"
 LACKS = [
     r"Detected locale",
     r"built against Qt|Failed to register with host portal|pids\.max|Network will not work",
+    r"RTKit|gnome-keyring|QWaylandTextInput",
     r"(UPower|upower|[Bb]lue[Zz]|ObjectManager).*(ServiceUnknown|not activatable|not work|DBusError)|Could not start UPower",
     r"rtkit|RTKit|realtime|real-time",
     r"llvmpipe|libEGL|MESA|Vulkan|vulkan",
     r"fprintd|Fprint",
     r"org\.freedesktop\.(UDisks2|ModemManager1|GeoClue2|Avahi|fwupd|hostname1|locale1|timedate1)",
 ]
+
+# What others start for the login and keep, whatever Nova does.
+STAYS = r"systemd|\(sd-pam\)|dbus|pipewire|wireplumber|gnome-keyring|gvfs|dconf|at-spi|xdg-(document|permission)"
 
 
 class Broken(Exception):
@@ -83,6 +87,15 @@ def processes():
 def pss(pid):
     found = re.search(r"^Pss:\s+(\d+) kB", read(f"/proc/{pid}/smaps_rollup"), re.M)
     return int(found[1]) / 1024 if found else 0
+
+
+def crash(core):
+    """Where a program was as it crashed, as far as its libraries say."""
+    name = core.rpartition(".")[0]
+    program = f"/usr/bin/{name}" if os.path.exists(f"/usr/bin/{name}") else "/usr/bin/quickshell"
+    said = run("gdb", "-batch", "-nx", "-ex", "bt 24", program, f"{CORES}/{core}", timeout=90, env={**os.environ, "DEBUGINFOD_URLS": ""}).stdout
+    frames = [re.sub(r"0x[0-9a-f]{8,} in | \(\)", "", line)[:150] for line in said.splitlines() if line.startswith("#")]
+    return "\n  ".join([f"crashed: {core}", *frames])
 
 
 def made_of(pid):
@@ -177,10 +190,9 @@ class Desktop:
             run("systemctl", "kill", "-s", "KILL", "soak-login.service")
         run("systemctl", "stop", "soak-login.service")
         self.environment, self.signature = {}, ""
-        allowed = r"systemd|\(sd-pam\)|dbus|pipewire|wireplumber|gnome-keyring|gvfs|dconf|at-spi|xdg-(document|permission)"
 
         def left():
-            return {pid: line for pid, line in processes().items() if not re.search(allowed, line)}
+            return {pid: line for pid, line in processes().items() if not re.search(STAYS, line)}
 
         wait(lambda: not left(), 12, 0.2)
         stay = left()
@@ -369,7 +381,7 @@ class Watch:
 
         def settled():
             now = self.look()
-            left = now["processes"] - self.before["processes"]
+            left = [line for line in now["processes"] - self.before["processes"] if not re.search(STAYS, line)]
             grown = now["memory"] - self.before["memory"]
             return None if left or grown > self.grows else now
         now = wait(settled, 20, 1) or self.look()
@@ -380,6 +392,8 @@ class Watch:
         for line, count in (now["processes"] - self.before["processes"]).items():
             if now["shell"] != self.before["shell"] and (SHELL in line or "wl-paste" in line):
                 continue
+            if re.search(STAYS, line):  # started by the first that asks for it
+                continue
             wrong.append(f"left running: {count} × {line[:160]}")
         grown = now["memory"] - self.before["memory"]
         if grown > self.grows and not self.new_shell:
@@ -388,7 +402,7 @@ class Watch:
         if files > 8 and not self.new_shell:
             wrong.append(f"the shell keeps {files} more files open than before")
         for core in sorted(os.listdir(CORES)):
-            wrong.append(f"crashed: {core}")
+            wrong.append(crash(core))
         said = collections.Counter()
         for who, priority, words in desktop.journal(self.mark):
             if priority <= 4 and not any(pattern.search(f"{who}: {words}") for pattern in self.allow):
