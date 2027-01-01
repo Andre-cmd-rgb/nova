@@ -20,7 +20,6 @@
 3.2 tests/qml/calendar-rounds-test.qml
 15.2 tests/qml/calendar-service-test.qml
 0.0 tests/qml/calendar-test.qml
-3.2 tests/qml/calendar-unlock-test.qml
 1.2 tests/qml/calendar-window-test.qml
 0.0 tests/qml/calendar-zones-test.qml
 2.2 tests/qml/capture-test.qml
@@ -51,12 +50,8 @@
 0.0 tests/qml/keyboard-mouse-test.qml
 0.2 tests/qml/keyboard-page-test.qml
 0.0 tests/qml/keys-test.qml
-0.7 tests/qml/lock-files-test.qml
-0.6 tests/qml/lock-hint-test.qml
 9.8 tests/qml/lock-screen-off-test.qml
 2.3 tests/qml/lock-screens-test.qml
-2.0 tests/qml/lock-sleep-test.qml
-15.2 tests/qml/lock-stranded-test.qml
 4.1 tests/qml/lock-view-test.qml
 1.1 tests/qml/media-cover-test.qml
 0.3 tests/qml/media-scroll-test.qml
@@ -188,9 +183,7 @@
 5.0 tests/unit/cli/x11-scale.bats
 5.5 tests/unit/locale/locale.bats
 9.9 tests/unit/preview/front.bats
-0.2 tests/unit/session/boot-submap.bats
 2.4 tests/unit/session/cursor.bats
-0.5 tests/unit/session/first-unlock.bats
 0.5 tests/unit/session/greeter-session.bats
 2.1 tests/unit/session/hypr-config.bats
 5.3 tests/unit/session/hypr-displays.bats
@@ -198,7 +191,6 @@
 2.1 tests/unit/session/mime.bats
 3.6 tests/unit/session/pam.bats
 1.6 tests/unit/session/password-change.bats
-7.8 tests/unit/session/session-guard.bats
 0.3 tests/unit/session/session-start.bats
 17.3 tests/unit/session/sleep-lock.bats
 0.9 tests/unit/session/unit-order.bats

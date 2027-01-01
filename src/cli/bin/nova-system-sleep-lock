@@ -72,10 +72,7 @@ while :; do
     if [[ $mode == --resumed ]] || ((dark)); then screens on; fi
     exit 0
   fi
-  if [[ ${asked:-} != true && $(ask now) == missing-pam ]]; then
-    why="no lock screen is set up"
-    break
-  fi
+  [[ ${asked:-} == true ]] || ask now >/dev/null || true
   passed=$(($(now) - begun))
   [[ -z $limit ]] || ((passed < limit)) || break
   # The open session is not left on show; a key would light it again.

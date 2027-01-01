@@ -7,7 +7,6 @@ dofile((os.getenv("NOVA_PATH") or "/usr/share/nova") .. "/default/hypr/bootstrap
 require("default.hypr.lib")
 -- Before any display rule is made: it notes them all.
 require("default.hypr.displays")
-require("default.hypr.session")
 require("default.hypr.autostart")
 
 -- The shortcuts, in the order Settings lists them, with your changes from there.

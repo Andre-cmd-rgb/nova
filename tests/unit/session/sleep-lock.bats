@@ -18,7 +18,7 @@ setup() {
       if (($(wc -l <"$POLLS") > ${SECURE_AFTER:-0})); then echo "{\"secure\":true}"
       elif grep -q "lock now" "$CALLS"; then echo "{\"requested\":true}"
       else echo "{}"; fi ;;
-    now) echo "${SAYS:-ok}" ;;
+    now) echo ok ;;
   esac'
   stub nova-brightness-display
   stub nova-notification-send
@@ -91,15 +91,6 @@ asked() { grep -c '^nova-shell lock now' "$CALLS" || true; }
   # Nor does a key light the open session.
   grep -q '^hyprctl eval .*key_press_enables_dpms = false' "$CALLS"
   until grep -q '^nova-notification-send .*not locked before sleep' "$CALLS"; do sleep 0.05; done
-}
-
-@test "no lock screen set up: given up at once" {
-  export SECURE_AFTER=100000 SAYS=missing-pam
-  SECONDS=0
-  run "$lock" 30
-  [ "$status" -eq 1 ]
-  [[ $output == *"no lock screen is set up"* ]]
-  ((SECONDS < 5))
 }
 
 @test "woken after a late lock: the screens stay off until it is up; after one in time, nothing" {

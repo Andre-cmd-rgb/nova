@@ -1,6 +1,6 @@
 //! nova-shell: calls a function of the running shell over its IPC, the
 //! shell's own (target shell) or a plugin's. Scripts, keys, the shell's
-//! own processes and nova-session-guard's wait for the lock run it, many
+//! own processes and a sleep's wait for the lock run it, many
 //! times a minute.
 //!
 //! It was a script that ran `qs ipc call`, under timeout: three programs,

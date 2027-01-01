@@ -2,9 +2,7 @@
 src/shell/plugins/polkit/*
 src/shell/plugins/prompts/*
 src/account/*
-data/session/bin/nova-session-first-unlock
 tests/unit/session/keyring-*.bats
-tests/unit/session/first-unlock.bats
 tests/unit/session/password-change.bats
 tests/unit/shell/prompts-wiring.bats
 tests/qml/polkit-*

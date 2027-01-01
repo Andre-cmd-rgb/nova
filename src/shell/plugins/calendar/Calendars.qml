@@ -189,21 +189,11 @@ Item {
   // ---- syncing
 
   property bool syncAgain: false
-  property bool syncUnlocked: false
   function sync() {
     if (!synced) return
     rounds.ran()
-    if (!Commons.BootLock.unlocked) syncUnlocked = true
-    else if (syncer.running) syncAgain = true
+    if (syncer.running) syncAgain = true
     else syncer.running = true
-  }
-  Connections {
-    target: Commons.BootLock
-    function onUnlockedChanged() {
-      if (!Commons.BootLock.unlocked || !calendars.syncUnlocked) return
-      calendars.syncUnlocked = false
-      calendars.sync()
-    }
   }
 
   // ---- adding an account or a subscription: the calendars it brought, or

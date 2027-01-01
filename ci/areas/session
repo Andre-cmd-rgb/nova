@@ -5,7 +5,7 @@ data/session/bin/nova-session-*
 data/session/uwsm/*
 data/session/portals/*
 data/session/dbus/*
-data/session/systemd/nova-session.target
+data/session/systemd/*
 data/systemd/*
 data/mime/*
 data/skel/*

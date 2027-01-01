@@ -3,7 +3,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
-import qs.Commons as Commons
 import "plugins/calendar" as Calendar
 
 // An account's calendar after the boot's first unlock, with the lock and
@@ -48,7 +47,6 @@ ShellRoot {
       JSON.stringify({ accounts: [{ id: "acc1", type: "icloud", name: "iCloud", user: "alice" }],
         calendars: [{ id: "home", account: "acc1", kind: "caldav", name: "Home", color: "green", shown: true, readOnly: false, events: true, tasks: false, file: "home.ics" }] })]
     onExited: {
-      Commons.BootLock.unlocked = true
       test.calendars = made.createObject(test.stage, { lock: lock, networking: network, onBattery: false })
       test.when(() => !test.calendars.atLogin.running && !test.calendars.syncer.running && test.syncs() === 1, "the login's sync runs and ends", test.loggedIn)
     }
