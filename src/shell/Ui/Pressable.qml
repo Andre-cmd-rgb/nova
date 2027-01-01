@@ -1,13 +1,10 @@
 import QtQuick
 import qs.Commons
 
-// What Button and PanelActionButton have in common: a ControlFace that is
-// clicked. The left button clicks it; where <_buttons> takes the right one
-// too, a right press is the button's but clicks nothing. With
-// <tabStop> it is a Tab stop: Return, Enter and Space click it, a click
-// gives it the focus, and <_ringed> says it shows the focus state.
-// <hasCursor> is the panel's cursor on it; <bordered> asks for the normal
-// border at rest. <tooltipText>, when set, shows under the pointer.
+// What can be clicked: Button and PanelActionButton. With <tabStop> it is a
+// Tab stop that Return, Enter and Space click. <hasCursor> is a panel's own
+// cursor on it. <tooltipText> shows under the pointer, and names a control
+// without words to a screen reader.
 ControlFace {
   id: pressable
 
@@ -17,22 +14,32 @@ ControlFace {
   property bool tabStop: false
   property bool hasCursor: false
   property bool bordered: false
+  property int _role: Accessible.Button
 
-  readonly property bool _ringed: tabStop && activeFocus
   readonly property alias _pointer: pointer
-  readonly property alias _tip: tip
   property int _buttons: Qt.LeftButton
+  // The ring is for the keyboard: a click gives the focus without it.
+  property bool _byPointer: false
+  readonly property bool _ringed: tabStop && activeFocus && !_byPointer
 
   signal clicked()
   signal hovered(bool isHovered)
 
-  radius: Style.cornerRadius
+  fade: Style.motion.quick
   activeFocusOnTab: tabStop
+  opacity: enabled ? 1 : Style.disabledOpacity
+  onActiveFocusChanged: if (!activeFocus) _byPointer = false
 
-  // The keys are taken even when the control is not a Tab stop, so a key
-  // meant to click it never reaches what is behind it.
-  Keys.onPressed: function (event) {
-    if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter && event.key !== Qt.Key_Space) return
+  Accessible.role: _role
+  Accessible.name: tooltipText
+  Accessible.focusable: tabStop
+  Accessible.onPressAction: clicked()
+
+  // Taken though it is no Tab stop: a key meant to click this must not reach
+  // what is behind it.
+  Keys.onPressed: event => {
+    _byPointer = false
+    if (![Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) return
     event.accepted = true
     if (tabStop) clicked()
   }
@@ -41,16 +48,19 @@ ControlFace {
     id: pointer
     anchors.fill: parent
     hoverEnabled: true
+    enabled: pressable.enabled
     acceptedButtons: pressable._buttons
     cursorShape: Qt.PointingHandCursor
-    onClicked: function (mouse) {
-      if (pressable.tabStop) pressable.forceActiveFocus()
+    onClicked: mouse => {
+      if (pressable.tabStop) {
+        pressable._byPointer = true
+        pressable.forceActiveFocus()
+      }
       if (mouse.button !== Qt.RightButton) pressable.clicked()
     }
   }
 
   PanelToolTip {
-    id: tip
     visible: pressable.tooltipText !== "" && pointer.containsMouse
     text: pressable.tooltipText
     fontFamily: pressable.fontFamily

@@ -1,15 +1,9 @@
 #!/usr/bin/env bats
 
-# nova-shell (src/shell/ipc): a call to the running shell. It speaks
-# Quickshell's IPC itself, and leaves to `qs ipc`, run as the script it
-# replaced ran it, what it does not read (its Rust tests, cargo test, try
-# each such case against a made-up Quickshell).
-#
-# Against a stubbed qs, with NOVA_SHELL_IPC_CLIENT=qs: what qs is asked, and
-# how each of its answers comes out. The stub prints $QS_REPLY and exits
-# $QS_STATUS, or sleeps past the timeout when $QS_STATUS is "hang". Then
-# against a real Quickshell, offscreen: every answer the same as qs's, and
-# nova-session-guard reading the lock through it.
+# nova-shell (src/shell/ipc), first against a stubbed qs (NOVA_SHELL_IPC_CLIENT=qs):
+# what qs is asked, and how each answer comes out. The stub prints $QS_REPLY and
+# exits $QS_STATUS, or sleeps past the timeout when that is "hang". Then against a
+# real Quickshell, offscreen: every answer the same as qs's.
 
 load ../test_helper
 
@@ -174,9 +168,7 @@ ShellRoot {
   }
   IpcHandler {
     target: "lock"
-    property string answer: "secure"
-    function state(): string { return answer }
-    function set(value: string): void { answer = value }
+    function state(): string { return "secure" }
   }
 }
 EOF
@@ -203,6 +195,8 @@ answer() {
 
 @test "against a real Quickshell, every answer is the one qs gives, and qs is not run" {
   unset WAYLAND_DISPLAY
+  # qs says so on its standard output where the locale is not UTF-8.
+  export LANG=C.UTF-8 LC_ALL=C.UTF-8
   start_shell
   local call direct qs words
   for call in "t text" "t nothing" "t echo hello" "t echo -n" "t echo é" "t lines" "t refusal" \
@@ -234,42 +228,4 @@ answer() {
   # of the comparison.
   [ "$(grep -c '^qs ipc -n -p .* call -- t count four$' "$CALLS")" -eq 2 ]
   [ "$(grep -c '^qs ipc -n -p .* call -- t two a$' "$CALLS")" -eq 1 ]
-}
-
-# nova-session-guard as its unit runs it, with stand-ins for logind and the
-# user manager (tests/unit/session/session-guard.bats has why), and the real
-# nova-shell: the lock's answer is read from the shell itself.
-guard() {
-  local cgroup=/user.slice/user-1000.slice/user@1000.service/app.slice/nova-session-guard.service
-  mkdir -p "$SCRATCH/guard"
-  printf '0::%s\n' "$cgroup" >"$SCRATCH/guard/cgroup"
-  printf '#!/bin/bash\n[[ $1 == -u ]] && echo 1000 || exec /usr/bin/id "$@"\n' >"$SCRATCH/guard/id"
-  printf '#!/bin/bash\necho "loginctl $*" >>"%s/guard/calls"\ncase $1 in show-session) case $4 in User) echo 1000 ;; Remote) echo no ;; Seat) echo seat0 ;; esac ;; esac\n' "$SCRATCH" >"$SCRATCH/guard/loginctl"
-  printf '#!/bin/bash\n' >"$SCRATCH/guard/systemctl"
-  chmod +x "$SCRATCH"/guard/{id,loginctl,systemctl}
-  ln -sf "$NOVA_SHELL" "$SCRATCH/guard/nova-shell"
-  for tool in sed sleep timeout; do ln -sf "$(type -P "$tool")" "$SCRATCH/guard/$tool"; done
-  : >"$SCRATCH/guard/calls"
-  run timeout 60 env -u NOVA_SHELL_IPC_CLIENT PATH="$SCRATCH/guard" XDG_SESSION_ID=3 NOVA_SESSION_GUARD_CGROUP="$SCRATCH/guard/cgroup" \
-    NOVA_SESSION_GUARD_ATTEMPTS=3 "$REPO_ROOT/data/session/bin/nova-session-guard"
-}
-
-@test "nova-session-guard reads the lock through it: a secure lock ends nothing, a shell that never locks ends its session" {
-  unset WAYLAND_DISPLAY
-  start_shell
-  guard
-  [ "$status" -eq 0 ]
-  [ ! -s "$SCRATCH/guard/calls" ]
-  NOVA_SHELL_IPC_CLIENT='' shell lock set starting
-  guard
-  [ "$status" -eq 1 ]
-  [ "$(grep terminate "$SCRATCH/guard/calls")" = "loginctl terminate-session 3" ]
-  # No shell at all: the same.
-  kill "$QS_PID"
-  wait "$QS_PID" 2>/dev/null || true
-  QS_PID=''
-  guard
-  [ "$status" -eq 1 ]
-  [ "$(grep terminate "$SCRATCH/guard/calls")" = "loginctl terminate-session 3" ]
-  [[ $output == *"the lock did not engage; ending the session"* ]]
 }

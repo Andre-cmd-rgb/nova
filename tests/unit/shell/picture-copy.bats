@@ -1,21 +1,9 @@
 #!/usr/bin/env bats
 
-# Commons/picture-copy.sh, the one copy of a picture another program names
-# (Commons/Pictures.qml, notifications' files.sh): a regular file alone,
-# looked at without opening it and opened without waiting, 5 MiB at most
-# read within 1 s, a copy taking its place only whole, the user's alone to
-# read; a pipe, a link to one, a device, a file under a lease and a file too big
-# get none, at once, and the jobs after them run. A copy is of a picture
-# that names no other file: a PNG, a JPEG, a GIF, a WebP or an XPM as it
-# is, anything else drawn as a PNG by librsvg from its standard input (an
-# SVG, which Qt would let name a pipe), or none. A player's cover at an
-# https address is fetched into such a copy, from an address on the
-# internet alone, 1 MiB at most within 3 s, following no redirect, and not
-# on a metered connection, nor one NetworkManager says nothing of: checked
-# against a server of the test's own on 127.0.0.1, with a certificate of
-# its own, which curl is told to trust (CURL_CA_BUNDLE) and the script, in
-# its source tree alone, to take (NOVA_PICTURE_TEST_ADDRESS), and no
-# network.
+# Commons/picture-copy.sh: what it copies, what it draws and what it refuses, as
+# its own header says. Covers are fetched from a server of the test's own on
+# 127.0.0.1, whose certificate curl is told to trust (CURL_CA_BUNDLE) and whose
+# address the script takes in its source tree alone (NOVA_PICTURE_TEST_ADDRESS).
 
 load ../test_helper
 
@@ -220,7 +208,7 @@ png_size() {
   [ "$(cut -d' ' -f3 "$SCRATCH/sandboxed.log")" = vipsthumbnail ]
 }
 
-@test "a picture for a room is kept by its pixels, as a thumbnail is: a file's, an app's icon's, one copied as files.sh copies" {
+@test "a picture for a room is kept by its pixels, as a thumbnail is: a file's, an app's icon's, one copied by a script that sources this" {
   local s=$SCRATCH/sent o=$SCRATCH/out i=$SCRATCH/icons
   # 600 by 400, 720 KB: past twice a room of 64 px a side, and under the 5
   # MiB a file job reads. And a bomb of a few hundred bytes.
@@ -246,7 +234,7 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
   [ "$output" = "$(printf '%s\n' ok ok)" ]
   [ "$(png_size "$o/10")" = "64 43" ]
   cmp "$o/11" "$s/photo.png"
-  # Sourced, as files.sh copies a notification's picture.
+  # Sourced, as the clipboard's scripts do.
   run bash -c 'source "$1"; copy "$2" "$3" 64 && copy "$4" "$5" 64' _ "$script" "$s/photo.png" "$o/12" "$s/bomb.png" "$o/13"
   [ "$status" -eq 1 ]
   [ "$(png_size "$o/12")" = "64 43" ]
@@ -431,7 +419,7 @@ for turn in (1, 3, 6, 8):
   run bash -c 'umask 022; bash "$@"' _ "$script" clear "$o" file "$s/real.png" "$o/1" file "$s/key.png" "$o/2" file "$s/naming.svg" "$o/3"
   [ "$output" = "$(printf '%s\n' ok ok ok)" ]
   [ "$(stat -c %a "$o" "$o/1" "$o/2" "$o/3" | paste -sd ' ')" = "700 600 600 600" ]
-  # Sourced, as files.sh does, under the caller's umask.
+  # Sourced, under the caller's umask.
   run bash -c 'umask 022; source "$1"; copy "$2" "$3"' _ "$script" "$s/real.png" "$o/4"
   [ "$status" -eq 0 ]
   [ "$(stat -c %a "$o/4")" = 600 ]
@@ -465,42 +453,6 @@ for turn in (1, 3, 6, 8):
   [ "$output" = "" ]
 }
 
-@test "files.sh copies a notification's pictures with it" {
-  run grep -c 'Commons/picture-copy.sh' "$REPO_ROOT/src/shell/plugins/notifications/files.sh"
-  [ "$output" -ge 1 ]
-  run bash -c 'source "$1"; declare -F copy picture_type' _ "$script"
-  [ "$status" -eq 0 ]
-}
-
-@test "files.sh keeps a notification's picture by its pixels, for a toast's room of 256 px" {
-  local n=$SCRATCH/notifications s=$SCRATCH/sent
-  # 1200 by 800, 2.9 MB: past twice the room a side, and under 5 MiB.
-  noise "$s/photo.png" 1200 800
-  run bash "$REPO_ROOT/src/shell/plugins/notifications/files.sh" show "$n" "$n/images" 1-2.json '{}' \
-    "$s/photo.png" "$n/images/1-2-image" "$s/real.png" "$n/images/1-2-appIcon"
-  [ "$output" = "$(printf '%s\n' "ok $n/images/1-2-image" "ok $n/images/1-2-appIcon")" ]
-  [ "$(png_size "$n/images/1-2-image")" = "256 171" ]
-  cmp "$n/images/1-2-appIcon" "$s/real.png"
-}
-
-@test "files.sh's sweep leaves a notification's copies the user's alone, each a picture that names no file" {
-  local n=$SCRATCH/notifications
-  local i=$n/images
-  mkdir -p "$n/history" "$i/.copy.left"
-  chmod 755 "$i"
-  cp "$SCRATCH/sent/real.png" "$i/1-2-image"
-  chmod 644 "$i/1-2-image"
-  # Kept by a Nova before: an SVG as it was sent, and a copy cut short.
-  cp "$SCRATCH/sent/naming.svg" "$i/1-2-appIcon"
-  printf 'x' >"$i/.copy.left/read"
-  printf 'x' >"$i/1-2-image.tmp"
-  printf '{}\n' >"$n/1-2.json"
-  run bash "$REPO_ROOT/src/shell/plugins/notifications/files.sh" sweep "$n" "$n/history" "$i" ""
-  [ "$status" -eq 0 ]
-  [ "$(ls -A "$i")" = 1-2-image ]
-  [ "$(stat -c %a "$i" "$i/1-2-image" | paste -sd ' ')" = "700 600" ]
-}
-
 @test "only an address on the internet is fetched from: not this computer's, a private network's, nor one inside another" {
   run bash -c 'source "$1"; for host in "${@:2}"; do python3 -I -c "$PICTURE_PUBLIC" "$host" 443 || echo "no $host"; done' _ "$script" \
     127.0.0.1 ::1 0.0.0.0 10.1.2.3 172.16.0.1 192.168.1.1 169.254.169.254 100.64.0.1 fd00::1 fe80::1 \
@@ -512,17 +464,12 @@ for turn in (1, 3, 6, 8):
     'no ::ffff:0:127.0.0.1' 'no ::ffff:0:8.8.8.8' 8.8.8.8 2606:4700:4700::1111 ::ffff:8.8.8.8)" ]
 }
 
-# A server on 127.0.0.1, https on $https and plain http on $http, with a
-# certificate of its own: a picture (/good.png), a photo of 600 by 400
-# (/photo.png), an SVG naming a pipe (/naming.svg), a redirect to the picture by https (/moved), by http
-# (/to-http) and to a file:// (/to-file), a picture that says it is 1.5 MiB
-# (/big) and one that says nothing of its size and goes on (/endless, 64
-# MiB of chunks, unless the client lets go first, which the server notes),
-# a page that is no picture (/page), one that starts a picture and then
-# waits 10 s (/slow), and a 404 (/gone). Every answer says its length or
-# comes in chunks: a body that ends with the connection is one that TLS
-# says was cut short. The machine's own network has no say: no proxy, and
-# busctl a stand-in that says the connection is not metered.
+# A server on 127.0.0.1, https on $https and plain http on $http: pictures
+# (/good.png, /photo.png), an SVG naming a pipe (/naming.svg), redirects to the
+# picture (/moved, /to-http, /to-file), one that says it is 1.5 MiB (/big), one
+# that goes on without saying (/endless), a page (/page), one that waits 10 s
+# (/slow) and a 404 (/gone). Each says its length or comes in chunks, as TLS
+# calls a body cut short otherwise. No proxy, and not metered.
 serve() {
   local s=$SCRATCH/server
   mkdir -p "$s"

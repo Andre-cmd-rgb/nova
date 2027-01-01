@@ -25,16 +25,16 @@ ShellRoot {
       === "'1.2.3' is not a DNS server address; nothing was changed.", "a helper's error loses its name and gains a full stop")
     check(Util.failureText("lpadmin said this\nnova-printers: CUPS is not running.", "x") === "CUPS is not running.",
       "the last line, a full stop kept once")
-    check(Util.failureText("mobile-data: the SIM is locked", "x") === "The SIM is locked.", "from a capital")
+    check(Util.failureText("nova-printers: the printer is off", "x") === "The printer is off.", "from a capital")
     check(Util.failureText("", "Could not.") === "Could not." && Util.failureText(undefined, "Could not.") === "Could not."
       && Util.failureText("\n  \n", "Could not.") === "Could not.", "nothing said: the page's own words")
     check(Util.failureText("nova-dns: \n", "Could not.") === "Could not." && Util.failureText("nova-dns:", "Could not.") === "Could not."
       && Util.failureText("nova-dns:   \t ", "Could not.") === "Could not.", "only the program's name said: the page's own words")
     check(Util.failureText("nova-dns:  the server is down ", "x") === "The server is down.", "the spaces around the reason go")
     check(Util.failureText("nova-settings: nova-dns: the server is down", "x") === "The server is down."
-      && Util.failureText("nova-update-apply: nova update: the battery is low", "x") === "The battery is low."
+      && Util.failureText("nova-update: nova update: the battery is low", "x") === "The battery is low."
       && Util.failureText("nova update: the battery is low", "x") === "The battery is low.", "a Nova program's name under it goes too")
-    check(Util.failureText("nova-update-apply: pacman: could not lock the database", "x") === "pacman: could not lock the database.",
+    check(Util.failureText("nova-update: pacman: could not lock the database", "x") === "pacman: could not lock the database.",
       "another program's name under it stays, in its own case")
     // pkexec refused: the password not accepted, in the page's words.
     var refused = "Error executing command as another user: Not authorized\n\nThis incident has been reported.\n"

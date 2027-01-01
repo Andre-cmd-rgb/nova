@@ -4,20 +4,10 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Ui
 
-// Ui/DrawOnChange on the shell's only window, still, as the desktop is when
-// the bar is hidden under a fullscreen window and the compositor sends it no
-// frames: with one window shown, Qt's threaded render loop advances the
-// shell's animations in that window's frames alone (QSGThreadedRenderLoop::
-// startOrStopAnimationTimer), and a window with its updates off draws none.
-// Ui/AnimationClock's windows, shown and never drawn, keep Qt on a clock of
-// its own. Checked:
-//
-//   - an animation of a property of no window, started while the window is
-//     still, runs to its end (without the clock's windows it never ended,
-//     nor did any timer; how late a loaded machine draws it is not asked);
-//   - the window is still again after it;
-//   - with the window hidden too, the clock's windows the only ones shown,
-//     an animation still ends.
+// Ui/DrawOnChange on the shell's only window, still, as the desktop is under a
+// fullscreen window: Qt advances the shell's animations in that window's frames
+// alone, and it draws none. With Ui/AnimationClock an animation still ends, the
+// window is still again after it, and one ends with the window hidden too.
 ShellRoot {
   id: test
 

@@ -1,50 +1,33 @@
 import QtQuick
 import Quickshell.Hyprland
 
-// The shell's keys that open its menus and panels, deal with the
-// notifications and steer the media player (data/hypr/keys/desktop.lua and
-// media.lua). Hyprland hands each over as a global shortcut, nova:<name>,
-// and the shell does what the key's command used to ask of it over IPC
-// (`nova menu toggle <route>`, `nova-shell shell toggle <panel>`,
-// `nova-shell notifications <verb>`, `nova-shell media <verb>`): the same
-// call, with no process started for it.
-//
-// They are made with the shell's own IPC target, "shell" (shell.qml), and a
-// service's are done by that service, found as the key is pressed, as the
-// IPC found its target: while the shell is not there (starting, restarting,
-// gone) or the service is not (switched off, not made yet), a key does
-// nothing, as its command did, which had nothing to reach and said so
-// where nobody saw it.
+// The keys that open the shell's menus and panels, deal with notifications and
+// steer the media player, as global shortcuts nova:<name> (data/hypr/keys), with
+// no process started. A key does nothing while its service is not there.
 QtObject {
   id: keys
 
-  // The shell, or a test's stand-in: toggle(), togglePanelAt() and
-  // serviceFor().
+  // toggle(), togglePanelAt() and serviceFor().
   property var shell: null
 
-  // A menu at <route>, toggled: `nova menu toggle <route>`.
   function menu(route) {
     if (keys.shell) keys.shell.toggle("nova.menu", JSON.stringify({ menu: route }))
   }
 
-  // A panel, toggled: `nova-shell shell toggle <panel>`.
   function panel(id) {
     if (keys.shell) keys.shell.toggle(id, "{}")
   }
 
-  // The panel of the bar's right section's <place>th widget with one:
-  // `nova-shell shell togglePanelAt right <place>`.
+  // The panel of the <place>th widget with one on the bar's right.
   function panelAt(place) {
     if (keys.shell) keys.shell.togglePanelAt("right", place)
   }
 
-  // <method>(<args>) of the service <id>, as its IPC handler calls it.
   function call(id, method, args) {
     var service = keys.shell ? keys.shell.serviceFor(id) : null
     if (service) service[method].apply(service, args || [])
   }
 
-  // What each key does, by its name: what its command asked over IPC.
   readonly property var actions: ({
     "menu-root": () => keys.menu("root"),
     "menu-apps": () => keys.menu("apps"),
@@ -72,28 +55,23 @@ QtObject {
     "panel-right-8": () => keys.panelAt("8"),
     "panel-right-9": () => keys.panelAt("9"),
 
-    // `nova-shell notifications dismissOne`, dismissAll, invokeLast,
-    // showHistory.
     "notification-dismiss": () => keys.call("nova.notifications", "dismissNewest"),
     "notification-dismiss-all": () => keys.call("nova.notifications", "dismissAll"),
     "notification-open": () => keys.call("nova.notifications", "invokeNewest"),
     "notification-history": () => keys.call("nova.notifications", "showHistory"),
 
-    // `nova-shell media playPause`, next, previous, and sourceSwitch
-    // (nova-audio-source-switch).
     "media-play-pause": () => keys.call("nova.media", "press", ["playPause"]),
     "media-next": () => keys.call("nova.media", "press", ["next"]),
     "media-previous": () => keys.call("nova.media", "press", ["previous"]),
     "media-next-player": () => keys.call("nova.media", "stepSource", [1])
   })
 
-  // A key, pressed: what Hyprland hands over as nova:<name>.
   function press(name) {
     var action = keys.actions[name]
     if (action) action()
   }
 
-  // The shortcuts, a line each: Hyprland's nova:<name>.
+  // A line each, in this form: tests/unit/shell/keys.bats reads them.
   readonly property list<QtObject> shortcuts: [
     GlobalShortcut { appid: "nova"; name: "menu-root"; description: "Nova menu"; onPressed: keys.press(name) },
     GlobalShortcut { appid: "nova"; name: "menu-apps"; description: "Apps menu"; onPressed: keys.press(name) },

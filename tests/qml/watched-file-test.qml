@@ -4,17 +4,10 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 
-// WatchedFile follows its file through bursts of quick changes, the ways
-// Nova's files change: replaced by a rename (nova-sessiond's), written in
-// place (nova caffeine's), removed, and removed and made again, a few
-// milliseconds apart or none, and a large write that takes a moment to read,
-// for the next change to land in. After each burst it has the file as the
-// last change left it, or no file. A plain FileView that reads again at
-// each change was left on an old reading after 2 to 9 of these 50 bursts,
-// in each of four runs: its reload() does nothing while a read is under way
-// (Quickshell 0.3.2). A file removed between FileView's look and its open
-// is warned of whatever printErrors says (the warning this test allows),
-// and read again after.
+// WatchedFile follows its file through bursts of quick changes: replaced by a
+// rename, written in place, removed, made again, and a large write that takes a
+// moment to read. After each it has the file as the last change left it, where a
+// plain FileView is left on an old reading after a few of these 50.
 ShellRoot {
   id: test
 

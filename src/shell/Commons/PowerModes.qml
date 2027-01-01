@@ -4,41 +4,20 @@ import Quickshell.Io
 import qs.Commons
 import "PowerMode.js" as PowerMode
 
-// The power modes on offer and the one in use, as the bar's battery panel,
-// Battery Life and Settings → Performance show them: read here alone, once
-// for them all, from `nova-power-profile list --active-state`
-// (PowerMode.list), and set here alone, through `nova-power-profile set`. Each
-// read them itself before, and parsed them its own way.
+// The power modes on offer and the one in use, for the battery panel and
+// Settings, from `nova-power-profile` (PowerMode.js names them). Read only while
+// something holds this (hold, release or a ServiceHold), at the first hold and
+// at refresh().
 //
-// Read only while something that shows them holds this (hold and release, or
-// a ServiceHold): at the first hold, when one of them asks (refresh: as it
-// opens, on its clock), after the battery service has put the mode back for
-// a new power source, and after a mode is set. A mode chosen shows as chosen
-// at once, in every place, and an answer read before it was set does not
-// take it back; asked to set another while one is set, the last asked for
-// is set after it.
-//
-// Each is named, and given its icon, by PowerMode.js, which name() and
-// icon() hand on to a plugin that cannot import it beside its own file.
-//
-// Each power source has its mode (nova-power-profile), so the same modes are
-// on offer plugged in and on battery, and the one in use changes sides with
-// the power policy (PowerSource): the battery service puts the side's mode
-// back, then has them read again. A computer without a battery is always at
-// full power, and nova-power-profile offers it none. An answer of none, as
-// one can be around a plug or while power-profiles-daemon starts again,
-// keeps what is shown, but for one after a set that failed.
-//
-// `pluggedIn` says which side's mode the one in use is, for the words beside
-// the choice.
+// A mode chosen shows at once, and an answer read before it was set does not
+// take it back. An answer of none, as around a plug, keeps what is shown, but
+// for one after a set that failed.
 QtObject {
   id: modes
 
-  // power-profiles-daemon's names, in its order, and the one in use.
+  // power-profiles-daemon's names, in its order.
   property var names: []
   property string active: ""
-  // Whether an answer has come since the first hold: until then, what is
-  // offered is not known (Settings offers its Performance page meanwhile).
   property bool known: false
 
   property int holds: 0
@@ -56,17 +35,14 @@ QtObject {
 
   readonly property bool pluggedIn: !PowerSource.battery
 
-  // Asked while a read runs, it reads once more after it: the one running
-  // may have begun before what it is asked for.
+  // Asked while a read runs, it reads once more after it.
   property bool askedAgain: false
 
-  // The sets asked for so far, and how many there were as the read running
-  // began: a read begun before a set says the mode before it, and is not
-  // taken for the one in use, however late it ends.
+  // The sets so far, and how many there were as the read under way began: one
+  // begun before a set says the mode before it.
   property int sets: 0
   property int readFrom: 0
-  // A set that failed: power-profiles-daemon gone, say. A read of nothing
-  // after it means none are on offer, not one about to come back.
+  // After a set that failed, an answer of none means none are on offer.
   property bool lostSet: false
 
   function refresh() {
@@ -108,7 +84,7 @@ QtObject {
     }
   }
 
-  // The mode asked for and not set yet, and whether one is being set.
+  // The mode asked for and not set yet.
   property string wanted: ""
   readonly property bool setting: setter.running || wanted !== ""
 

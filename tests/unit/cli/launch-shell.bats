@@ -71,11 +71,8 @@ journal_ended() {
 }
 
 @test "a shell that crashed is started again with the library, and the journal says so" {
-  # Quickshell's crash handler is off in the shell (src/shell/alloc), so a
-  # crash ends it by its signal, which wait gives as 128 and the signal's
-  # number: 139 for SIGSEGV. The stub exits so the first time rather than
-  # crash, which would leave a core of it with the computer's
-  # systemd-coredump. The compositor is still there to start it into.
+  # A crash ends the shell by its signal, which wait gives as 139 for SIGSEGV. The
+  # stub exits so, as a real crash would leave a core on the computer.
   cat >"$SCRATCH/bin/quickshell" <<'STUB'
 #!/bin/bash
 printf '%s | LD_PRELOAD=%s\n' "$*" "${LD_PRELOAD-unset}" >>"$CALLS"
@@ -179,19 +176,10 @@ STUB
   [ "$(cat "$JOURNAL")" = '<6>  INFO: up' ]
 }
 
-# Quickshell itself, offscreen, with the flags the launcher gives it: its
-# warning reaches the journal as one, and its log in the runtime directory
-# has none of its own debug lines (a FileView's at each read), which
-# --no-detailed-logs, a flag `quickshell --help` does not list, leaves out.
-# A Quickshell that stops taking that flag says so and does not start ("The
-# following argument was not expected"): this fails then, in CI on the
-# Quickshell a release ships (packaging/quickshell).
-# Quickshell writes that log on a thread of its own, which nothing waits for
-# as it exits: a shell that warned and quit at once could leave a log without
-# the warning (CI on 2026-12-04; 14 runs in 300 with six shells on one CPU,
-# on Quickshell's code as released, without Nova's patches). So the shell
-# goes on until the warning is in its log, read here as it runs, and quits
-# only once the test makes a file for it.
+# Quickshell itself, offscreen, with the launcher's flags: its warning reaches the
+# journal as one, and its log in the runtime directory has no debug lines.
+# Quickshell writes that log on a thread nothing waits for, so the shell goes on
+# until the warning is there and the test makes a file for it.
 @test "Quickshell itself takes the launcher's flags: its levels in the journal, no debug lines of its own in its log" {
   local qs
   qs=$(PATH=${PATH#"$SCRATCH/bin:"} command -v quickshell) || needs Quickshell

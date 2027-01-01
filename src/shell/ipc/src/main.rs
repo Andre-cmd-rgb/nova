@@ -1,26 +1,12 @@
 //! nova-shell: calls a function of the running shell over its IPC, the
-//! shell's own (target shell) or a plugin's. Scripts, keys, the shell's
-//! own processes and a sleep's wait for the lock run it, many
-//! times a minute.
+//! shell's own (target shell) or a plugin's. Keys and scripts run it many times
+//! a minute, so it writes to Quickshell's socket itself (quickshell.rs) rather
+//! than start `qs`, which loads Qt to send one short message.
 //!
-//! It was a script that ran `qs ipc call`, under timeout: three programs,
-//! the last a Quickshell that loads Qt to send one short message. This
-//! sends it itself, to the socket Quickshell listens on (quickshell.rs),
-//! and words what comes back as the script did, with the same arguments,
-//! output and exit status, and the same time limit (NOVA_SHELL_IPC_TIMEOUT,
-//! 2s by default, as timeout(1) reads it).
-//!
-//! What it does not know how to read before it sends anything (another
-//! Quickshell's files, two shells to choose from, a time limit written
-//! another way, a word qs would read otherwise) it leaves to `qs ipc` as the
-//! script ran it: the same words, from the same qs. So does a shell that
-//! closes the connection without a word, which is what Quickshell does with
-//! a command it does not have: the function was not run. And so does an
-//! answer that the arguments did not fit (ArgParseFailed), which qs words
-//! with the function's definition: it was not run either. An answer it
-//! cannot read once the call is sent is never sent again: the function may
-//! have run, and a toggle sent twice undoes itself. NOVA_SHELL_IPC_CLIENT=qs
-//! always asks qs, for the tests that compare the two.
+//! What it cannot read before it sends anything (another Quickshell's files,
+//! two shells to choose from) it leaves to `qs ipc`, as it does a call the shell
+//! did not run. Once a call is sent it is never sent again, as a toggle sent
+//! twice undoes itself. NOVA_SHELL_IPC_CLIENT=qs always asks qs, for the tests.
 
 mod md5;
 mod quickshell;
@@ -64,9 +50,7 @@ For example:
   nova-shell -q nova.indicators refresh
 ";
 
-/// How a call went, worded by finish().
 enum Outcome {
-    /// What was printed, as the script read it: `$(qs …)`.
     Reply(Vec<u8>),
     NotRunning,
     NotResponding,
@@ -91,7 +75,6 @@ fn main() {
         process::exit(0);
     }
     if args.len() < 2 {
-        // Words it does not take: status 2, and quiet under -q too.
         if quiet {
             process::exit(0);
         }
@@ -110,9 +93,7 @@ fn main() {
         die(quiet, &message);
     }
 
-    // qs finds the shell by its Wayland display. Run from outside the
-    // session (over ssh, from a TTY: nova-restart-shell, and the migrations
-    // it runs), there is none: it is the compositor's newest socket.
+    // Outside the session (over ssh) there is none: the newest socket's.
     let display = env::var_os("WAYLAND_DISPLAY")
         .filter(|name| !name.is_empty())
         .or_else(newest_display);
@@ -131,7 +112,7 @@ fn main() {
     } else {
         None
     };
-    // The time limit ended it first. Left to qs, it is timeout(1)'s from here.
+    // The time limit came first. Left to qs, it is timeout(1)'s from here.
     if ENDED.swap(true, Ordering::SeqCst) {
         park();
     }
@@ -214,7 +195,6 @@ fn direct(
     }
 }
 
-/// The call as the script made it: qs, under timeout(1).
 fn via_qs(config: &OsStr, display: Option<&OsStr>, limit: &OsStr, args: &[OsString]) -> Outcome {
     let mut qs = Command::new("timeout");
     qs.arg("--kill-after=1s")
@@ -227,8 +207,7 @@ fn via_qs(config: &OsStr, display: Option<&OsStr>, limit: &OsStr, args: &[OsStri
     if let Some(display) = display {
         qs.env("WAYLAND_DISPLAY", display);
     }
-    // A shell's status: 127 for a command it did not find, 128 and the
-    // signal for one a signal ended.
+    // As a shell words it: 127 for no such command, 128 and the signal.
     let (status, stdout) = match qs.output() {
         Ok(output) => (
             output
@@ -256,11 +235,8 @@ fn captured(mut output: Vec<u8>) -> Vec<u8> {
     output
 }
 
-/// How it went, read from what qs printed. qs fails only when it reaches no
-/// shell; a shell that refuses the call (no such target or function, the
-/// wrong arguments) says so on stdout, with a 0. A shell still starting
-/// answers "Not ready", with a 0 too: a ping would count it up, and the next
-/// call take its answer for a result.
+/// A shell that refuses a call says so in its answer; one still starting answers
+/// "Not ready", which is no result.
 fn finish(quiet: bool, outcome: Outcome) -> ! {
     let reply = match outcome {
         Outcome::NotRunning => die(quiet, b"the shell is not running"),
@@ -280,18 +256,9 @@ fn finish(quiet: bool, outcome: Outcome) -> ! {
         die(quiet, b"the shell is not ready");
     }
     if !quiet && !reply.is_empty() {
-        // The script printed it with bash's echo, which takes a reply made
-        // of -n, -e and -E alone for its options.
-        let options =
-            reply.len() > 1 && reply[0] == b'-' && reply[1..].iter().all(|b| b"neE".contains(b));
-        let mut out = Vec::new();
-        if !options {
-            out.extend_from_slice(&reply);
-        }
-        if !(options && reply.contains(&b'n')) {
-            out.push(b'\n');
-        }
-        // A reader that has gone ends it, as it would have ended the script.
+        let mut out = reply;
+        out.push(b'\n');
+        // Ends quietly with a reader that has gone.
         unsafe { signal(SIGPIPE, SIG_DFL) };
         let _ = std::io::stdout().write_all(&out);
     }
@@ -324,8 +291,7 @@ fn runtime_dir() -> PathBuf {
     }
 }
 
-/// The newest wayland-<n> socket in the runtime folder: the name of the
-/// first of the newest, in the order bash's glob lists them.
+/// The newest wayland-<n> socket in the runtime folder.
 fn newest_display() -> Option<OsString> {
     let mut names: Vec<OsString> = std::fs::read_dir(runtime_dir())
         .ok()?

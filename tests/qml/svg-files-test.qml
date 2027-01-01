@@ -1,34 +1,16 @@
-// warns: QSvgHandler: Image "/
-// warns: QSvgHandler: Style sheet file not loaded
-// warns: Could not create image from "data:
+// guarded
+// warns: Could not create image from "
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import "lib"
 
-// An SVG drawn as a picture reads no file it names: an <image> is drawn
-// only from a data: URL, and a style sheet only from the document itself
-// (packaging/qt6-svg/untrusted-files.patch). Qt SVG 6.12 read either: a
-// picture that named a FIFO, or a pipe of the shell's own as
-// /proc/self/fd/N (no file of its own needed, and Flatpak's validator
-// passes such an icon), kept the thread drawing it waiting for as long as
-// the pipe's writer lived. Through Quickshell's icon provider, as the tray,
-// the menu and the App Center draw an app's icon, that is the shell's main
-// thread, the lock screen's too. Checked, with the SVGs in the test's home
-// and a child of the shell's that never writes to its pipe:
-//
-//   - an <image> naming a picture file beside the SVG is not drawn (with
-//     Arch's Qt SVG, it is: the test then says what it needs and is
-//     skipped, or fails under NOVA_STRICT_TESTS, before anything waits);
-//   - an <image> of a data: URL is drawn, as a file and as an icon; one
-//     of a data: URL that holds no picture, or cannot be decoded, is left
-//     out with Qt's own warning for it (not one that says a file was not
-//     read: the warns lines above take a file's alone);
-//   - an <image> naming /proc/self/fd/N of that pipe, and a style sheet
-//     naming it, are drawn at once without it, as a file (Qt's image
-//     thread) and as an icon (the main thread).
-//
-// A hang ends the run before DONE, which fails it.
+// An app's icon that is an SVG may name other files, as a picture or as a
+// style sheet, and Qt reads them: a pipe (the shell's own, as
+// /proc/self/fd/N) without a writer stopped the thread drawing it, which for
+// an icon is the shell's main one. The library the shell runs with
+// (src/shell/alloc, files.rs) opens no pipe. A hang ends the run before
+// DONE, which fails it.
 ShellRoot {
   id: test
 
@@ -91,23 +73,22 @@ ShellRoot {
   }
 
   FloatingWindow {
-    implicitWidth: 136
+    implicitWidth: 120
     implicitHeight: 20
     color: "black"
 
     Item {
       id: cells
-      width: 128
+      width: 112
       height: 16
 
-      Image { id: probeFile; x: 0; width: 16; height: 16; asynchronous: true; cache: false }
-      Image { id: dataFile; x: 16; width: 16; height: 16; asynchronous: true; cache: false }
-      Image { id: dataIcon; x: 32; width: 16; height: 16; sourceSize: Qt.size(16, 16); cache: false }
-      Image { id: pipeFile; x: 48; width: 16; height: 16; asynchronous: true; cache: false }
-      Image { id: pipeIcon; x: 64; width: 16; height: 16; sourceSize: Qt.size(16, 16); cache: false }
-      Image { id: sheetFile; x: 80; width: 16; height: 16; asynchronous: true; cache: false }
-      Image { id: sheetIcon; x: 96; width: 16; height: 16; sourceSize: Qt.size(16, 16); cache: false }
-      Image { id: badDataFile; x: 112; width: 16; height: 16; asynchronous: true; cache: false }
+      Image { id: dataFile; x: 0; width: 16; height: 16; asynchronous: true; cache: false }
+      Image { id: dataIcon; x: 16; width: 16; height: 16; sourceSize: Qt.size(16, 16); cache: false }
+      Image { id: pipeFile; x: 32; width: 16; height: 16; asynchronous: true; cache: false }
+      Image { id: pipeIcon; x: 48; width: 16; height: 16; sourceSize: Qt.size(16, 16); cache: false }
+      Image { id: sheetFile; x: 64; width: 16; height: 16; asynchronous: true; cache: false }
+      Image { id: sheetIcon; x: 80; width: 16; height: 16; sourceSize: Qt.size(16, 16); cache: false }
+      Image { id: badDataFile; x: 96; width: 16; height: 16; asynchronous: true; cache: false }
     }
   }
 
@@ -142,7 +123,7 @@ ShellRoot {
       field()
       at++
       const colours = []
-      for (let cell = 0; cell < 8; cell++) {
+      for (let cell = 0; cell < 7; cell++) {
         const x = Math.floor((cell * 16 + 8) * width / cells.width), y = Math.floor(8 * height / cells.height)
         const i = at + (y * width + x) * 3
         colours.push([bytes[i], bytes[i + 1], bytes[i + 2]])
@@ -170,27 +151,10 @@ ShellRoot {
   property int step: 0
   readonly property var steps: [
     () => write([
-      ["red.ppm", "P3\n1 1\n255\n255 0 0\n"],
-      ["probe.svg", svg("#0000ff", image(home + "/red.ppm"))],
       ["data.svg", svg("#0000ff", image(redPng))],
       ["baddata.svg", svg("#0000ff", image("data:image/png;base64,bm90IGEgcGljdHVyZQ==") + image("data:image/png;base64"))],
     ]),
     () => {
-      probeFile.source = fileUrl("probe.svg")
-      waiter.when(() => probeFile.status === Image.Ready, "an SVG naming a picture file loads", next)
-    },
-    () => {
-      grab()
-      waiter.when(() => colours !== null, "the probe is drawn", next)
-    },
-    () => {
-      // Arch's Qt SVG draws the file: what follows would wait for good.
-      if (looks(colours[0], [255, 0, 0])) {
-        console.log("NEEDS Nova's Qt SVG, packaging/qt6-svg: this Qt SVG draws an <image> from a file")
-        Qt.quit()
-        return
-      }
-      shows(0, [0, 0, 255], "an SVG's <image> naming a picture file is not drawn")
       dataFile.source = fileUrl("data.svg")
       dataIcon.source = iconUrl("data.svg")
       badDataFile.source = fileUrl("baddata.svg")
@@ -228,13 +192,13 @@ ShellRoot {
       waiter.when(() => colours !== null, "the pictures are drawn", next)
     },
     () => {
-      shows(1, [255, 0, 0], "an SVG's <image> of a data: URL is drawn")
-      shows(2, [255, 0, 0], "and so as an icon")
-      shows(3, [0, 0, 255], "an SVG whose <image> names the pipe is drawn without it")
-      shows(4, [0, 0, 255], "and so as an icon")
-      shows(5, [0, 255, 0], "an SVG whose style sheet names the pipe is drawn without it")
-      shows(6, [0, 255, 0], "and so as an icon")
-      shows(7, [0, 0, 255], "an SVG whose <image> is a data: URL of no picture is drawn without it")
+      shows(0, [255, 0, 0], "an SVG's <image> of a data: URL is drawn")
+      shows(1, [255, 0, 0], "and so as an icon")
+      shows(2, [0, 0, 255], "an SVG whose <image> names the pipe is drawn without it")
+      shows(3, [0, 0, 255], "and so as an icon")
+      shows(4, [0, 255, 0], "an SVG whose style sheet names the pipe is drawn without it")
+      shows(5, [0, 255, 0], "and so as an icon")
+      shows(6, [0, 0, 255], "an SVG whose <image> is a data: URL of no picture is drawn without it")
       finish()
     },
   ]

@@ -2,11 +2,9 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// A key as it is printed on the keyboard, for a shortcut's keys: Settings'
-// Keyboard Shortcuts and the welcome's. <lit> draws it in the accent, as a key
-// being typed for a new shortcut; <faded> dims it, as a shortcut turned off.
-// A symbol alone (an arrow, a comma) is drawn a size larger, as a keyboard
-// prints it, in a cap as tall as the others.
+// A key as it is printed on the keyboard, for a shortcut. <lit> is a key
+// being typed for a new one, <faded> one of a shortcut turned off. A symbol
+// alone (an arrow) is drawn larger, as a keyboard prints it.
 Rectangle {
   id: cap
 
@@ -16,14 +14,17 @@ Rectangle {
 
   readonly property bool symbol: text.length === 1 && text.toUpperCase() === text.toLowerCase() && !/[0-9]/.test(text)
 
-  width: Math.max(height, name.implicitWidth + Style.space(16))
-  height: metrics.height + Style.space(10)
-  // style-values: a key's picture is round as the key is, in a square theme too
-  radius: Math.max(Style.space(4), Style.cornerRadius)
-  color: lit ? Qt.alpha(Commons.Color.accent, 0.14) : Qt.alpha(Commons.Color.foreground, 0.06)
-  border.width: 1
-  border.color: lit ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.2)
-  opacity: faded ? 0.45 : 1
+  width: Math.max(height, name.implicitWidth + Style.spacing.xl)
+  height: Math.max(Style.space(24), metrics.height + Style.spacing.md)
+  // A key's picture is round as the key is, in a square theme too
+  radius: Style.space(6)
+  color: lit ? Qt.alpha(Commons.Color.accent, 0.14) : Style.normalFillFor(Commons.Color.foreground)
+  border.width: Style.normalBorderWidth
+  border.color: lit ? Commons.Color.accent : Style.normalBorderFor(Commons.Color.foreground)
+  opacity: faded ? Style.disabledOpacity : 1
+
+  Accessible.role: Accessible.StaticText
+  Accessible.name: text
 
   FontMetrics {
     id: metrics
@@ -37,7 +38,7 @@ Rectangle {
     text: cap.text
     color: Commons.Color.foreground
     font.family: Style.font.family
-    font.pixelSize: cap.symbol ? Math.round(Style.font.bodySmall * 1.5) : Style.font.bodySmall
+    font.pixelSize: cap.symbol ? Style.font.heading : Style.font.bodySmall
     textFormat: Text.PlainText
   }
 }

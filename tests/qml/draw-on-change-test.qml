@@ -4,25 +4,14 @@ import Quickshell
 import Quickshell.Wayland
 import qs.Ui
 
-// Ui/DrawOnChange on a background layer, as the desktop has it, beside a
-// window with an animation in it: Qt asks every window of the shell for a
-// frame when an animation starts in any of them, and each frame of a layer
-// under the windows has the compositor blur the screen again. Checked:
+// Ui/DrawOnChange on a background layer, beside a window with an animation in it:
 //
-//   - once its picture is on screen, the window's updates go off;
-//   - an animation starting in the other window draws no frame of it;
-//   - a change turns them on, and they go off again only once it is drawn;
-//   - while busy, they stay on;
-//   - hidden, it is hidden with its updates on, and shown again it draws its
-//     picture before they go off: a window hidden with its updates off kept
-//     its render thread's swapchain for the surface hiding destroys, and
-//     shown again drew into nothing (a black desktop until the shell
-//     restarted);
-//   - after frames Qt synced and gave up before swapping (a lost device, a
-//     swapchain out of date), it is drawn again, the change in a new frame,
-//     as one given up before its sync never had it, and a change still lets
-//     it go still once drawn: the count of those frames no longer holds it
-//     open until as many more come.
+//   - once its picture is on screen, its updates go off, and an animation in the
+//     other window draws no frame of it;
+//   - a change turns them on until it is drawn; while busy, they stay on;
+//   - hidden and shown again it draws its picture before they go off;
+//   - after frames Qt synced and gave up before swapping (a lost device), the
+//     change is drawn in a new frame, and the window goes still again.
 ShellRoot {
   id: test
 
@@ -185,11 +174,11 @@ ShellRoot {
   // frame up. A second later the change is synced into a new frame, and the
   // updates go off once that is drawn.
   function lostFrame() {
+    const before = probe.frames
     drawing.syncs += 2
-    const lost = drawing.syncs
-    drawing.owed = lost
+    drawing.owed = drawing.syncs
     drawing.dirty = false
-    waitFor(() => drawing.owed > lost && !still.updatesEnabled, 3000, "after frames never swapped, the change is drawn in a new frame and its updates go off again", function () {
+    waitFor(() => probe.frames > before && !still.updatesEnabled, 3000, "after frames never swapped, the change is drawn in a new frame and its updates go off again", function () {
       test.check(true, "after frames never swapped, the change is drawn in a new frame and its updates go off again")
       const frames = probe.frames
       test.paint = "green"

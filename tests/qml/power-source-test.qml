@@ -6,12 +6,10 @@ import Quickshell.Io
 import qs.Commons
 import "plugins/services/battery" as Battery
 
-// The power policy's side as the shell follows it (Commons/PowerSource.qml):
-// with no word from nova-power it is UPower's, and with no UPower here that
-// is plugged in; then the word in its file, as nova-power replaces it, a USB-C
-// charger's battery policy included, and a word it does not know is none.
-// The battery service puts the power mode back each time the side changes,
-// and not for a word that leaves it where it was.
+// The side the power modes go by (Commons/PowerSource.qml): plugged in with no
+// UPower here, then what the test's file says; a word it does not know is none.
+// The battery service puts the power mode back each time the side changes, and
+// not for a word that leaves it where it was.
 ShellRoot {
   id: test
 
@@ -28,7 +26,7 @@ ShellRoot {
     return callsFile.text().split("\n").filter(line => line === "nova-power-profile restore").length
   }
 
-  // Replaced by a rename, as nova-power writes it; "" removes it.
+  // Replaced by a rename; "" removes it.
   Process { id: writer }
   function write(word) {
     writer.command = word === "" ? ["rm", "-f", test.file]

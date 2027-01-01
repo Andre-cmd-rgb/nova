@@ -13,18 +13,12 @@ import "lib"
 import "plugins/image-picker" as ImagePicker
 import "plugins/preview" as Preview
 
-// The pictures the shell shows of files a person looks through, which may
-// be anything a download made: the file picker's thumbnails, the image
-// picker's slices and Quick Look's picture. Each is shown from a copy
-// (Commons/Pictures.qml) and never opened by Qt where it is: an SVG whose
-// pictures name the shell's own pipes (/proc/self/fd/<n>), a pipe named as
-// a picture and an SVG that says it is a PNG are shown as copies drawn as
-// PNGs, or not at all, and a picture asked for afterwards still loads, as
-// does the quit. Qt's picture loading is one thread: an open that waits on
-// a pipe stops every picture the shell loads after it, and the quit. The
-// image picker shows nova-theme's own thumbnails, in its state folder, as
-// they are, with no copy to wait for, and a file by the same name anywhere
-// else from a copy.
+// The pictures the shell shows of files a person looks through, which may be
+// anything a download made: the file picker's thumbnails, the image picker's
+// slices and Quick Look's picture. Each is a copy (Commons/Pictures.qml): an SVG
+// naming the shell's own pipes, a pipe named as a picture and an SVG that says it
+// is a PNG are drawn or left out, a picture asked for afterwards still loads, and
+// so does the quit. Only nova-theme's own thumbnails are shown as they are.
 ShellRoot {
   id: test
 
@@ -44,11 +38,9 @@ ShellRoot {
   readonly property string folder: "file://" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/pictures/"
   readonly property string socket: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/file-picker.sock"
 
-  // A folder of downloads: an SVG whose pictures are the shell's open
-  // files, from its pipes to its sockets; the same SVG named as a PNG; a
-  // photo of noise, 720 KB, bigger than a thumbnail is kept as it is; a
-  // small picture; a pipe named as one. And a picture outside, the one
-  // loaded last.
+  // An SVG whose pictures are the shell's open files; the same named as a PNG; a
+  // photo of 720 KB; a small picture; a pipe named as one. And one outside, loaded
+  // last.
   Process {
     id: making
     running: true

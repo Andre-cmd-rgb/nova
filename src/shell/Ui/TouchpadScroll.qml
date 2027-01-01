@@ -1,46 +1,31 @@
 import QtQuick
 
-// A touchpad scrolls <flickable> as GTK, and so every other window here,
-// scrolls one. Qt moves a view by the touchpad's delta itself, which Nova's
-// touchpad factor (0.4, for apps that speed a scroll up themselves) turns
-// into a crawl, and stops dead when the fingers lift; GTK multiplies the
-// delta by the view's size to the power 2/3 over 10 and glides on. A mouse
-// wheel's notch is left to Qt, which moves it as far as GTK does. Every
-// event of a touchpad's scroll is this one's (take), so the two never take
-// turns at one view.
+// A touchpad scrolls <flickable> as GTK does: the delta times the view's size
+// to the power 2/3 over 10, gliding on from the lift and stopping at the ends.
+// Qt moves a view by the bare delta, a crawl under Nova's touchpad factor, and
+// stops dead. A mouse wheel's notch is left to Qt.
 //
-// The view stops at its ends, a glide too: Qt's own views run on past an
-// end and spring back, which reads as the page catching at its end and
-// holding the fingers' next scroll.
-//
-// Over a list, it takes the touchpad before the rows do, and lets clicks and
-// hovers through. Under a page (z: -1), a control on the page that takes the
-// wheel itself, a slider, keeps it. Over a view that moves across (across:
-// true), a row of pictures on a page, it takes the swipes that go across,
-// and leaves those that go up or down to the page.
+// Over a list it takes the touchpad before the rows, and lets clicks and hovers
+// through; under a page (z: -1) a slider on it keeps the wheel; over a view that
+// moves across (across: true) it leaves swipes up and down to the page.
 MouseArea {
   id: root
 
   property Flickable flickable: null
   property bool across: false
 
-  // Each touchpad event it takes for the view, the fingers landing too: the
-  // user is moving the view (Settings' search lets go of the page then).
+  // The user is moving the view.
   signal took()
 
   acceptedButtons: Qt.NoButton
-  // The last tenth of a second of the view's movement, which the glide
-  // carries on.
+  // The last tenth of a second of movement, which the glide carries on.
   property var recent: []
-  // Over a view that moves across, the swipe under way: "" until it has
-  // gone far enough to tell, then "across", or "down" for one the page
-  // takes; and how far it has gone each way until then.
+  // "", until the swipe has gone far enough to tell, then "across" or "down".
   property string swipe: ""
   property real swipeAlong: 0
   property real swipeAside: 0
 
-  // Declared inside the view (a list in a Column has no room beside it), it
-  // covers the view, and never its rows, which it would scroll with.
+  // Declared inside the view it covers the view, not its rows.
   Component.onCompleted: {
     if (!flickable) return
     if (parent === flickable.contentItem) parent = flickable
@@ -48,9 +33,8 @@ MouseArea {
     flickable.boundsBehavior = Flickable.StopAtBounds
   }
 
-  // Moves the view by a touchpad's <delta> its way, as GTK would. What the
-  // view moved is kept for the glide, not what the fingers asked: fingers
-  // that push on at an end move nothing, and nothing glides on from them.
+  // What the view moved is kept for the glide, not what the fingers asked:
+  // nothing glides on from fingers pushing at an end.
   function scrollBy(delta, now) {
     var view = root.flickable
     if (!view) return
@@ -70,25 +54,16 @@ MouseArea {
     recent = recent.filter(function (s) { return now - s.t < 100 }).concat([{ t: now, d: moved }])
   }
 
-  // Whether a wheel event is a touchpad's. Qt gives a touchpad's scroll
-  // phases, from the fingers' first movement (ScrollBegin) to their lift
-  // (ScrollEnd), and pixels; a wheel's notches have neither. Pixels alone
-  // will not do: Qt rounds them, carrying what it drops to the next event,
-  // so a slow scroll has many events of 0 pixels between its others.
+  // A wheel's notches have neither pixels nor phases. Pixels alone will not do:
+  // a slow scroll has many events of 0 pixels.
   function isTouchpad(dx, dy, phase) {
     return dx !== 0 || dy !== 0 || phase !== Qt.NoScrollPhase
   }
 
-  // Takes a wheel event at <now>, in ms, of <dx>, <dy> pixels: a touchpad's
-  // moves the view and is taken whole, its events of 0 pixels too, so that
-  // Qt's own wheel scrolling never moves the view between them; a wheel's is
-  // left to Qt (false), as is, over a view that moves across, a swipe up or
-  // down. The view glides on from the lift, or where there are no phases,
-  // once events stop coming.
+  // Whether a wheel event at <now> ms is taken, a touchpad's of 0 pixels too.
   function take(dx, dy, phase, now) {
     if (!root.flickable || !isTouchpad(dx, dy, phase)) return false
-    // Fingers back on the touchpad hold a glide where it is, and the page
-    // under a view that moves across sees them land too.
+    // Fingers back on the touchpad hold a glide where it is.
     if (phase === Qt.ScrollBegin) {
       root.flickable.cancelFlick()
       recent = []
@@ -114,9 +89,7 @@ MouseArea {
     return true
   }
 
-  // Whether the event is part of a swipe across: told by the swipe's first
-  // few pixels, the way it went furthest, and until then not; without
-  // phases, by the event itself.
+  // Told by the first few pixels; without phases, by the event itself.
   function goesAcross(dx, dy, phase) {
     if (phase === Qt.NoScrollPhase) return Math.abs(dx) > Math.abs(dy)
     if (swipe === "") {
@@ -127,8 +100,7 @@ MouseArea {
     return swipe === "across"
   }
 
-  // The fingers lifted at <now>: the view glides on at the speed of their
-  // last tenth of a second, unless they rested before they lifted.
+  // Glides on, unless the fingers rested before they lifted.
   function release(now) {
     var r = recent
     recent = []
@@ -145,8 +117,7 @@ MouseArea {
     wheel.accepted = root.take(wheel.pixelDelta.x, wheel.pixelDelta.y, wheel.phase, Date.now())
   }
 
-  // Without phases, no event for this long: the fingers have lifted (or
-  // stopped).
+  // Without phases, no event for this long is a lift.
   Timer {
     id: glide
     interval: 50

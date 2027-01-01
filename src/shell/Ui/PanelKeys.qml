@@ -1,21 +1,15 @@
 import QtQuick
 
-// The keyboard of a bar panel, wrapped round the panel's content. What every
-// panel does with a key is done here: Escape closes <panel>, and Tab and
-// Shift+Tab hand over to the panel beside it on the bar. The rest is sent on
-// for the panel to decide, as it keeps its own cursor:
+// The keyboard of a bar panel, wrapped round its content. Escape closes <panel>,
+// Tab and Shift+Tab go to the panel beside it on the bar, and the rest is the
+// panel's, which keeps its own cursor:
 //   stepped(dx, dy) an arrow, or h, j, k, l
-//   activated(key) Return, Enter or Space (the key, for a panel that tells
-//                  them apart)
+//   activated(key) Return, Enter or Space
 //   erased()       x
-//   struck(text)   any other character, which also goes on to the item with
-//                  the focus
+//   struck(text)   any other character, which also goes on to the focus
 //
-// It hears the keys before anything inside it, the item with the focus too,
-// so that Up and Down move the panel's cursor rather than scroll a list. A
-// panel with a field to type in sets <typing> while it shows (network's:
-// while a row's prompt is open, its fields or the news in their place), and
-// every key goes on to the item with the focus, none to the panel's own.
+// It hears the keys before the item with the focus. A panel with a field to type
+// in sets <typing> while it shows, and every key goes to the focus.
 Item {
   id: keys
 

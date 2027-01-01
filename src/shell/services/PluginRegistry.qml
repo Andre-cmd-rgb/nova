@@ -3,12 +3,10 @@ import Quickshell.Io
 import qs.Commons
 import "Layout.js" as Layout
 
-// Nova's plugins: which are installed, from the index the package build
-// writes (plugins/index.json, by tools/plugin-index), and which of them are
-// on, by shell.json; and the verbs that switch one on or off and place, move
-// and set up bar widgets. Every plugin ships in the package, so the index is
-// read once, and nothing is scanned or watched. shell.qml makes the one
-// registry.
+// Nova's plugins: which are installed, from the package's index
+// (plugins/index.json, by tools/plugin-index), and which of them are on, by
+// shell.json; and the verbs that switch one on or off and place, move and set
+// up bar widgets.
 QtObject {
   id: registry
 
@@ -16,10 +14,9 @@ QtObject {
   // Nova's own, and edit(change) changes the former and saves it.
   required property var settings
 
-  // The installed plugins' directory. shell.qml sets it once it has read
-  // both shell.json files, and the index loads then. Until it has, `ready`
-  // is false and every verb answers "not ready", so that nothing is written
-  // from a config made without them.
+  // The installed plugins' directory, which shell.qml sets once it has read
+  // both shell.json files. The index is read then, and until it has been,
+  // every verb answers "not ready": nothing is written from half a config.
   property string pluginsDir: ""
   property bool ready: false
 
@@ -48,17 +45,14 @@ QtObject {
     return file && dir ? Util.fileUrl(dir + "/" + file) : ""
   }
 
-  // A plugin that has no off: the bar, which is the desktop, and the lock,
-  // which autologin counts on coming up first.
+  // A plugin that has no off: the bar, which is the desktop, and the lock.
   function fixed(manifest) {
     return !!manifest && manifest.alwaysOn === true
   }
 
   // Whether the plugin's parts load. Plugins are on unless shell.json lists
   // them in disabledPlugins; one whose manifest says "enabledByDefault":
-  // false (Screen Time, or its bar widget) is on only while shell.json names
-  // it (and has not marked it off), in plugins or in the bar. A fixed one
-  // is on whatever shell.json says, an id with no plugin off.
+  // false is on only while shell.json names it, in plugins or in the bar.
   function isOn(id) {
     var manifest = manifests[String(id)]
     if (!manifest) return false
@@ -102,8 +96,6 @@ QtObject {
   // put it, and a placement next to a widget this bar lacks gives way to
   // the default place.
   function put(id, placement) {
-    // The IPC can ask before the index has loaded, and an id not read yet is
-    // not one that does not exist.
     if (!ready) return "not ready"
     if (inBar(id)) return ""
     var wish = Util.isPlainObject(placement) ? Object.assign({}, placement) : {}
@@ -127,11 +119,9 @@ QtObject {
     return error
   }
 
-  // Switches a plugin on or off. A bar widget switched on goes where
-  // <placement> says; with none, where Nova's default layout has it, else
-  // to the section its manifest asks for. Any other plugin off by default
-  // is named in plugins. Switched off, a widget leaves the bar, and any
-  // other plugin on by default is listed in disabledPlugins.
+  // Switches a plugin on or off. A bar widget goes where <placement> says, else where
+  // Nova's layout has it, else to its manifest's section. Another plugin is named in
+  // plugins or disabledPlugins, whichever differs from its default.
   function setOn(id, on, placement) {
     if (!ready) return "not ready"
     if (settings.blocked) return settings.blocked
@@ -187,19 +177,23 @@ QtObject {
 
   // ---------------------------------------------------------- the index
 
-  // index.json is [{ "dir": "<dir under plugins/>", "manifest": {...} }],
-  // checked by the package build. An entry without an id or a list of
-  // kinds is passed over.
-  function load(text) {
-    var entries = []
+  function parsed(text, what) {
     try {
-      entries = JSON.parse(String(text || "[]"))
+      return text ? JSON.parse(text) : null
     } catch (e) {
-      console.warn("PluginRegistry: the plugin index is not JSON: " + e)
+      console.warn("PluginRegistry: " + what + " is not JSON: " + e)
+      return null
     }
+  }
+
+  // index.json is [{ "dir": "<dir under plugins/>", "manifest": {...} }].
+  function load(text) {
+    var entries = [].concat(parsed(text, "the plugin index") || [])
+    // Dictation is a package of its own, and has its manifest to itself.
+    entries.push({ dir: "dictation", manifest: parsed(dictation.text(), "dictation's manifest") })
     var found = ({})
     var where = ({})
-    for (var entry of Array.isArray(entries) ? entries : []) {
+    for (var entry of entries) {
       var manifest = entry ? entry.manifest : null
       if (!Util.isPlainObject(manifest) || !manifest.id || !Array.isArray(manifest.kinds)) continue
       found[manifest.id] = manifest
@@ -211,12 +205,19 @@ QtObject {
     updated()
   }
 
+  // Read at once: the bar is drawn from it.
+  onPluginsDirChanged: {
+    dictation.path = pluginsDir ? pluginsDir + "/dictation/manifest.json" : ""
+    dictation.waitForJob()
+    index.path = pluginsDir ? pluginsDir + "/index.json" : ""
+    index.waitForJob()
+  }
+
+  property FileView dictation: FileView { printErrors: false }
+
   property FileView index: FileView {
-    path: registry.pluginsDir ? registry.pluginsDir + "/index.json" : ""
     printErrors: false
     onLoaded: registry.load(text())
-    // With no index there is no lock, no polkit agent and no widget: an
-    // error, not a warning.
     onLoadFailed: function(error) {
       console.error("PluginRegistry: cannot read " + path + ": " + error)
       registry.load("")

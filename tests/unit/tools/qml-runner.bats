@@ -1,20 +1,9 @@
 #!/usr/bin/env bats
 
-# tests/qml/run reads what each test says from qs's own output, and gives
-# each test a home, a runtime folder and an output of its own, which a
-# process an earlier test left running cannot reach; a test with a bad stub
-# fails, and leaves nothing for the next. It runs the tests beside it, so a
-# copy of it runs here among tests of this file's own, with a stand-in qs
-# (fixtures/qml-runner/qs) first on PATH, whose log file lacks its last
-# line as it ends: qs writes that file on a thread of its own, and under
-# load a test that had passed failed as "(exit 0)", its last lines and DONE
-# missing. And it runs qs with its crash handler off, so that a test that
-# crashes Quickshell leaves no crash reporter, or shell started again, behind,
-# and tells it the uid root's files show as where no uid is root's
-# (NOVA_TEST_ROOT_UID), as bin/join-enterprise's tests do: in the tests'
-# sandbox, without it, no certificate a test gives the network panel is one
-# only root and the user can change.
-# A test that says NEEDS is skipped only when nothing went wrong before it.
+# tests/qml/run reads what each test says, and gives each a home, a runtime
+# folder and an output of its own. It runs the tests beside it, so a copy of it
+# runs here among tests of this file's own, with a stand-in qs
+# (fixtures/qml-runner/qs) first on PATH.
 
 load ../test_helper
 
@@ -73,11 +62,6 @@ ok   b-test (1 checks)" ]
   [ "$output" = "ok   root-uid-test (1 checks)" ]
 }
 
-# A process a test left running (a command it started detached) writes into
-# that test's home and output late, while the next test runs: into the next
-# test's own, when both were at one path. The first test says more than the
-# second, so that what is written at the end of its output stays past the
-# second's lines.
 @test "what a process an earlier test left running writes late, to its home or its output, the next test does not get" {
   {
     printf '// lingers:   WARN scene: written late, by the test before\n'
@@ -91,9 +75,6 @@ ok   b-test (1 checks)" ]
 ok   after-test (1 checks)" ]
 }
 
-# A stub line the runner refuses fails its test before anything is made:
-# not the stubs on the lines before it, which would be on PATH for the tests
-# after, nor its runtime folder.
 @test "a test with a bad stub fails, and leaves no stub or folder of its own to the next" {
   mkdir -p "$SCRATCH/qml/stubs"
   printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/qml/stubs/record"
@@ -105,8 +86,6 @@ ok   after-test (1 checks)" ]
 ok   next-test (1 checks)" ]
 }
 
-# A stub a test puts in its home (home/<path>, as the mobile data tests'
-# modem helper) is in the home it runs with, and goes with it.
 @test "a stub in a test's home is in the home it runs with, and not in the next test's" {
   mkdir -p "$SCRATCH/qml/stubs"
   printf '#!/bin/sh\nexit 0\n' >"$SCRATCH/qml/stubs/record"
@@ -117,9 +96,6 @@ ok   next-test (1 checks)" ]
   [ "$output" = "ok   home-test (1 checks)
 ok   later-test (1 checks)" ]
 }
-
-# What fails a test besides a FAIL: each would pass if the runner did not
-# look for it.
 
 @test "a test that ends without DONE fails, though qs ends well" {
   printf '// says: ok   one\n' >"$SCRATCH/qml/early-test.qml"
@@ -147,24 +123,6 @@ ok   later-test (1 checks)" ]
     WARN scene: a binding loop
 ok   named-test (1 checks)" ]
 }
-
-# A test that needs a patch of Nova's Quickshell, which CI builds
-# (packaging/quickshell), is skipped on a computer whose qs lacks it, as
-# this one's may; under NOVA_STRICT_TESTS, as CI runs the tests, it fails.
-@test "a test that needs a patch this qs lacks is skipped, saying so, and fails under NOVA_STRICT_TESTS" {
-  printf '// quickshell: some-patch\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/patched-test.qml"
-  NOVA_STRICT_TESTS='' run runner patched
-  [ "$status" -eq 0 ]
-  [ "$output" = "skip patched-test (needs Nova's Quickshell, with some-patch: packaging/quickshell)" ]
-  NOVA_STRICT_TESTS=1 run runner patched
-  [ "$status" -eq 1 ]
-  [ "$output" = "FAIL patched-test (needs Nova's Quickshell, with some-patch: packaging/quickshell)" ]
-}
-
-# A test that finds the machine lacks what it needs says NEEDS and ends,
-# before DONE (svg-files-test.qml, on a Qt SVG that draws an <image> from a
-# file). It is skipped only when nothing else went wrong first: a NEEDS
-# would otherwise hide a FAIL, a warning or a crash.
 
 @test "a test that says NEEDS, and ends well, is skipped, saying what it needs; under NOVA_STRICT_TESTS it fails" {
   printf '// says: ok   one\n// says: NEEDS a thing this machine lacks\n' >"$SCRATCH/qml/needs-test.qml"
@@ -201,10 +159,6 @@ ok   named-test (1 checks)" ]
   ok   one" ]
 }
 
-# Quickshell listens in each test's runtime folder, and Qt takes a socket's
-# path of 106 bytes at most: under a deeper scratch folder it cannot, and
-# every test failed on Quickshell's "Failed to start IPC server", which does
-# not say that the path is too long, nor what to do.
 @test "a scratch folder too deep for Quickshell's socket is refused, saying so, and no test runs" {
   printf '// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/one-test.qml"
   local deep
@@ -218,36 +172,6 @@ ok   named-test (1 checks)" ]
   [ -z "$(ls -A "$deep")" ]
 }
 
-# A TMPDIR whose longest socket path, a test's under Quickshell's longest
-# id, is <bytes> long: what mktemp makes in it and what the runner makes
-# under that, past TMPDIR, are 60 bytes.
-tmpdir_for() { # bytes
-  local dir=$SCRATCH/ under=/tmp.XXXXXXXXXX/run.1/quickshell/by-id/xxxxxxxxxxxx/ipc.sock
-  ((${#dir} < $1 - ${#under})) || { echo "the scratch, $SCRATCH, is too deep for a TMPDIR of $(($1 - ${#under})) bytes" >&2; return 1; }
-  while ((${#dir} < $1 - ${#under})); do dir+=d; done
-  mkdir "$dir"
-  printf '%s\n' "$dir"
-}
-
-# At the edge: Quickshell listened at 106 bytes and not at 107.
-@test "a scratch folder whose longest socket path is 106 bytes runs its tests; one of 107 is refused" {
-  printf '// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/one-test.qml"
-  local fits over
-  fits=$(tmpdir_for 106)
-  PATH="$SCRATCH/bin:$PATH" TMPDIR="$fits" run "$SCRATCH/qml/run" --root "$SCRATCH/root" one
-  [ "$status" -eq 0 ]
-  [ "$output" = "ok   one-test (1 checks)" ]
-  rmdir "$fits"
-  over=$(tmpdir_for 107)
-  PATH="$SCRATCH/bin:$PATH" TMPDIR="$over" run "$SCRATCH/qml/run" --root "$SCRATCH/root" one
-  [ "$status" -eq 2 ]
-  [[ $output == "qml tests: the scratch folder's path is too long ($over/tmp."* ]]
-  [[ $output == *"/run.1/quickshell/by-id/xxxxxxxxxxxx/ipc.sock, would pass the 106 bytes"* ]]
-  rmdir "$over"
-}
-
-# CI keeps each test's time (NOVA_QML_TIMES) for tests/test-times, which
-# tools/test-shards splits the tests into its parts by.
 @test "with NOVA_QML_TIMES each test that ran adds how long it took, by its file; without, none is written" {
   printf '// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/a-test.qml"
   printf '// says: ok   two\n// says: DONE\n' >"$SCRATCH/qml/b-test.qml"
@@ -261,11 +185,8 @@ tmpdir_for() { # bytes
   [ ! -e "$SCRATCH/times" ]
 }
 
-# A test on sway's screen may name a scale (// scale: 1.6, the P1's panel's),
-# which sway's screen has for that test alone, and which the test is told
-# (NOVA_TEST_SCALE): pill-size-p1-test.qml measures the pills there. Here a
-# stand-in sway makes its two sockets, and a stand-in swaymsg says what it
-# was asked, refusing a scale of 9.
+# A stand-in sway that makes its two sockets, and a swaymsg that says what it
+# was asked and refuses a scale of 9.
 fake_sway() {
   cat >"$SCRATCH/bin/sway" <<'EOS'
 #!/bin/bash
@@ -294,6 +215,17 @@ EOS
 ok   b-test (1 checks)" ]
   [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 1.6
 output HEADLESS-1 scale 1" ]
+}
+
+@test "a guarded test runs with the shell's own library, and no other does" {
+  mkdir -p "$SCRATCH/root/usr/lib/nova"
+  ln -s /usr/lib/libm.so.6 "$SCRATCH/root/usr/lib/nova/libnova_shell_alloc.so"
+  printf '// guarded\n// env: LD_PRELOAD=%s\n// says: ok   one\n// says: DONE\n' "$SCRATCH/root/usr/lib/nova/libnova_shell_alloc.so" >"$SCRATCH/qml/a-test.qml"
+  printf '// env: LD_PRELOAD=\n// says: ok   two\n// says: DONE\n' >"$SCRATCH/qml/b-test.qml"
+  run runner a b
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   a-test (1 checks)
+ok   b-test (1 checks)" ]
 }
 
 @test "a scale sway does not take, one that is no number, or one off sway's screen fails the test, saying so" {

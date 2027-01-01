@@ -2,50 +2,36 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// A line that shows a share: how far a download or an install is, or a
-// level (the OSD's volume). The track, in <ink> as a slider's line is
-// (LevelSlider), filled to <fraction>, 0 to 1, sliding to a new one. The fill
-// is the accent, for work under way; a level one sets (the OSD's) is filled
-// in <ink> itself, as a slider is, by setting <fill>. While the share is not
-// known (-1: an app's download that has not said its size, an update asking
-// for the password), a short piece of the fill sweeps along the track again
-// and again, as macOS's indeterminate bar does. That is one animation, and
-// it runs only while the line is seen: not while it, or what holds it, is
-// hidden, nor while its window is. Every such line in the shell is this one:
-// one thickness, round ends where the theme rounds its corners.
+// A line that shows a share: a download, or a level (the OSD's volume).
+// Filled to <fraction>, 0 to 1, in the accent; a level sets <fill> to its ink,
+// as a slider's is. While the share is not known (-1) a piece of the fill
+// sweeps along the track, only while the line is seen; where motion is
+// reduced it stands in the middle.
 Item {
   id: line
 
   property real fraction: -1
-  // What the line is drawn on decides its track: the window's foreground,
-  // or a card's text (a pill, a notification).
   property color ink: Commons.Color.foreground
   property color fill: Commons.Color.accent
-  // Whether a new fraction slides in: not while what holds it is out of
-  // sight, so that it comes back showing the new one at once.
+  // Off while what holds it is out of sight, so that it comes back showing
+  // the new share at once.
   property bool slides: true
 
-  // The share drawn, sliding to <fraction>. The fill's width is the line's
-  // times it, so a line being resized (Settings' window widened) keeps its
-  // fill with it at once; only a new share slides.
+  // The share, not the width, slides: a line being resized keeps its fill.
   property real _shown: Math.max(0, Math.min(1, fraction))
   readonly property real _radius: Style.cornerRadius > 0 ? height / 2 : 0
+  readonly property bool sweeping: fraction < 0 && visible && width > 0 && Window.window?.visible === true
+  property real _sweep: 0
+  readonly property real _piece: width * 0.3
+  readonly property real _from: Style.motion.reduced ? (width - _piece) / 2 : -_piece + _sweep * (width + _piece)
 
   Behavior on _shown {
     enabled: line.slides
     NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
   }
 
-  // Whether the piece sweeps: the share not known, and the line seen.
-  readonly property bool sweeping: fraction < 0 && visible && width > 0
-    && Window.window !== null && Window.window.visible
-  // How far the piece has gone, 0 to 1: in from the left, out at the right.
-  property real _sweep: 0
-  readonly property real _piece: width * 0.3
-  readonly property real _from: -_piece + _sweep * (width + _piece)
-
   NumberAnimation on _sweep {
-    running: line.sweeping
+    running: line.sweeping && !Style.motion.reduced
     from: 0
     to: 1
     loops: Animation.Infinite
@@ -55,10 +41,13 @@ Item {
 
   implicitHeight: Style.spacing.trackHeight
 
+  Accessible.role: Accessible.ProgressBar
+  Accessible.name: fraction < 0 ? "Working" : Math.round(fraction * 100) + "%"
+
   Rectangle {
     anchors.fill: parent
     radius: line._radius
-    color: Style.selectedFillFor(line.ink, Commons.Color.accent)
+    color: Style.selectedFillFor(line.ink)
   }
 
   Rectangle {
@@ -69,7 +58,6 @@ Item {
     color: line.fill
   }
 
-  // The piece, cut to the track at either end.
   Rectangle {
     visible: line.sweeping && width > 0
     x: Math.max(0, line._from)

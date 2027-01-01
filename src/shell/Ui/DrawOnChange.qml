@@ -2,51 +2,20 @@ import QtQuick
 
 // A window whose picture stands still, drawn again only when it changes.
 //
-// Qt's threaded render loop asks every window of the shell for a frame when
-// an animation starts in any of them (QSGThreadedRenderLoop::
-// animationStarted), and Qt Quick draws each frame it is asked for, changed
-// or not. For the background and the bar's shade, layers under the windows,
-// each new buffer has Hyprland blur the whole screen again for the windows
-// seen through and compose all of it again: at 3840x2400 on an Intel iGPU,
-// a frame of 28 to 67 ms at the start of every animation of the shell, a
-// menu, a panel, a fade on the bar.
+// Qt asks every window of the shell for a frame as an animation starts in any
+// of them, and for a layer under the windows each frame has Hyprland blur and
+// compose the whole screen again: 28 to 67 ms at 3840x2400 on an Intel iGPU.
+// So the window's updates are off (Quickshell's updatesEnabled) from the
+// moment the frame with the last change is on screen: the first frame synced
+// after it (afterAnimating) has been swapped (frameSwapped).
 //
-// With its updates off (Quickshell's updatesEnabled) a window keeps its
-// buffer and Qt drops those requests. They go off once the frame with the
-// last change of <content> is on screen: the first frame Qt syncs after the
-// change (afterAnimating, on this thread, just before the sync) has been
-// swapped (frameSwapped). They come back on, with a frame of all that
-// changed meanwhile, at each change, while <busy>, and when the window is
-// resized, rescaled or moved to another screen, or Qt stops drawing it (the
-// compositor stopped asking for frames: a frame then when it asks again).
-// A frame Qt gives up is never swapped, and one given up before its sync
-// (no size yet, or its start failed) never had the change: after a second
-// with nothing swapped while only that frame is awaited, the window is drawn
-// again, as after a change.
+// The window's visible binds to <mapped>. It is mapped once <shown> and
+// <ready>, or after a second all the same, as what it shows may never be read,
+// and unmapped a turn after <shown> goes, with its updates on again: hidden
+// with them off, it would draw into nothing when it is shown again.
 //
-// With only one window of the shell shown to the compositor, Qt would
-// advance every animation of the shell in that window's frames alone
-// (QSGThreadedRenderLoop::startOrStopAnimationTimer), and its timers with
-// them while an animation runs; a still window draws none, and all of them
-// would stop. Ui/AnimationClock keeps two windows shown that never draw, so
-// that Qt always counts more than one and runs a clock of its own.
-//
-// While not <ready> (what it is to show is still being read), the window
-// draws nothing and keeps the buffer it has: no frame without its picture;
-// a frame is asked for once it is. A window being hidden, or not mapped,
-// has its updates on whatever it shows. Qt draws a window's first frame as
-// it is mapped, its updates on or not: so it is mapped only once <ready>,
-// or after a second all the same, as what it shows may never be read (a
-// background that is a pipe, or on a mount that hangs): a desktop with an
-// old frame or none beats no desktop. That frame, drawn without it, does
-// not count as the change's: read at last, it is drawn then.
-//
-// The window shows while <shown>: its visible binds to <mapped>, which goes
-// true once <shown> and <ready> (or <shown> for a second), and false a turn
-// after <shown> goes, once updates are on again. Hidden with its updates
-// off, a window keeps its render thread's swapchain for the surface that
-// hiding destroys, and draws into nothing when shown again: a black desktop
-// until the shell restarts.
+// Ui/AnimationClock keeps the shell's animations going while nothing else
+// is drawn.
 Item {
   id: gate
 
@@ -63,8 +32,8 @@ Item {
   // What the window shows is there to draw.
   property bool ready: true
 
-  // A change not yet synced into a frame, and the frame that takes the last
-  // one: syncs and swaps are counted alike, one of each a frame.
+  // A change not yet in a frame; the frames synced and swapped; and the one
+  // that has the last change.
   property bool dirty: true
   property int syncs: 0
   property int swaps: 0
@@ -82,26 +51,27 @@ Item {
 
   function changed() {
     dirty = true
-    // A frame for it, once its updates are on: a change that moves nothing
-    // in the window (busy over, a picture let go and read again) asks for
-    // none, and the window would wait with its updates on.
+    // Once its updates are on. A change that moves nothing asks for no frame
+    // of its own.
     Qt.callLater(gate.ask)
   }
   function ask() {
     if (gate.dirty && gate.backing && gate.window.updatesEnabled) gate.backing.update()
   }
 
-  // No frame is on its way: what was synced counted as shown, and the
-  // window drawn again.
+  // No frame is on its way any more: it is drawn again.
   function resync() {
     swaps = syncs
     changed()
   }
 
   onContentChanged: changed()
+  // A turn later: mapped at once, the window could change what <ready> is
+  // being worked out from.
   onReadyChanged: {
-    if (ready) Qt.callLater(gate.ask)
-    map()
+    if (!ready) return
+    Qt.callLater(gate.ask)
+    Qt.callLater(gate.map)
   }
   onBusyChanged: changed()
   onShownChanged: {
@@ -136,36 +106,40 @@ Item {
     target: gate.backing
     function onAfterAnimating() {
       gate.syncs++
-      // A frame without the picture (the first, as the window is mapped
-      // before it is read) is not the change's: once it is read, it is
-      // drawn.
+      // The first frame of a window mapped before it is ready has no change.
       if (!gate.dirty || !gate.ready) return
-      gate.dirty = false
+      // In this order, or it is still for a moment before the frame is there.
       gate.owed = gate.syncs
+      gate.dirty = false
     }
     function onFrameSwapped() { gate.swaps++ }
     function onSceneGraphAboutToStop() { gate.resync() }
     function onSceneGraphInvalidated() { gate.resync() }
   }
 
-  // Shown and not ready for a second: mapped all the same.
   Timer {
     interval: 1000
     running: gate.shown && !gate.mapped && !gate.ready
     onTriggered: gate.mapped = true
   }
 
-  // The frame awaited for a second: given up by Qt. A Timer runs on Qt's
-  // animation clock, and starting it, as starting an animation, asks every
-  // window of the shell for a frame (QSGThreadedRenderLoop::
-  // animationStarted): for each change of the background or the shade, a
-  // frame of every other window shown that is not still. Accepted: it comes
-  // only with a change, never at rest, and a clock of the system's in its
-  // place would wake the shell on its own.
+  // A frame that Qt gave up.
   Timer {
     id: settle
     interval: 1000
     running: gate.settled && gate.swaps < gate.owed
     onTriggered: gate.resync()
+  }
+
+  // A change that no frame takes. Hidden by a window for a while, Qt can hold
+  // a request for a frame that it never delivers, and drops every later one;
+  // a window mapped anew is always drawn.
+  Timer {
+    interval: 1000
+    running: gate.shown && gate.mapped && gate.ready && gate.dirty && !gate.busy
+    onTriggered: {
+      gate.mapped = false
+      Qt.callLater(gate.map)
+    }
   }
 }

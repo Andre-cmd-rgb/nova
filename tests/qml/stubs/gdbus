@@ -1,19 +1,7 @@
 #!/bin/sh
-# gdbus as the mobile data widget runs it, each call a line in
-# $HOME/gdbus-calls ("wait", "monitor"). `gdbus wait` ends at once, as when
-# ModemManager's name has an owner; while $HOME/mm-owner says "none" it
-# waits, and ends once the file says otherwise. `gdbus monitor` says gdbus's
-# own lines as it starts, then each line the test adds to $HOME/gdbus-says
-# after that, as ModemManager's signals (or its name's owner) as they come,
-# until it is killed, as the real one runs: one that ended by itself would
-# be started again by the widget, and looked at for what went unheard. It
-# ends with the test, whose home goes as it ends, and with the qs that
-# started it, should that end first. A gdbus started again says only
-# what is added after it starts, as the real one does: what is there is
-# counted before its own lines, so that a test that waits for those (the
-# service's named) knows that what it adds next is said. Asked in another
-# language than English, it fails: the widget reads gdbus's own lines by
-# their words.
+# gdbus, each call a line in $HOME/gdbus-calls. `wait` ends once $HOME/mm-owner
+# does not say "none"; `monitor` says gdbus's own lines, then each line the test
+# adds to $HOME/gdbus-says from then on, until it is killed.
 [ "$LC_ALL" = C ] || exit 3
 echo "$1" >>"$HOME/gdbus-calls"
 if [ "$1" = wait ]; then

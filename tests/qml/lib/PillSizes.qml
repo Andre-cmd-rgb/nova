@@ -2,44 +2,19 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Every pill at the bottom of the screen looks the size of the volume's
-// card, as drawn, at the scale of the test's screen (its `// scale:` line,
-// NOVA_TEST_SCALE): tests/qml/pill-size-test.qml at 1, as on a 1440p
-// monitor, and pill-size-p1-test.qml at 1.6, as on the P1's panel. A test
-// gives it the real Osd.qml and Dictation.qml, on a headless compositor:
+// Every pill at the bottom of the screen is the size of the volume's card, as
+// drawn, at the scale of the test's screen (its `// scale:` line), with the real
+// Osd.qml and Dictation.qml on a headless compositor:
 //
 //   Osd { id: osd }
 //   Dictation { id: dictation }
 //   PillSizes { osd: osd; dictation: dictation }
 //
-// Each pill's window is grabbed and its pixels measured over a backdrop no
-// pill has. The dictation's pill looked bigger than the volume's while
-// their sizes in code were one: its wave filled the whole row, twice the
-// speaker's height, and at a scale of 1.6 its window set it a pixel
-// taller. So each pill, the OSD's level and notice cards and the
-// dictation's in each of its looks, has, against the volume's card:
-//
-//   - its height, and its frame, to the pixel;
-//   - its width to the pixel, but for one whose words need more room,
-//     which is no narrower;
-//   - its ink (the tallest column of pixels that are not the pill's fill
-//     or frame) no taller, by more than a pixel, than the speaker's, and
-//     the wave at the loudest voice as tall, within a pixel;
-//   - its top edge as far above the bottom of the screen.
-//
-// And every pill, the volume's too, has its four edges on whole pixels of
-// the screen's: the pixel in the middle of each edge is the frame's, as
-// the one inside it is, not the frame blurred into what is behind it (at
-// 1.6 every pill's lower edge was once 86.4 pixels down, and words ended
-// a pill between two pixels at any scale). What a pill shows keeps still
-// while the pill grows or shrinks to it, at every width on the way: each
-// set to the pixel on its own, the pill's place and the row's in it once
-// moved a pixel apart and back.
-//
-// A pill is grabbed once it is still: its window up at the screen's
-// scale, the pill at its full width, size and opacity, and the wave held
-// still (Dictation's waving, which this turns off) with its first bar at
-// its top, every bar's height whole, as each is when its move is over.
+// Each pill's window is grabbed once it is still, over a backdrop no pill has.
+// Against the volume's card each has its height, frame and place to the pixel,
+// its width unless its words need more, and ink no taller than the speaker's by
+// more than a pixel. Every edge lies on whole pixels, and what a pill shows keeps
+// still while the pill changes its width.
 Scope {
   id: sizes
 
@@ -201,7 +176,7 @@ Scope {
     { name: "the keyboard light's", plugin: "osd", show: { icon: "keyboard", value: "2", max: "3" }, width: "same", ink: "most" },
     { name: "a short notice", plugin: "osd", show: { icon: "microphone-muted", message: "Microphone muted" }, width: "same", ink: "most" },
     { name: "a player's long notice", plugin: "osd", show: { icon: "media-play", message: "A song with a very long name, by a band with a longer one" }, width: "words", ink: "most" },
-    { name: "the wave at the loudest", plugin: "dictation", phase: "listening", peak: 0.4, loud: 1, width: "same", ink: "same" },
+    { name: "the wave at the loudest", plugin: "dictation", phase: "listening", loud: 1, width: "same", ink: "same" },
     { name: "the wave while it works the words out", plugin: "dictation", phase: "transcribing", width: "same", ink: "most" },
     { name: "getting a headset ready", plugin: "dictation", phase: "readying", width: "words", ink: "most" },
     { name: "the check", plugin: "dictation", phase: "done", width: "same", ink: "most" },
@@ -223,20 +198,14 @@ Scope {
     // The wave held still, its first bar at its top.
     dictation.waving = false
     dictation.wave = Math.PI / 2
-    dictation.peak = pill.peak || 0
     dictation.loud = pill.loud || 0
-    dictation.sounded = true
-    dictation.microphone = null
+    dictation.waiting = pill.phase === "readying" ? "WH-1000XM5" : ""
     dictation.pressedAt = Date.now()
     if (pill.phase === "readying") {
-      // A Bluetooth headset's microphone, silent until its call is up.
-      dictation.pipewireNodes = [{ name: "bluez_input.AC_80_0A_11_22_33", description: "WH-1000XM5" }]
-      dictation.sounded = false
       dictation.phase = "listening"
-      dictation.microphone = "bluez_input.AC_80_0A_11_22_33"
     } else if (pill.phase === "message" || pill.phase === "offer") {
       dictation.messageIcon = pill.phase === "message" ? "󰍭" : "󰇚"
-      dictation.message = pill.phase === "message" ? "The microphone stopped" : "Dictation needs a 669 MB speech model"
+      dictation.message = pill.phase === "message" ? "The microphone stopped" : "Dictation needs a 660 MB speech model"
       dictation.hint = pill.phase === "message" ? "" : "Super+D downloads it"
       dictation.phase = pill.phase
     } else if (pill.phase === "downloading" || pill.phase === "verifying") {

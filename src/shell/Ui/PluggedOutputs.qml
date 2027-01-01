@@ -1,16 +1,11 @@
 import QtQuick
 import Quickshell.Io
 
-// Which sound outputs have something to play into, for a list of them on
-// screen: <plugged> maps a sink's name to false for one with nothing in its
-// jack (HDMI with no screen, say) and for speakers that a speaker tuning
-// stands in front of; a sink it does not name is fine. <known> once it has
-// been told.
+// Which sound outputs have something to play into: <plugged> maps a sink's
+// name to false for one with nothing in its jacks. <known> once told.
 //
-// nova-audio-sink-availability tells, a line per sink: its name, a tab, and
-// 0 or 1. It is asked when <watching> turns on, and after that only when
-// `pactl subscribe` reports a card changing or a sink coming or going (a
-// cable in a jack, a tuning applied), never on a timer.
+// nova-audio-sink-availability tells, a line per sink (its name, a tab, 0 or 1):
+// asked as <watching> turns on, and when `pactl subscribe` reports a change.
 Item {
   id: outputs
 

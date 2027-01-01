@@ -2,14 +2,9 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// What the bar's CPU, Graphics and Memory widgets share: a glyph at the
-// bar's icon size and a percentage at label size, as the battery's widget
-// draws them, a tooltip, and a click that opens the system monitor. The
-// numbers come from the Readouts service, which reads them once for every
-// readout on the bar.
-//
-// A readout holds its part of the service for as long as it is on the bar,
-// which is how the service knows to read at all.
+// What the bar's CPU, Graphics and Memory widgets share: a glyph, a percentage, a
+// tooltip, and a click that opens the system monitor. The numbers are the
+// Readouts service's, whose part each holds while it is on the bar.
 BarWidget {
   id: root
 

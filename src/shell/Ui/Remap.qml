@@ -1,18 +1,11 @@
 import QtQuick
 
-// When a monitor moves in the layout (undocking turns the laptop's panel
-// off, and the external monitor slides to x=0), Hyprland leaves a layer
-// surface that is already mapped where it was: the bar and the background
-// stay at the old offset, or off the screen, until they are mapped again.
-// This watches the screen of <window> and, once it has stopped moving,
-// sets <remapping> for a moment; the window folds it into its visible
-// binding (visible: shown && !remap.remapping) and is mapped afresh where
-// the monitor now is. A window that reads what it shows for that frame
-// (the background's picture, from the screen's first move) says when it is
-// <ready>: it is unmapped only then, or after a second at most, and mapped
-// again whether it is ready or not (Ui/DrawOnChange maps it a second later
-// at most): left at the old offset, or off the screen, it would show
-// nothing where the monitor now is.
+// When a monitor moves in the layout (undocking), Hyprland leaves a layer surface
+// that is mapped where it was, at the old offset or off the screen. This watches
+// the screen of <window> and, once it is still, sets <remapping> for a moment,
+// which the window folds into its visible binding. A window that reads something
+// for its first frame says when it is <ready>; it is waited for a second at
+// most.
 Item {
   id: remap
 

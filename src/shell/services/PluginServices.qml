@@ -1,10 +1,8 @@
 import QtQuick
 
-// The services of the plugins that are on, one running object each, by
-// plugin id. A service starts at the first sync once its plugin is on, and
-// at once; while `firstOnly` holds, only those whose manifest says `first`
-// do, and the rest at the first sync after it (shell.qml: until the boot's
-// lock is drawn). One switched off is destroyed.
+// The services of the plugins that are on: one running object each, by plugin
+// id. They are made one after the other, each loaded in the background, so
+// that the shell draws and answers between two. One switched off is destroyed.
 Item {
   id: pluginServices
   visible: false
@@ -12,70 +10,63 @@ Item {
   required property var registry
   // What each service is handed as `shell`.
   required property var shell
-  // Whether a sync starts only the services marked `first`.
-  property bool firstOnly: false
 
-  // { id: service }. A new object at each change, so that a binding on
-  // serviceFor() is told.
+  // { id: service }, and the ids still to be made. Each a new object at a
+  // change, so that what is bound to them is told.
   property var running: ({})
+  property var queue: []
+  // The component of the service being made. It is kept here, as one nothing
+  // holds is the garbage collector's.
+  property Component making: null
 
   function serviceFor(id) {
     return running[String(id)] || null
   }
 
   function sync() {
-    for (var id in registry.manifests) {
-      var manifest = registry.manifests[id]
-      if (firstOnly && manifest.first !== true) continue
-      if (!running[id] && !starting[id] && registry.has(manifest, "service") && registry.isOn(id)) start(id, manifest)
-    }
-    var kept = ({})
-    var stopped = false
-    for (var name in running) {
-      if (registry.isOn(name)) {
-        kept[name] = running[name]
+    const kept = {}
+    let stopped = false
+    for (const id in running) {
+      if (registry.isOn(id)) {
+        kept[id] = running[id]
       } else {
-        running[name].destroy()
+        running[id].destroy()
         stopped = true
       }
     }
     if (stopped) running = kept
+    queue = Object.keys(registry.manifests).filter(id => !running[id] && registry.isOn(id) && registry.has(registry.manifests[id], "service"))
+    if (!making) makeNext()
   }
 
-  // { id: true }, for the services whose component is still loading, so
-  // that a sync meanwhile does not make a second one.
-  property var starting: ({})
+  function makeNext() {
+    const id = queue[0]
+    if (!id) return
+    const component = Qt.createComponent(registry.entryUrl(registry.manifests[id], "service"), Component.Asynchronous, pluginServices)
+    function made() {
+      if (component.status === Component.Loading) return
+      component.statusChanged.disconnect(made)
+      pluginServices.start(id, component)
+      pluginServices.making = null
+      pluginServices.queue = pluginServices.queue.filter(other => other !== id)
+      pluginServices.makeNext()
+    }
+    making = component
+    component.statusChanged.connect(made)
+    made()
+  }
 
-  // Makes the service from its entry point, synchronously when Qt can, and
-  // hands it the shell and its manifest once made. The component is this
-  // object's child: one without a parent is the garbage collector's, and a
-  // service that loaded in the background could be lost before it was made.
-  function start(id, manifest) {
-    var url = registry.entryUrl(manifest, "service")
-    if (!url) return
-    var component = Qt.createComponent(url, Component.PreferSynchronous, pluginServices)
-    function create() {
-      delete pluginServices.starting[id]
-      if (component.status !== Component.Ready) {
-        console.warn("service plugin load failed for " + id + ": " + component.errorString())
-        return
-      }
-      // Switched off while it loaded: left out, as sync would have.
-      if (!pluginServices.registry.isOn(id)) return
-      var service = component.createObject(pluginServices)
-      if (!service) {
-        console.warn("service plugin createObject returned null for " + id)
-        return
-      }
-      if ("shell" in service) service.shell = pluginServices.shell
-      if ("manifest" in service) service.manifest = manifest
-      pluginServices.running = Object.assign({}, pluginServices.running, { [id]: service })
+  function start(id, component) {
+    if (component.status !== Component.Ready) {
+      console.warn("service " + id + " does not load: " + component.errorString())
+      return
     }
-    if (component.status === Component.Loading) {
-      starting[id] = true
-      component.statusChanged.connect(create)
-    } else {
-      create()
-    }
+    // Switched off while it loaded.
+    if (!registry.isOn(id)) return
+    const service = component.createObject(pluginServices)
+    if (!service) return
+    if ("shell" in service) service.shell = shell
+    if ("manifest" in service) service.manifest = registry.manifests[id]
+    running = Object.assign({}, running, { [id]: service })
   }
 }

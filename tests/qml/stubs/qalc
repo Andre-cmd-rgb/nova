@@ -1,22 +1,10 @@
 #!/bin/sh
-# qalc, for the menu's sums and the Calculator: notes each sum, a line a sum,
-# in $HOME/qalc-calls (the expression, its locale and where qalc may write),
-# and answers a few as qalc 5 does, sin(30) in the angle unit it is set to;
-# anything else as a word it does not know. The expression is the last word,
-# after qalc's options.
-#
-# Without -time it is the qalc that stays while the menu or the Calculator
-# is open (Qalc.qml): it notes its process ID in $HOME/qalc-starts, reads a
-# sum a line and prints it as qalc does then, the sum again, a blank line,
-# the answer two spaces in, a blank line and the prompt; at the end of its
-# input it ends. What it is given as it starts (Calculator.primer) is not
-# noted. slow(1) takes three seconds there, as a sum qalc works at. As
-# qalc's readline does, it prints a sum longer than the screen ($COLUMNS, 80
-# when not set) moved sideways ("\r<" and its end), not as it was written;
-# it prints garbled(1) as garbled(2), as a qalc answering another sum would.
-# The sums of the menu's and the Calculator's tests the one-shot qalc
-# answers it answers too: log10(100) with any number of +0 after it is 2,
-# garbled(1) is 1.
+# qalc as qalc 5 answers, for a few sums; each is noted in $HOME/qalc-calls (the
+# expression, its locale and where qalc may write). Without -time it is the one
+# that stays (Qalc.qml): noted in $HOME/qalc-starts, it reads a sum a line and
+# prints the sum, a blank line, the answer two spaces in, a blank line and the
+# prompt, a sum longer than $COLUMNS moved sideways as readline does. slow(1)
+# takes three seconds; garbled(1) is printed as garbled(2).
 angle=rad piped=1
 for word; do
   [ "$word" = "angle deg" ] && angle=deg
@@ -37,6 +25,7 @@ answer() {
     "garbled(1)") echo "garbled(1) = 1" ;;
     "1÷0") printf 'warning: Division by zero.\n1 / 0 = 1 / 0\n' ;;
     "255 to hex") echo "255 = 0xFF" ;;
+    "100 USD to EUR") echo "100 dollars ≈ 87.72 €" ;;
     "sin(30)")
       if [ $angle = deg ]; then echo "sin(30 degrees) = 1/2 = 0.5"; else echo "sin(30 radians) ≈ −0.9880316241"; fi
       ;;

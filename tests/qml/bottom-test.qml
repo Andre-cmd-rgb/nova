@@ -6,16 +6,9 @@ import "lib"
 import "plugins/dictation"
 import "plugins/osd"
 
-// The bottom of the screen has room for one pop-up at a time
-// (Commons/Bottom.qml). The dictation's pill is up, a message of the OSD
-// comes: the pill is hidden for the message's time, though dictation goes on
-// in its phase, and is drawn again once the message is gone. The newest of
-// the same rank holds the place; a message holds it over a pill that comes
-// meanwhile, and the pill is back after it.
-// Each step waits for what it checks, up to three seconds: a fade's time
-// is the card's own, and a machine under load runs it late. That nothing
-// changes is watched for a beat (lib/Waiter.qml's stays), so that a change
-// a turn or a timer later is seen; the message lasts long enough for it.
+// The bottom of the screen has room for one pop-up at a time (Commons/Bottom.qml):
+// a message of the OSD hides the dictation's pill for its time, the newest of the
+// same rank holds the place, and a message holds it over a pill.
 ShellRoot {
   id: test
 

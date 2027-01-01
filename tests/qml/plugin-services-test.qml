@@ -1,12 +1,12 @@
+// stub: bin/nova-power-profile record
 import QtQuick
 import Quickshell
+import "lib"
 import "services"
 
-// The services of the plugins that are on: one running object each, made
-// once however often it is synced, and destroyed when its plugin is switched
-// off; while only the first are wanted (the boot's lock going first), only
-// those marked `first`, and the rest at the sync after. The battery's
-// service stands in; the registry is a fake.
+// The services of the plugins that are on: one running object each, made one
+// after the other, once however often they are synced, and destroyed when
+// their plugin is switched off. The battery's service stands in.
 ShellRoot {
   id: test
 
@@ -15,7 +15,7 @@ ShellRoot {
   property QtObject registry: QtObject {
     property var manifests: ({
       "nova.one": { id: "nova.one", kinds: ["service"] },
-      "nova.two": { id: "nova.two", kinds: ["service"], first: true },
+      "nova.two": { id: "nova.two", kinds: ["service"] },
       "nova.panel": { id: "nova.panel", kinds: ["panel"] }
     })
     function has(manifest, kind) { return manifest.kinds.indexOf(kind) >= 0 }
@@ -26,34 +26,47 @@ ShellRoot {
   property PluginServices services: PluginServices {
     registry: test.registry
     shell: test
-    firstOnly: true
   }
+
+  Waiter { id: waiter }
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
     console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  Component.onCompleted: Qt.callLater(() => {
+  function settled() { return !services.making && services.queue.length === 0 }
+
+  property var one: null
+
+  Component.onCompleted: {
     services.sync()
-    const two = services.serviceFor("nova.two")
-    check("while only the first are wanted, only the service marked first is made", [!!services.serviceFor("nova.one"), !!two], [false, true])
-    services.firstOnly = false
     services.sync()
-    const one = services.serviceFor("nova.one")
-    check("the rest at the sync after, the first one kept", [!!one, services.serviceFor("nova.two") === two], [true, true])
+    waiter.when(settled, "the services are made", made)
+  }
+
+  function made() {
+    one = services.serviceFor("nova.one")
     check("a service is made for each plugin that is on", [!!one, !!services.serviceFor("nova.two")], [true, true])
     check("a plugin with no service has none", services.serviceFor("nova.panel"), null)
     services.sync()
     check("synced again, the same service stays", services.serviceFor("nova.one") === one, true)
-    test.off = { "nova.one": true }
+    off = { "nova.one": true }
     services.sync()
     check("a plugin switched off loses its service", [services.serviceFor("nova.one"), !!services.serviceFor("nova.two")], [null, true])
-    test.off = {}
+    off = {}
     services.sync()
-    const again = services.serviceFor("nova.one")
-    check("switched on again, a new one", !!again && again !== one, true)
-    console.log("DONE")
-    Qt.quit()
-  })
+    off = { "nova.one": true }
+    services.sync()
+    waiter.when(settled, "the service stops loading", () => {
+      check("one switched off while it loads is not made", services.serviceFor("nova.one") === null, true)
+      off = {}
+      services.sync()
+      waiter.when(settled, "the service is made again", () => {
+        check("switched on again, a new one", !!services.serviceFor("nova.one") && services.serviceFor("nova.one") !== one, true)
+        console.log("DONE")
+        Qt.quit()
+      })
+    })
+  }
 }

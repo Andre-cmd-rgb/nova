@@ -3,17 +3,11 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The moments the wall clock moves in a way a timer cannot see: a Timer runs
-// on the monotonic clock, which stands still while the machine sleeps and
-// does not follow a clock that is set or a new time zone, so what waits on
-// one comes back as it went. nova-sessiond writes $XDG_RUNTIME_DIR/nova/clock
-// at each, one line with its reason, "woke", "set" or "zone", the wall
-// clock's seconds and a count, so that each is new text
-// (src/session/daemon/src/clock.rs); this watches the file, with no clock
-// of its own, and says woke() for the whole shell. What waits
-// for a time of day aims a Timer at it and aims it again then. The
-// JavaScript engine, which keeps the time zone's offset until it is told,
-// is told first each time: a new zone is one of them.
+// The moments the wall clock moves in a way a timer cannot see: a sleep, a clock
+// set, a new time zone. nova-sessiond writes $XDG_RUNTIME_DIR/nova/clock at each
+// ("woke", "set" or "zone", the seconds and a count), and this says woke() for
+// the whole shell, the JavaScript engine told of the zone first. What waits for
+// a time of day aims its Timer again then.
 QtObject {
   id: wake
 

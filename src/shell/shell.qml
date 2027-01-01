@@ -1,23 +1,12 @@
-// The shell loads no compiled code from where an app can write: its library
-// (src/shell/alloc, preloaded by nova-launch-shell) keeps Qt's QML cache and
-// Mesa's shaders in ~/.local/state/nova/shell-cache, never ~/.cache. A shell
-// started without it (by hand; Quickshell's crash handler, which starts the
-// shell again without the library, is off where the library is) keeps no
-// cache at all: Quickshell sets each of these only where getenv() has
-// nothing for it, and the library always has something, so they are for that
-// shell alone.
+// A shell started without its library (src/shell/alloc), which keeps the
+// caches of compiled QML and shaders where no app can write, keeps none.
 //@ pragma DefaultEnv QML_DISK_CACHE = aot
 //@ pragma DefaultEnv QT_DISABLE_SHADER_DISK_CACHE = 1
 //@ pragma DefaultEnv QSG_RHI_DISABLE_DISK_CACHE = 1
 //@ pragma DefaultEnv MESA_SHADER_CACHE_DISABLE = true
 //@ pragma DefaultEnv __GL_SHADER_DISK_CACHE = 0
-//
-// Text is drawn as the apps draw theirs: by FreeType, each glyph fitted to
-// the display's own pixels with fontconfig's slight hinting, so it is crisp
-// on a monitor of ordinary density at scale 1, and as sharp as ever on a
-// HiDPI panel. Qt Quick's own way, distance fields, is never fitted to the
-// pixels and is soft at scale 1. Quickshell reads this line only above the
-// first import (tests/unit/shell/text-rendering.bats).
+// Text is drawn by FreeType with slight hinting, as the apps draw theirs: Qt
+// Quick's own way is soft at scale 1.
 //@ pragma NativeTextRendering
 
 import QtQuick
@@ -29,22 +18,21 @@ import qs.Commons
 import qs.Ui
 
 import "plugins/bar"
+import "plugins/menu" as TheMenu
 import "services"
 import "services/Layout.js" as Layout
 
-// Nova's shell, the process the session runs as nova-shell. Its parts:
+// Nova's shell. Its parts:
 //
 //   ShellJson       shell.json, Nova's and the user's: the config in effect
 //   PluginRegistry  the installed plugins, which are on, and the verbs
 //   PluginServices  a running object for each service that is on
 //   Panels          a loader for each panel, overlay and menu that is on
 //   BarWidgets      a component for each bar widget that is on
-//   AppLibrary      the menu's apps
-//   ShellKeys       the keys Hyprland hands to the shell (global shortcuts)
+//   ShellKeys       the keys Hyprland hands to the shell
 //
-// and the bar. This file wires them together, and holds what the plugins
-// reach of the shell (they are handed it as `shell`) and the IPC targets
-// "shell" and "image-picker".
+// and the bar. This file wires them together, and has what the plugins reach
+// of the shell (they are handed it as `shell`) and nova-shell's verbs.
 ShellRoot {
   id: nova
 
@@ -52,7 +40,8 @@ ShellRoot {
 
   // --------------------------------------------------- what plugins reach
 
-  readonly property AppLibrary appLibrary: AppLibrary { shell: nova }
+  // The menu's apps (plugins/menu/MenuApps.qml); null until the bar is there.
+  readonly property TheMenu.MenuApps appLibrary: rest.item ? rest.item.apps : null
 
   // The config in effect, and its bar part.
   readonly property var shellConfig: shellJson.current
@@ -85,16 +74,8 @@ ShellRoot {
     return plugin || ""
   }
 
-  // Calls change(config) with a copy of the config in effect to change, and
-  // saves it.
-  function mutateShellConfig(change) {
-    shellJson.edit(function(config) { change(config) })
-  }
-
-  // Writes a plugin's settings into its entries in shell.json (see
-  // Layout.writeSettings). Saves, and answers true, only when an entry
-  // changes, so that a binding that keeps sending the same settings does
-  // not keep writing the file.
+  // Writes a plugin's settings into its entries in shell.json. True, and
+  // saved, only when one changes.
   function updateEntryInline(pluginId, settings) {
     return shellJson.edit(function(config) {
       return Layout.writeSettings(config, String(pluginId || ""), settings)
@@ -123,21 +104,34 @@ ShellRoot {
     id: pluginServices
     registry: nova.registry
     shell: nova
-    firstOnly: BootLock.first
   }
 
-  // In this order: the services first, the lock among them, so that it is
-  // up before anything else is shown. While the boot's lock goes first
-  // (Commons/BootLock.qml), only the services marked `first` are made: the
-  // lock, and what the session's apps reach over D-Bus, which they start
-  // once the lock is secure (nova-session-guard), so it is up before them.
-  // The rest come a turn after the lock is drawn; nothing of them shows
-  // before.
+  // The bar comes first: everything else is made once it is there, or two
+  // seconds after the start if it never is. Each window takes Qt a moment to
+  // set up, AnimationClock's too.
+  property bool drawn: false
+
+  LazyLoader {
+    id: rest
+
+    Scope {
+      readonly property TheMenu.MenuApps apps: TheMenu.MenuApps { shell: nova }
+
+      AnimationClock { }
+      ShellKeys { shell: nova }
+    }
+  }
+
   function syncPlugins() {
+    barWidgets.sync()
+    if (!drawn) return
     pluginServices.sync()
-    if (BootLock.first) return
-    nova.panels.sync()
-    nova.barWidgets.sync()
+    panels.sync()
+  }
+
+  onDrawnChanged: {
+    rest.active = true
+    syncPlugins()
   }
 
   Connections {
@@ -145,27 +139,25 @@ ShellRoot {
     function onUpdated() { nova.syncPlugins() }
   }
 
-  Connections {
-    target: BootLock
-    function onFirstChanged() { if (!BootLock.first) Qt.callLater(nova.syncPlugins) }
-  }
-
-  // Should the lock never say it is drawn (its plugin failing to load), the
-  // rest is made all the same, five seconds in, as it was before the lock
-  // went first: a session without its bar is no safer, only stuck. The
-  // lock is drawn in under a second (460 to 805 ms, BootLock.first).
+  // Its frame is on its way a moment after its widgets are made.
   Timer {
-    interval: 5000
-    running: BootLock.first
-    onTriggered: BootLock.first = false
+    interval: 50
+    running: nova.registry.ready && !nova.barWidgets.busy && !nova.drawn
+    onTriggered: nova.drawn = true
   }
 
-  // The tray's host, and with it its watcher (org.kde.StatusNotifierWatcher),
-  // made with the registry rather than with the tray's widget: the session's
-  // apps register their icons as they start, which can be before the bar is
-  // made, and one that finds no watcher shows none. Only while the tray is
-  // in the bar, as before: with a watcher and no tray, an app closed to its
-  // icon would be out of reach.
+  // Not a Timer: with the bar as the only window those stand still while the
+  // screen is off (Ui/AnimationClock.qml), and the lock is still to come.
+  SystemClock {
+    property int beats: 0
+    enabled: !nova.drawn
+    precision: SystemClock.Seconds
+    onDateChanged: if (++beats === 3) nova.drawn = true
+  }
+
+  // The tray's host and watcher, made before its widget: an app that starts
+  // with the session and finds no watcher shows no icon. Only while the tray
+  // is in the bar, or an app closed to its icon would be out of reach.
   readonly property var trayHost: nova.registry.isOn("nova.tray") && nova.registry.inBar("nova.tray") ? SystemTray : null
 
   Bar {
@@ -173,22 +165,6 @@ ShellRoot {
     widgets: nova.barWidgets.widgets
     config: nova.barConfig
     shell: nova
-  }
-
-  // Two windows a screen that never draw, so that the shell's animations
-  // and timers keep their time with the still desktop the only window shown
-  // (Ui/AnimationClock).
-  AnimationClock { }
-
-  Component.onCompleted: {
-    var paths = {
-      novaPath: Quickshell.env("NOVA_PATH"),
-      shellDir: Quickshell.shellDir,
-      pluginsDir: pluginsDir,
-      defaultsPath: shellJson.defaultsPath,
-      userConfigPath: shellJson.userPath
-    }
-    console.info("nova-shell paths", Object.keys(paths).map(name => name + "=" + paths[name]).join(" "))
   }
 
   // ---------------------------------------------------------------- IPC
@@ -203,24 +179,16 @@ ShellRoot {
     }
   }
 
-  // nova-theme's way in (src/theme/src/picker.rs): the picker's request as
-  // words, the rows in base64, so that their tabs and newlines survive the
-  // command line.
+  // nova-theme's picker (src/theme/src/picker.rs), its rows in base64.
   IpcHandler {
     target: "image-picker"
 
+    // The last two say nothing any more; the picker still sends them.
     function open(imageDirs: string, rowsBase64: string, selectedImage: string, selectionFile: string, doneFile: string, showLabels: string, filterable: string): string {
       var imageRows = Util.decodeBase64(rowsBase64)
-      var request = { imageDirs, imageRows, selectedImage, selectionFile, doneFile, showLabels, filterable }
+      var request = { imageDirs, imageRows, selectedImage, selectionFile, doneFile }
       return nova.panels.summon("nova.image-picker", JSON.stringify(request)) ? "ok" : "unknown"
     }
-  }
-
-  // The keys Hyprland hands to the shell as global shortcuts (the menus, the
-  // panels, the notifications and the media player), made with the IPC
-  // target below, whose calls they make.
-  ShellKeys {
-    shell: nova
   }
 
   // nova-shell's verbs.
@@ -240,9 +208,7 @@ ShellRoot {
       return nova.registry.setOn(plugin, on === "true") || "ok"
     }
 
-    // Switches the widget on, but leaves it where it is when it is on the
-    // bar already: a caller that cannot know whether it ran before does not
-    // move a widget its owner placed.
+    // Switches the widget on, and leaves one on the bar where it is.
     function putBarWidget(plugin: string, placement: string): string {
       return nova.ipcAnswer("placement", () => nova.registry.put(plugin, JSON.parse(placement || "{}")))
     }
@@ -255,11 +221,8 @@ ShellRoot {
       return nova.ipcAnswer("widget setting", () => nova.registry.setOption(plugin, key, JSON.parse(value), JSON.parse(selector || "{}")))
     }
 
-    // The installed plugins as JSON, by name, then id: each with its id,
-    // name, kinds, whether it is on, and whether it can be switched off (so
-    // that a caller offering the verbs need not work that out). On, for a
-    // widget, is in the bar: what switching it on or off changes, not
-    // whether its component loads.
+    // The installed plugins as JSON, by name. A widget is on while it is in
+    // the bar.
     function listPlugins(): string {
       var registry = nova.registry
       var rows = Object.keys(registry.manifests).map(id => {

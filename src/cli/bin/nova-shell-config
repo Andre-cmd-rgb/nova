@@ -3,27 +3,22 @@
 # nova:summary=Shared helpers for editing ~/.config/nova/shell.json (source this, don't run it)
 # nova:hidden=true
 
-# For the commands that read or change the shell's settings (nova bar, nova
-# idle, nova settings):
+# For the commands that read or change the shell's settings:
 #   in_effect        the settings in effect, as JSON
 #   commit PROGRAM   PROGRAM (jq, with any jq options after it) run on them,
-#                    written as the user's, and the shell told to read them;
-#                    refused while the user's are there and cannot be read
-#   fail MESSAGE     the message, after the command's name, and exit 1
-#   fail_usage WORDS "Usage: WORDS", how the command is run, and exit 2
-#   usage_error MESSAGE  the message, after the command's name, and exit 2:
-#                    words it does not take, one unknown or one missing
-#   NORMALIZE        a jq program giving the settings the shape every change
-#                    can count on, to start a change with
-#   hours_of KEY ... for the schedules at set hours (nova nightlight
-#                    schedule, nova notification schedule): "<from> <to>",
-#                    as 22:00, for the arguments <from> <to>, or for `from
-#                    <time>` or `to <time>` that one and the other as KEY
-#                    has it; a failure for anything else
-#   CLOCK_ENTRY      a jq program: the bar clock's entry in the settings,
-#                    as Commons/ClockFormat.js's entryIn reads it
-#   clock_hours      24 or 12: the hours every time of day takes from the
-#                    bar clock, as ClockFormat.js's twentyFourIn has them
+#                    written as the user's, and the shell told; refused while
+#                    the user's file cannot be read
+#   fail MESSAGE     and exit 1
+#   fail_usage WORDS "Usage: WORDS", and exit 2
+#   usage_error MESSAGE  and exit 2
+#   NORMALIZE        a jq program giving the settings their shape, to start a
+#                    change with
+#   hours_of KEY ... "<from> <to>", as 22:00, for a schedule given as <from>
+#                    <to>, `from <time>` or `to <time>`, the other end as KEY has
+#                    it; a failure for anything else
+#   CLOCK_ENTRY      a jq program: the bar clock's entry, as ClockFormat.js's
+#                    entryIn
+#   clock_hours      24 or 12, as ClockFormat.js's twentyFourIn
 
 set -euo pipefail
 
@@ -41,153 +36,27 @@ fail_usage() {
   exit 2
 }
 
-# Words it does not take, said as fail says a failure: an option it does not
-# know, or a word missing.
 usage_error() {
   echo "${0##*/}: $*" >&2
   exit 2
 }
 
-# Plugins whose bar widget became a plugin of its own: the same map as
-# services/Layout.js's SPLIT, kept in step by tests/unit/cli/bar.bats.
-SHELL_CONFIG_SPLIT='{}'
-
-# Plugins an earlier Nova had and this one does not: the same list as
-# services/Layout.js's RETIRED, kept in step by tests/unit/cli/bar.bats.
-SHELL_CONFIG_RETIRED='["nova.airdrop","nova.mobile-data","nova.screentime","nova.screentime-today"]'
-
-# Idle times an earlier Nova had and this one does not (idle.screensaver):
-# the same list as services/Layout.js's IDLE_RETIRED, kept in step by
-# tests/unit/cli/bar.bats.
-SHELL_CONFIG_IDLE_RETIRED='["screensaver"]'
-
-# Widgets Nova's bar gained after people had bars of their own: the same
-# list as services/Layout.js's ADDED, kept in step by tests/unit/cli/bar.bats.
-SHELL_CONFIG_ADDED='["nova.privacy"]'
-
-# The same migration as services/Layout.js's upgraded(): a retired plugin's
-# bar entries and its names in plugins and disabledPlugins go (and
-# disabledPlugins with them once it is empty), and so does a retired idle
-# time under idle; a widget of ADDED that a bar of one's own has not had put
-# in it (bar.added) and names nowhere (nor plugins or disabledPlugins) is
-# put where Nova's bar ($nova) has it, before the first of its later
-# neighbours this bar has, else after the nearest earlier one, else at the
-# end, and recorded in bar.added either way (only one Nova's bar has), so
-# that one taken out by hand stays out; a bar entry of a split plugin
-# becomes its widget's entry (switched off where it stands, keeping its
-# settings minus the old indicator flag), and if any old entry was on the
-# plugin is named in plugins.
-# shellcheck disable=SC2016 # jq's own variables
-SHELL_CONFIG_UPGRADE='
-  def entry_id:
-    if type == "object" then (.id | tostring)
-    elif . == null or . == false then ""
-    else tostring end;
-  def retired_entry: entry_id as $id | any($retired[]; . == $id);
-  def drop_retired:
-    (if (.bar | type) == "object" and (.bar.layout | type) == "object" then
-       reduce ("left", "center", "right") as $s (.;
-         if (.bar.layout[$s] | type) == "array" then .bar.layout[$s] |= map(select(retired_entry | not)) else . end)
-     else . end)
-    | (if (.plugins | type) == "array" then .plugins |= map(select(retired_entry | not)) else . end)
-    | (if (.disabledPlugins | type) == "array" then
-         .disabledPlugins |= map(select(retired_entry | not))
-         | if (.disabledPlugins | length) == 0 then del(.disabledPlugins) else . end
-       else . end);
-  def has_bar($id):
-    any((.bar | objects | .layout | objects | (.left, .center, .right) | arrays | .[]); entry_id == $id);
-  def named_plugin($id):
-    any((.plugins | arrays | .[]); (objects | (.id // "") | tostring) == $id)
-    or any((.disabledPlugins | arrays | .[]); . == $id);
-  def own_bar: (.bar | type) == "object" and (.bar.layout | type) == "object";
-  def had_added($id): any((.bar.added | arrays | .[]); . == $id);
-  def nova_has($id): any(($nova[0].bar | objects | .layout | objects | (.left, .center, .right) | arrays | .[]); entry_id == $id);
-  def add_widget($id):
-    ([$nova[0].bar.layout | objects | to_entries[] | select(.value | arrays | map(entry_id) | index($id))] | first) as $home
-    | if (.bar | type) != "object" or (.bar.layout | type) != "object" or $home == null
-         or has_bar($id) or named_plugin($id) then .
-      else
-        ($home.value | map(entry_id)) as $row
-        | ($row | index($id)) as $at
-        | (.bar.layout[$home.key] | if type == "array" then . else [] end) as $mine
-        | ($mine | map(entry_id)) as $ids
-        | ([$row[$at + 1:][] as $n | $ids | index($n) | numbers] | first) as $before
-        | ([$row[:$at] | reverse[] as $n | $ids | index($n) | numbers] | first) as $after
-        | (if $before != null then $before elif $after != null then $after + 1 else ($mine | length) end) as $i
-        | .bar.layout[$home.key] = $mine[:$i] + [{ id: $id }] + $mine[$i:]
-      end;
-  def upgrade_split($plugin; $widget):
-    if has_bar($plugin) then
-      .bar = (.bar | if type == "object" then . else {} end)
-      | .bar.layout = (.bar.layout | if type == "object" then . else {} end)
-      | .bar.layout.left = (.bar.layout.left | if type == "array" then . else [] end)
-      | .bar.layout.center = (.bar.layout.center | if type == "array" then . else [] end)
-      | .bar.layout.right = (.bar.layout.right | if type == "array" then . else [] end)
-      | .plugins = (.plugins | if type == "array" then . else [] end)
-      | (has_bar($widget)) as $had_widget
-      | reduce ("left", "center", "right") as $s (
-          { config: ., seen: $had_widget, on: false };
-          reduce (.config.bar.layout[$s][]) as $e (
-            { list: [], seen: .seen, on: .on };
-            if ($e | entry_id) == $plugin then
-              ($e | if type == "object" then . else { id: $plugin } end) as $obj
-              | .on = (.on or ($obj.off != true))
-              | if .seen then .
-                else .seen = true | .list += [($obj + { id: $widget, off: true } | del(.indicator))]
-                end
-            else
-              .list += [$e]
-            end
-          ) as $row
-          | .config.bar.layout[$s] = $row.list
-          | .seen = $row.seen
-          | .on = $row.on
-        )
-      | .on as $on
-      | .config
-      | if $on and (any(.plugins[]; type == "object" and ((.id // "") | tostring) == $plugin) | not) then
-          .plugins += [{ id: $plugin }]
-        else .
-        end
-    else .
-    end;
-  drop_retired
-  | reduce $idle_retired[] as $key (.; if (.idle | type) == "object" then del(.idle[$key]) else . end)
-  | reduce $added[] as $id (.;
-      if own_bar and (had_added($id) | not) and nova_has($id) then
-        add_widget($id) | .bar.added = ((.bar.added | arrays) // []) + [$id]
-      else . end)
-  | reduce ($split | to_entries[]) as $pair (.; upgrade_split($pair.key; $pair.value))'
-
-# As the shell works them out (services/ShellJson.qml, Layout.upgraded):
-# the user's where they are an object at version 1, else Nova's; retired
-# plugins and idle times dropped, widgets Nova's bar gained put in a bar of
-# one's own, and older split bar entries migrated to plugins; and where they
-# have no bar, Nova's bar, the one the shell draws for them.
+# As services/ShellJson.qml: the user's at version 1, else Nova's.
 in_effect() {
   local file=$shell_config
   if ! jq -e 'type == "object" and .version == 1' "$file" >/dev/null 2>&1; then file=$DEFAULTS_FILE; fi
-  jq -c --slurpfile nova "$DEFAULTS_FILE" --argjson split "$SHELL_CONFIG_SPLIT" --argjson retired "$SHELL_CONFIG_RETIRED" \
-    --argjson added "$SHELL_CONFIG_ADDED" --argjson idle_retired "$SHELL_CONFIG_IDLE_RETIRED" \
-    "$SHELL_CONFIG_UPGRADE"' | if (.bar | type) == "object" then . else .bar = $nova[0].bar end' "$file"
+  jq -c --slurpfile nova "$DEFAULTS_FILE" 'if (.bar | type) == "object" then . else .bar = $nova[0].bar end' "$file"
 }
 
-# The bar clock's entry in the settings, as Commons/ClockFormat.js's
-# entryIn reads it: the first nova.clock in the layout that is not switched
-# off (`off`), else the first that is (a clock taken off the bar keeps its
-# hours); a bare "nova.clock" is one with Nova's format, as the bar has it.
-# null for none.
+# The first nova.clock not switched off, else the first.
 # shellcheck disable=SC2034 # for the commands that source this
 CLOCK_ENTRY='[.bar.layout | objects | (.left, .center, .right) | arrays | .[]
   | if . == "nova.clock" then {id: "nova.clock"} else objects | select(.id == "nova.clock") end]
   | (map(select(.off != true)) + map(select(.off == true))) | first'
 
-# 24 or 12, as ClockFormat.js's twentyFourIn: the hours of the clock's
-# format (Nova's, for one with none): 24 where its first hour field is H,
-# 12 where it is h and the format has an AM/PM mark (a, A, ap, AP), quoted
-# text being no field; for a format without hours, the clock's `hours`,
-# 12 or 24. tests/qml/lib/clock-hours.json has the cases ClockFormat.js
-# and this answer alike (clock-hours-test, clock-time.bats).
+# By the first hour field and the AM/PM mark of the clock's format, quoted text
+# left out; for a format without hours, the clock's `hours`.
+# tests/qml/lib/clock-hours.json has the cases both answer alike.
 # shellcheck disable=SC2016 # jq's
 CLOCK_HOURS='
   (.format | strings | select(. != "")) // "dddd HH:mm"
@@ -207,9 +76,8 @@ time_of_day() {
   printf '%02d:%s\n' "$((10#${BASH_REMATCH[1]}))" "${BASH_REMATCH[2]}"
 }
 
-# One end alone takes the other from the settings, not from what a caller
-# read of them before: Settings sends a second change before it has read
-# back the first.
+# One end alone takes the other from the settings as they are now: Settings sends
+# a second change before it has read back the first.
 hours_of() { # key (<from> <to> | from <time> | to <time>)
   local key=$1 from to
   (($# == 3)) || return 1
@@ -225,9 +93,6 @@ hours_of() { # key (<from> <to> | from <time> | to <time>)
   echo "$from $to"
 }
 
-# An object at version 1, with a bar, its layout's three sections, and the
-# plugins, each made what it should be where it is anything else. The bar is
-# always at the top: an edge an older file names is dropped.
 # shellcheck disable=SC2034 # for the commands that source this
 NORMALIZE='
   def object: if type == "object" then . else {} end;
@@ -235,26 +100,21 @@ NORMALIZE='
   object
   | .version = 1
   | .bar = (.bar | object)
-  | del(.bar.position)
   | .bar.layout = (.bar.layout | object)
   | .bar.layout.left = (.bar.layout.left | array)
   | .bar.layout.center = (.bar.layout.center | array)
   | .bar.layout.right = (.bar.layout.right | array)
   | .plugins = (.plugins | array)'
 
-# Written beside the settings and renamed over them, so that the shell never
-# reads them half written. A shell that is not running has nothing to read
-# again, and says nothing.
+# Renamed over the settings, so that the shell never reads them half written.
 shell_config_next=""
 shell_config_cleanup() {
   if [[ -n $shell_config_next ]]; then rm -f "$shell_config_next"; fi
 }
 trap shell_config_cleanup EXIT
 
-# A file of the user's with something in it that is not settings the shell
-# reads (a trailing comma, no version 1) is never written over: the change
-# would be made to Nova's, and put those in place of the user's for good. The
-# shell refuses the same (ShellJson.qml's blocked).
+# A file the shell cannot read (a trailing comma) is never written over: Nova's
+# settings would take its place for good.
 commit() { # program [jq option...]
   local program=$1
   shift

@@ -4,7 +4,6 @@
 
 set -euo pipefail
 
-# The speaker tuning is PartOf=pipewire.service, so it restarts with these.
 services=(pipewire.service pipewire-pulse.service wireplumber.service)
 
 if ! timeout 25s systemctl --user restart "${services[@]}"; then

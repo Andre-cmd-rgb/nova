@@ -1,21 +1,14 @@
 import QtQuick
 import qs.Commons
 
-// What everything the bar places is built on: a widget, or a Panel, which is
-// a widget with a panel to open. The bar hands each one three things:
+// What everything the bar places is built on. The bar hands each:
 //   bar       the Bar it sits in, with its colours and run()
-//   widgetId  its id in the layout, by which the bar finds its settings
-//             and its IPC target
+//   widgetId  its id in the layout
 //   settings  its own entry in the layout in shell.json
-// and it reads the bar's <thickness>, the default one while it has none.
 //
-// Each screen's bar has a copy of every widget. The work behind a widget
-// (asking for the weather, watching a radio, polling a modem) is a service's,
-// done once for all the copies, never in the copy: the widget names it in
-// <sharedId>, finds it through the bar's shell as <shared>, and holds it for
-// as long as the copy lives (the service's hold and release, handed the copy,
-// whose settings and panel the service may read). A service works while a
-// copy holds it, and rests while none does.
+// Each screen's bar has a copy of every widget, so the work behind one is a
+// service's: the widget names it in <sharedId>, finds it as <shared>, and holds
+// it while the copy lives. A service rests while none holds it.
 Item {
   id: widget
 

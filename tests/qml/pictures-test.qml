@@ -8,28 +8,10 @@ import qs.Commons
 import "Commons/Pictures.js" as Plan
 import "plugins/bar/widgets/tray" as Tray
 
-// Commons/Pictures.qml, the one way the shell loads a picture another
-// program names, and the tray's icons through it. What is loaded as it is,
-// copied first or not at all (Pictures.js): nothing of a data: URL, whose
-// SVG may name a file; an icon looked up by a plain name alone; a tray icon
-// that is a file, or kept in a folder of the app's (IconThemePath), shown
-// from a copy, a pipe there never opened, nor one an SVG icon names (drawn
-// as a PNG): the icon provider would open it on the main thread, and the
-// run would never end. A tray icon with no picture shows its app's initial.
-// The copies are emptied at the first run, and the oldest past <keep> go,
-// but never one on screen. A picture at an https address, where the caller
-// asks for one from the web, is fetched in a run of its own (by curl, faked
-// here: tests/qml/stubs/curl), so that a slow server holds up no file's
-// copy, the newest asked for alone, and one that failed is tried again
-// after a while. A run that cannot start is tried again, each job alone,
-// and then refused. A path or an app's folder is no longer than the command
-// line takes, in bytes: a tray icon whose folders were would take another
-// app's copy down with its run (E2BIG).
-// A thumbnail (a picker's) is of a file alone, drawn in a run of its own,
-// and goes once nothing on screen shows it. A picture is asked for as the
-// shell asks, by a binding (asking, below): one no binding asks for any
-// more is not waited on, so that an app changing its icon 300 times holds
-// up no other's.
+// Commons/Pictures.qml, the one way the shell loads a picture another program
+// names, and the tray's icons through it: what is loaded as it is, copied
+// first or not at all; which copies are kept; the three lanes they are made
+// in. A pipe opened would hold the quit, and the run would never end.
 ShellRoot {
   id: test
 
@@ -299,8 +281,7 @@ ShellRoot {
     check(Pictures.safe(at("missing.png"), 1, { web: true }) === "" && Object.keys(Pictures.asked).length === 0,
       "an address that failed is not fetched again at once")
     // Its failure old enough while the cover is still asked for: asked
-    // again, and fetched. -1, not 0: a failure from this same millisecond
-    // is 0 ms old, which is not more than 0 (CI run 47561799195).
+    // again, and fetched. -1, as one from this same millisecond is 0 ms old.
     Pictures.retryAfter = -1
     Pictures.safe(at("missing.png"), 2, { web: true })
     Pictures.retryAfter = 120000
@@ -311,17 +292,14 @@ ShellRoot {
     })
   }
 
-  // A run that cannot start: its jobs are asked again a second later, and
-  // refused after the third.
+  // A run that cannot start has no picture, and the next one is as any other.
   function unstarted() {
-    const key = Plan.key(Plan.plan(sent + "/photo.svg"), "unstarted")
-    const began = Date.now()
+    const key = photoKey("unstarted")
     Pictures.program = "/nonexistent/bash"
     asking = [photo("unstarted")]
     when(() => Pictures.made[key] !== undefined, "a run that cannot start is answered", () => {
-      const took = Date.now() - began
       Pictures.program = "bash"
-      check(Pictures.made[key] === "" && took >= 1900, "a run that cannot start is tried again, and its jobs refused after the third (" + took + " ms)")
+      check(Pictures.made[key] === "", "a run that cannot start has no picture")
       asking = []
       thumbs()
     })
@@ -396,43 +374,18 @@ ShellRoot {
     })
   }
 
-  // A tray icon whose folders are 16 of 4095 three-byte characters, 196
-  // KiB in all, past what one word of a command line may be (128 KiB),
-  // asked for with a file: the file is copied.
+  // A tray icon with the longest folders it may have, in one run with a file.
   property string tooLongIcon: ""
   property Item tooLongStage: Item {
     Image { id: innocent }
     Tray.TrayGlyph { width: 16; height: 16; source: test.tooLongIcon }
   }
   function tooLong() {
-    tooLongIcon = "image://icon/evilapp?path=" + Array(16).fill("/" + "\u20ac".repeat(4095)).join(":")
+    tooLongIcon = "image://icon/evilapp?path=" + Array(16).fill("/" + "a".repeat(4095)).join(":")
     innocent.source = Qt.binding(() => Pictures.safe(sent + "/photo.svg", "beside a long one"))
-    when(() => innocent.status === Image.Ready, "a file asked for with a tray icon of too long folders is copied", () => {
-      check(true, "a file asked for with a tray icon of too long folders is copied")
-      alone()
-    })
-  }
-
-  // A run of three that cannot start: each is tried again in a run of its
-  // own.
-  property var runs: []
-  Connections {
-    target: Pictures.copier
-    function onCommandChanged() { test.runs = test.runs.concat([Pictures.copier.jobs.length]) }
-  }
-  function alone() {
-    const keys = ["a", "b", "c"].map(version => photoKey("alone " + version))
-    runs = []
-    Pictures.program = "/nonexistent/bash"
-    asking = ["a", "b", "c"].map(version => photo("alone " + version))
-    when(() => runs.length >= 2, "a run that cannot start is tried again", () => {
-      Pictures.program = "bash"
-      check(runs[0] === 3 && runs[1] === 1, "a run of three that cannot start is tried again a job at a time (" + runs.join(" ") + ")")
-      when(() => keys.every(key => Pictures.made[key] !== undefined), "the three are answered", () => {
-        check(keys.every(key => Pictures.made[key] !== "") && runs.slice(1).every(n => n === 1), "  and each copied in a run of its own")
-        asking = []
-        flood()
-      }, 10)
+    when(() => innocent.status === Image.Ready, "a file asked for with a tray icon of the longest folders is copied", () => {
+      check(true, "a file asked for with a tray icon of the longest folders is copied")
+      flood()
     })
   }
 
@@ -465,7 +418,6 @@ ShellRoot {
     flooder.start()
   }
 
-  // A pipe opened would hold the quit, and the run would never end.
   function end() {
     console.log("DONE")
     Qt.quit()

@@ -8,7 +8,6 @@
   "bar": {
     "transparent": true,
     "centerAnchor": "nova.clock",
-    "added": ["nova.privacy"],
     "layout": {
       "left": [
         { "id": "nova.menu" },
@@ -28,6 +27,7 @@
       "right": [
         { "id": "nova.privacy" },
         { "id": "nova.tray" },
+        { "id": "nova.notifications" },
         { "id": "nova.bluetooth" },
         { "id": "nova.network" },
         { "id": "nova.audio" },

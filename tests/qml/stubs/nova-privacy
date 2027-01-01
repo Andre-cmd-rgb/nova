@@ -11,9 +11,9 @@ case $1 in
     else
       cat <<'JSON'
 {"store":true,"apps":[
- {"id":"org.example.Camera","flatpak":true,"direct":[],"permissions":{"camera":"yes","notifications":"ask"}},
- {"id":"org.example.Maps","flatpak":true,"direct":["microphone"],"permissions":{"location":"no"}},
- {"id":"org.example.Quiet","flatpak":true,"direct":[],"permissions":{}}
+ {"id":"org.example.Camera","flatpak":true,"direct":{"network":true},"permissions":{"camera":"yes","notifications":"ask"}},
+ {"id":"org.example.Maps","flatpak":true,"direct":{"network":true,"sound":true},"permissions":{"location":"no"}},
+ {"id":"org.example.Quiet","flatpak":true,"direct":{},"permissions":{}}
  ],"location":{"service":false,"weather":"","nightlight":"Rome"}}
 JSON
     fi
