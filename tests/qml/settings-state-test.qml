@@ -10,9 +10,9 @@ import "lib"
 // over what was read, and what was read again once its command is done; of
 // one that failed the state as it was, why, and where it was asked from; a
 // change still shown when a read begun before its command was done comes
-// back; a command that cannot start; a read that fails, which keeps the last
-// values known. Then that only the sections named are read, and that the
-// last answer is there at once the next time.
+// back; a command that cannot start, or hangs; a read that fails, which
+// keeps the last values known. Then that only the sections named are read,
+// and that the last answer is there at once the next time.
 ShellRoot {
   id: test
 
@@ -98,6 +98,18 @@ ShellRoot {
     waiter.when(() => idle() && state.asked.length === 0, "a command that cannot start holds up none after it", () => {
       same([state.info.bar.transparent, state.info.bar.tray], [true, "c"], "the state as it was, and the change after it")
       same(state.failure, "Could not run nova-no-such-command.", "and that is said")
+      hangs()
+    })
+  }
+
+  function hangs() {
+    state.patience = 300
+    state.run(["sleep", "60"], { "bar.transparent": false })
+    state.run(["sh", "-c", write({ transparent: true, tray: "c" }, 300)], { "bar.tray": "c" })
+    same(state.busy, true, "Settings is busy with them")
+    waiter.when(() => idle() && state.asked.length === 0, "a command that hangs is stopped, and the one after it run", () => {
+      same([state.failure, state.info.bar.transparent, state.busy], ["That took too long, and was stopped.", true, false], "which is said, and the change shown goes back")
+      state.patience = 5000
       unread()
     })
   }

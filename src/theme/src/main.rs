@@ -42,6 +42,8 @@ Usage: nova-theme <command> [args]
                             print what the adaptive theme goes by, or change it:
                             its picture, always dark, always light, or light by
                             day and dark by night
+  accent [theme|<#rrggbb>]  print the accent chosen for every theme, or change
+                            it; theme is each theme's own
   bg list [--thumbnails]    list the backgrounds offered for the current theme;
                             --thumbnails adds each one's thumbnail, whose it is
                             (nova or user), its file and its tile's thumbnail,
@@ -127,6 +129,8 @@ fn on_paths(paths: &Paths, args: &[&str]) -> Result<()> {
         }
         ["adaptive"] => theme::adaptive(paths, None),
         ["adaptive", choice] => theme::adaptive(paths, Some(choice)),
+        ["accent"] => theme::accent(paths, None),
+        ["accent", choice] => theme::accent(paths, Some(choice)),
         ["bg", "list"] => print_lines(background::list(paths)?.iter().map(|p| p.display())),
         ["bg", "list", "--thumbnails"] => print_lines(background::list_with_thumbnails(paths)?),
         ["bg", "add", rest @ ..] => add(paths, rest),

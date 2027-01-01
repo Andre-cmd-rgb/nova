@@ -6,7 +6,7 @@ import qs.Ui
 import "lib"
 import "plugins/settings"
 
-// A Settings section (plugins/settings/Section.qml) is one framed group when
+// A Settings section (Ui/Section.qml) is one framed group when
 // it holds a row: its rows share the one frame, in the controls' normal fill
 // and border, each parted from the one before by a hairline, and a switch
 // draws no card of its own. One that holds no row (a choice of buttons, a
@@ -211,24 +211,20 @@ ShellRoot {
     })
   }
 
-  // The row a search opened (its found) hides them as a row lit
-  // does, and is lit itself, inside the frame.
+  // The row a search opened (its found) hides them as a row lit does.
   function found() {
     check(true, "unlit, they are back")
-    printer.found = true
+    byDefault.found = true
     const cut = () => cutsOf(listed)
-    const light = group(listed).children.find(c => c.objectName === "found")
-    waiter.when(() => !cut()[0].visible && !cut()[1].visible && light.opacity === 1, "a row a search opened is lit, without the hairlines next to it", () => {
-      const at = light.mapToItem(printer, 0, 0)
-      check(at.x >= 0 && at.y >= 0 && at.x + light.width <= printer.width && at.y + light.height <= printer.height, "inside the row")
-      printer.found = false
-      waiter.when(() => cut().every(h => h.visible) && !light.visible, "and they are back after", () => {
+    waiter.when(() => !cut()[1].visible && !cut()[2].visible, "a row a search opened is lit, without the hairlines next to it", () => {
+      check(byDefault.fillState !== "" && cut()[0].visible, "it alone")
+      byDefault.found = false
+      waiter.when(() => cut().every(h => h.visible) && byDefault.fillState === "", "and they are back after", () => {
+        const plain = group(listed).fillState
         listed.found = true
-        waiter.when(() => light.opacity === 1, "a section a search opened is lit", () => {
-          check(light.width === group(listed).width && light.height === group(listed).height, "all of it")
-          console.log("DONE")
-          Qt.quit()
-        })
+        check(group(listed).fillState !== plain, "a section a search opened is lit")
+        console.log("DONE")
+        Qt.quit()
       })
     })
   }

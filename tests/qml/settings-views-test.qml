@@ -82,6 +82,7 @@ ShellRoot {
   function check() {
     same([row(appearance, "Gaps between windows").checked, row(appearance, "Window borders").checked], [false, true], "Appearance: gaps off, borders on")
     same(row(appearance, "Window borders").detail, "Hidden while there are no gaps", "no gaps take the borders with them, and that is said")
+    same(all(appearance, item => item.cell !== undefined)[0].Accessible.name, "THEME", "the themes are said to be themes")
     row(appearance, "Window borders").clicked()
     same(test.ran, ["nova-hyprland-toggle window-no-borders on", { windowBorders: false }], "borders off is Hyprland's toggle on")
     control(appearance, "Font").changed("Inter")
@@ -95,6 +96,9 @@ ShellRoot {
     same(test.ran, ["nova-theme adaptive dark", { adaptive: "dark" }], "is set")
     const swatches = all(row(appearance, "Accent"), item => item.choices !== undefined)[0]
     same(swatches.choices.find(one => one.value === swatches.value).name, "Red", "the accent in use")
+    swatches.at = 6
+    const dots = all(swatches, item => item.chosen !== undefined)
+    same([swatches.Accessible.name, dots.filter(one => one.Accessible.focused).map(one => one.Accessible.name)], ["Accent", ["Red"]], "said by name, and the one the arrows are at")
     swatches.picked("theme")
     same(test.ran, ["nova-theme accent theme", { accent: "theme" }], "and back to the theme's own")
 

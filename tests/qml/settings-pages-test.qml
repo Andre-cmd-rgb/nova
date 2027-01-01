@@ -9,9 +9,10 @@ import "lib"
 
 // Settings' own pages with all they can show, which CI's session has not: a
 // theme with its backgrounds, a battery, a hidden tray icon, a change that
-// failed. In the narrowest window and in a wide one no word is cut off, and
-// nothing stands out of the page. A picture of each goes beside the installed
-// tree, in nova-shots/settings-core, which CI keeps.
+// failed. In the narrowest window, a wide one, the widest and with text twice
+// as big no word is cut off, and nothing stands out of the page. Pictures of
+// each go beside the installed tree, in nova-shots/settings-core, which CI
+// keeps: dark, and light with the big text.
 ShellRoot {
   id: test
 
@@ -96,7 +97,7 @@ ShellRoot {
 
   FloatingWindow {
     implicitWidth: 820
-    implicitHeight: 1400
+    implicitHeight: 2400
     Rectangle {
       id: paper
       width: page.width
@@ -104,6 +105,29 @@ ShellRoot {
       color: Commons.Color.background
       Settings.SettingsPage { id: page; settings: held }
     }
+  }
+
+  readonly property var dark: ({ background: "#101315", foreground: "#cacccc", _accent: "#cacccc", _urgent: "#a55555" })
+  readonly property var light: ({ background: "#eff1f5", foreground: "#4c4f69", _accent: "#1e66f5", _urgent: "#d20f39" })
+  property var values: null
+
+  // The page <width> wide, with its text as big as <size>, once it stands.
+  function look(width, size, what, then) {
+    if (!values) values = Commons.Color.shellValues
+    Object.assign(Commons.Color, size === 24 ? light : dark)
+    Commons.Color.shellValues = Object.assign({}, values, { "font.base-size": String(size) })
+    page.width = width
+    waiter.stays(() => true, what, () => {
+      same(cut(), [], "and fits it")
+      waiter.when(() => pictures().every(picture => picture.status === Image.Ready), "its pictures are there", then)
+    })
+  }
+
+  function picture(name, then) {
+    paper.grabToImage(result => {
+      same(result.saveToFile(shots + "/" + name + ".png"), true, "a picture of it")
+      then()
+    })
   }
 
   function next() {
@@ -115,7 +139,7 @@ ShellRoot {
       return Qt.quit()
     }
     const scene = scenes[at]
-    page.width = 479
+    page.width = 820
     page.entry = JSON.parse(list.text()).find(one => one.id === scene.page)
     if (scene.failure) {
       held.failedAt = page.sectionOf(all(page, item => item.label === "CPU")[0])
@@ -123,17 +147,10 @@ ShellRoot {
     }
     waiter.when(() => page.views.length === 1 && page.views[0] && (scene.page !== "appearance" || pictures().length === 5)
       && pictures().every(picture => picture.status === Image.Ready), scene.name + " is there", () => {
-      waiter.stays(() => true, scene.name + " is laid out", () => {
-        same(cut(), [], "and fits the narrowest window")
-        page.width = 820
-        waiter.stays(() => true, "laid out again", () => {
-          same(cut(), [], "and fits a wide one")
-          paper.grabToImage(result => {
-            same(result.saveToFile(shots + "/" + scene.name + ".png"), true, "a picture of it")
-            next()
-          })
-        })
-      })
+      look(479, 12, scene.name + " in the narrowest window", () => picture(scene.name + "-narrow",
+        () => look(1700, 12, "in the widest",
+          () => look(831, 24, "with big text on a small screen", () => picture(scene.name + "-big",
+            () => look(820, 12, "and as it opens", () => picture(scene.name, next)))))))
     })
   }
 }

@@ -30,6 +30,7 @@ Grid {
     at = activeFocus ? all.find(tile => tile.chosen) || all[0] || null : null
   }
   Accessible.role: Accessible.List
+  Accessible.name: Util.nameAbove(tiles)
 
   function clicked(tile) {
     forceActiveFocus()

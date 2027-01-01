@@ -48,13 +48,23 @@ Column {
   bottomPadding: Style.space(28)
   spacing: Style.space(22)
 
+  // The views gone from the page that have still to end a change of their own.
+  property var leaving: []
+
+  function leave(view) {
+    view.visible = false
+    if (view.changing !== true) return view.destroy()
+    leaving = leaving.concat([view])
+    view.changingChanged.connect(() => {
+      if (view.changing) return
+      leaving = leaving.filter(one => one !== view)
+      view.destroy()
+    })
+  }
+
   // Makes the page's views anew.
   function make() {
-    for (const old of views) {
-      if (!old) continue
-      old.visible = false
-      old.destroy()
-    }
+    for (const old of views) if (old) leave(old)
     broken = []
     touched = null
     views = wanted === "" ? [] : entry.views.map(open)

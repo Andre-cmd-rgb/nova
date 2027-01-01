@@ -19,14 +19,14 @@ import "lib"
 // Settings' window: the pages this computer has a use for; a page opened
 // with what nova-settings says and, the next time, with what it said last;
 // a change that fails, said under the section it was made in; what could not
-// be read, said on the page; the search, from any key that types to the row
+// be read, said on the page; a sheet, which keeps the keys; the search, from any key that types to the row
 // it opens, lit; and the displays read again as they change.
 ShellRoot {
   id: test
 
   readonly property string home: Quickshell.env("HOME")
   property bool hidden: false
-  property var services: ({ "nova.notifications": {} })
+  property var services: ({})
 
   function same(got, want, what) {
     const ok = JSON.stringify(got) === JSON.stringify(want)
@@ -116,13 +116,15 @@ ShellRoot {
 
   // A page this computer has no use for opens the one in its place.
   function places() {
-    const opened = ["battery", "power", "dictation", "nowhere"].map(id => {
+    const opened = ["battery", "power", "dictation", "nowhere", "notifications"].map(id => {
       settings.open(JSON.stringify({ page: id }))
       return settings.page
     })
-    same(opened, ["power", "power", "get-dictation", settings.pages[0].id], "asked for a page that is not for this computer, the one in its place")
-    settings.open(JSON.stringify({ page: "wifi" }))
-    waiter.when(() => text("Not connected"), "Network without a connection says so", dictation)
+    same(opened, ["power", "power", "get-dictation", settings.pages[0].id, "notifications"], "asked for a page that is not for this computer, the one in its place")
+    waiter.when(() => row("Notifications are switched off"), "Notifications switched off can be had back there", () => {
+      settings.open(JSON.stringify({ page: "wifi" }))
+      waiter.when(() => text("Not connected"), "Network without a connection says so", dictation)
+    })
   }
 
   // Dictation offers to install itself, and says how far that is.
@@ -139,10 +141,10 @@ ShellRoot {
           jobs.setText(step("failed", "An old one") + step("running", "") + step("failed", "It could not be downloaded."))
           waiter.when(() => button("Install…") && text("It could not be downloaded."), "and why it did not work", () => {
             jobs.setText(step("failed", "An old one") + step("running", "") + step("done", ""))
-            services = { "nova.notifications": {}, "nova.dictation": dictating }
+            services = { "nova.dictation": dictating }
             waiter.when(() => settings.page === "dictation" && text("Speech model"), "once it is in, its own page is there", () => {
               same([calls().indexOf("nova-restart-shell"), settings.pages.filter(page => page.label === "Dictation").length], [-1, 1], "the one of it, without a restart")
-              services = { "nova.notifications": {} }
+              services = ({})
               waiter.when(() => button("Install…"), "and taken off again, it can be installed again", () => {
                 settings.open(JSON.stringify({ page: "bar" }))
                 fails()
@@ -224,9 +226,25 @@ ShellRoot {
     change.clicked()
     const open = shown(item => item.opened === true && item.canceled !== undefined)
     same([settings.press({ key: Qt.Key_T, text: "t", modifiers: Qt.NoModifier }), settings.query], [false, ""], "with a sheet up, no key starts a search")
-    open.canceled()
-    same(change.activeFocus, true, "closed, it gives the keys back to the button")
-    waiter.when(() => !open.visible, "and goes", next)
+    const at = () => open.Window.activeFocusItem
+    const inside = item => { while (item && item !== open) item = item.parent; return item === open }
+    const first = at()
+    const tab = left => {
+      if (left === 0) return round()
+      hand.keyClick(Qt.Key_Tab)
+      waiter.when(() => inside(at()), "Tab stays on the sheet", () => tab(left - 1))
+    }
+    // Three fields and two buttons.
+    tab(5)
+    function round() {
+      same(at() === first, true, "past its last control, Tab is at its first")
+      hand.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+      waiter.when(() => at() && at().text === "Change", "and back from there at its last", () => {
+        open.canceled()
+        same(change.activeFocus, true, "closed, it gives the keys back to the button")
+        waiter.when(() => !open.visible, "and goes", next)
+      })
+    }
   }
 
   function lacking(page) {
@@ -243,7 +261,7 @@ ShellRoot {
     const best = settings.found.rows[settings.found.best]
     same([best.page, best.label], ["lock", "Lock when unused for"], "it finds a section")
     keys.picked(best)
-    waiter.when(() => settings.page === "lock" && shown(item => item.objectName === "found" && item.opacity === 1), "picked, its page opens with it lit", () => {
+    waiter.when(() => settings.page === "lock" && shown(item => item.framed !== undefined && item.found === true), "picked, its page opens with it lit", () => {
       same(settings.press({ key: Qt.Key_Escape, text: "", modifiers: Qt.NoModifier }), true, "Escape")
       same([settings.query, test.hidden], ["", false], "clears the search")
       settings.press({ key: Qt.Key_Escape, text: "", modifiers: Qt.NoModifier })

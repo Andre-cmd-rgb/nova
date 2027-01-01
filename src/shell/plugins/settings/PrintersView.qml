@@ -127,6 +127,8 @@ Column {
   // ---- changes, one at a time and in order
 
   property var queue: []
+  // Kept until it is done, when the page is left (README.md).
+  readonly property bool changing: actor.running || queue.length > 0
   // What was chosen in the options, shown until it is read back.
   property var chosenNow: ({})
 
@@ -141,8 +143,8 @@ Column {
     if (actor.running || queue.length === 0) return
     actor.failure = queue[0].failure
     actor.command = queue[0].argv
-    queue = queue.slice(1)
     actor.running = true
+    queue = queue.slice(1)
   }
 
   Process {

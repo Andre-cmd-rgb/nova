@@ -225,10 +225,13 @@ QtObject {
       required property var modelData
       readonly property string plugin: modelData.id
       readonly property string url: panels.registry.entryUrl(modelData.manifest, modelData.kind)
+      // Its item says that it has something to finish (Settings, a change
+      // made just before it was closed): it is unloaded after.
+      property bool busy: false
 
       property Loader loader: Loader {
         source: panel.url
-        active: panel.url !== "" && (panels.called[panel.plugin] === true
+        active: panel.url !== "" && (panels.called[panel.plugin] === true || panel.busy
           || panel.modelData.keepLoaded && (!panel.modelData.lazy || panels.known[panel.plugin] === true))
         asynchronous: true
         onLoaded: {
@@ -258,6 +261,11 @@ QtObject {
         target: panel.loader.item
         ignoreUnknownSignals: true
         function onOpenedChanged() { panels.closed() }
+        function onBusyChanged() {
+          if (target.busy) panel.busy = true
+          // After the handler: this may unload the item that is telling.
+          else Qt.callLater(function() { if (panel) panel.busy = !!panel.loader.item && panel.loader.item.busy === true })
+        }
       }
     }
   }

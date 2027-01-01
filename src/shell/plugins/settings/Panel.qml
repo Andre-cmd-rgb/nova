@@ -91,6 +91,39 @@ Item {
     onReread: settingsState.load()
   }
 
+  // What the page shows may be changed by the menu, a shortcut, the terminal
+  // or another program. It is read again once the shell's settings, its look
+  // or Hyprland's config is another, and as the window is come back to.
+  readonly property var shellConfig: shell ? shell.shellConfig : null
+  readonly property var desktop: shell ? shell.serviceFor("nova.background") : null
+  readonly property string look: [Commons.Color.background, Commons.Color.foreground, Commons.Color.accent, Style.font.family, Style.font.body, desktop ? desktop.file : ""].join(" ")
+  readonly property bool front: keys.Window.active
+  property bool away: false
+  property real heardAt: 0
+  onShellConfigChanged: hear()
+  onLookChanged: hear()
+  onFrontChanged: {
+    if (front && away) hear()
+    away = !front
+  }
+  Connections {
+    target: root.hyprland && window.visible ? Hyprland : null
+    function onRawEvent(event) { if (event.name === "configreloaded") root.hear() }
+  }
+
+  function hear() {
+    if (!window.visible) return
+    heardAt = Date.now()
+    soon.restart()
+  }
+
+  // A change of Settings' own is read once it is made.
+  Timer {
+    id: soon
+    interval: 300
+    onTriggered: if (window.visible && !settingsState.changing && settingsState.readAt < root.heardAt) settingsState.load()
+  }
+
   BluetoothScan {
     id: scan
     wanted: window.visible && root.page === "bluetooth"
@@ -99,6 +132,9 @@ Item {
   // ---- opening and closing
 
   property bool closingFromHost: false
+  // Closed with a change still to make, it stays until that is made
+  // (services/Panels.qml).
+  readonly property bool busy: settingsState.busy || shown.leaving.length > 0
 
   // Opens on the page asked for, or the first: never on the one shown last.
   function open(payloadJson) {
@@ -114,6 +150,7 @@ Item {
     // is opened anew here.
     if (window.visible && elsewhere()) close()
     if (!window.visible) measure()
+    away = false
     page = nearest(asked.page)
     args = asked
     window.visible = true

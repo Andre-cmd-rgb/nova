@@ -14,10 +14,13 @@ FocusScope {
   signal canceled()
 
   property Item before: null
+  // The control of its own that had the keys last.
+  property Item held: null
 
   visible: opened || shade.opacity > 0
   onOpenedChanged: {
     if (opened) {
+      held = null
       before = Window.activeFocusItem
       forceActiveFocus()
     } else if (before) before.forceActiveFocus()
@@ -26,6 +29,30 @@ FocusScope {
     if (event.key === Qt.Key_Escape) root.canceled()
     else if (!(event.modifiers & Qt.ControlModifier)) return
     event.accepted = true
+  }
+
+  // Tab goes round the sheet: from its last control, past the page behind it,
+  // to its first. A list open over it, or another sheet, keeps the keys.
+  Connections {
+    target: root.opened ? root.Window.window : null
+    function onActiveFocusItemChanged() { Qt.callLater(root.keep) }
+  }
+  function keep() {
+    const item = Window.activeFocusItem
+    let over = item
+    while (over && over.parent !== root.parent) over = over.parent
+    if (over === root) held = item
+    if (!opened || !over || over.opened === true) return
+    const back = held !== null && held.nextItemInFocusChain(false) === item
+    let next = item
+    do next = next.nextItemInFocusChain(!back)
+    while (next && next !== item && !holds(next))
+    if (next && next !== item) next.forceActiveFocus(back ? Qt.BacktabFocusReason : Qt.TabFocusReason)
+    else forceActiveFocus()
+  }
+  function holds(item) {
+    while (item && item !== root) item = item.parent
+    return item === root
   }
 
   component Motion: NumberAnimation {

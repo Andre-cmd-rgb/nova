@@ -5,8 +5,9 @@
 // section, a `label` a row, with its `detail` and the labels of the options
 // it offers as words of its own. What is worked out as the page runs (a
 // device's name) is not read; a view whose rows all come that way names a
-// command that lists them (searchCommand). find() lists what a search finds,
-// and targetIn() is the row a result names on the page as it is drawn.
+// command that lists them (searchCommand). What else people call a section or
+// a row is pages.json's `also`. find() lists what a search finds, and
+// targetIn() is the row a result names on the page as it is drawn.
 
 // ---- reading
 
@@ -188,6 +189,9 @@ function index(pages, read) {
   for (const page of pages) {
     const found = { entries: [], commands: [] }
     for (const type of page.views) visit({ type: type, props: {}, options: [], conditional: false, children: [] }, found, { section: "", holder: null, conditional: false }, 0)
+    for (const label in page.also || {}) {
+      for (const entry of found.entries) if (folded(entry.label) === folded(label)) entry.also = page.also[label]
+    }
     out.pages[page.id] = found.entries
     if (found.commands.length) out.commands[page.id] = found.commands
   }
@@ -255,6 +259,9 @@ function capitalised(texts) {
   return forms
 }
 
+// Words around the thing looked for: "change the wallpaper".
+const AROUND = /^(?:a|an|the|my|to|how|of|for|in|on|off|turn|change|set|choose|settings?)$/
+
 // What a search for <query> finds on <pages>, as the sidebar lists it: for
 // each page with something, a row for the page and one for each thing on it,
 // {kind, page, icon, label, hint, target}; the pages with the best first.
@@ -262,6 +269,7 @@ function capitalised(texts) {
 function find(read, pages, query) {
   const wanted = compact(query)
   const terms = folded(query).split(/[^a-z0-9]+/).filter(Boolean)
+  const core = terms.filter(term => !AROUND.test(term))
   const holds = words => terms.every(term => has(words, term))
   if (!terms.length) return { rows: [], best: -1 }
 
@@ -276,12 +284,17 @@ function find(read, pages, query) {
     const hits = []
     for (const entry of read.pages[page.id] || []) {
       const own = wordsOf(entry.label)
-      const said = own.concat(...entry.words.map(wordsOf))
+      const also = entry.also || []
+      const names = also.map(compact)
+      const said = own.concat(...entry.words.concat(also).map(wordsOf))
       if (!terms.some(term => has(said, term)) || !holds(said.concat(context, wordsOf(entry.section)))) continue
       const label = compact(entry.label)
-      const hit = { entry: entry, hint: "", rank: label === wanted ? 1 : label.startsWith(wanted) ? 2 : holds(own) ? 3 : holds(said) ? 4 : 6 }
-      // The option or the detail with a word that the label has not.
-      if (hit.rank >= 4) hit.hint = entry.words.find(word => terms.some(term => !has(own, term) && has(wordsOf(word), term))) || ""
+      // Another name is given to the one people mean by it: it comes before a
+      // label elsewhere, also where the row may not show now.
+      const hit = { entry: entry, hint: "", rank: names.indexOf(wanted) >= 0 ? 0.4 : label === wanted ? 1 : label.startsWith(wanted) ? 2
+        : names.some(name => name.startsWith(wanted)) ? 2.4 : holds(own) ? 3 : holds(said) ? 4 : 6 }
+      // The name, the option or the detail with a word that the label has not.
+      if (!holds(own)) hit.hint = also.concat(entry.words).find(word => terms.some(term => !has(own, term) && has(wordsOf(word), term))) || ""
       // What may not show now comes after what always does.
       if (entry.conditional) hit.rank += 0.5
       hits.push(hit)
@@ -310,11 +323,12 @@ function find(read, pages, query) {
       list(hit.rank, {
         kind: entry.kind, page: group.page.id, icon: "",
         label: entry.kind === "section" ? titled(entry.label, read.forms) : entry.label,
-        hint: hit.hint || (hit.twin ? titled(entry.section, read.forms) : ""),
+        hint: hit.twin ? titled(entry.section, read.forms) : hit.hint,
         target: { kind: entry.kind, label: entry.label, section: entry.section }
       })
     }
   }
+  if (!rows.length && core.length && core.length < terms.length) return find(read, pages, core.join(" "))
   return { rows: rows, best: best }
 }
 
