@@ -166,6 +166,15 @@ ShellRoot {
       }, () => service.quiet.reason === "watching"],
       ["and not once it pauses", () => service.quiet.players = [{ isPlaying: false, desktopEntry: "firefox", identity: "" }], () => service.quiet.reason === ""],
 
+      ["sharing the screen takes what is up off it, but a script's critical one", () => {
+        service.clear(service.now)
+        send("script", { appName: "notify-send", urgency: 2 })
+        send("one", {})
+        send("two", { appName: "Calls", urgency: 2 })
+        service.quiet.sharing = true
+      }, () => up() === "script" && said(service.rows) === "two one script"],
+      ["and what waits for an answer is back after it", () => service.quiet.sharing = false, () => up() === "two, script"],
+
       ["a flood leaves five up and fifty in all, the rest told they ran out", () => {
         one = send("first", {})
         for (let i = 0; i < 400; i++) send("flood", { urgency: 2 })

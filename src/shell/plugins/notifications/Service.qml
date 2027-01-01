@@ -59,6 +59,18 @@ Item {
     onReasonChanged: {
       if (reason !== "") notifications.heldBy = reason
       else Qt.callLater(notifications.tellMissed)
+      if (reason !== "" && reason !== "locked") notifications.hush(reason)
+    }
+  }
+
+  // What is up as toasts are held back leaves the screen, which others may see
+  // now, and what waits for an answer is told again after it. Under the lock
+  // all stay, out of sight.
+  function hush(why) {
+    for (const row of now) {
+      if (!row.up || row.key === replying || Notes.comesUp(row, why)) continue
+      lower(row.key, false)
+      if (row.stays === 0) set(row.key, { missed: true })
     }
   }
 

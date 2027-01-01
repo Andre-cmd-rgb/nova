@@ -45,9 +45,10 @@ app is named on stand alone. Five piles are up at most, critical ones first.
 The lock; Do Not Disturb, by hand or at its hours (`nova notification
 schedule`); an app that records the screen; and a game, a film or a
 presentation in full screen. Nova's own answers and a script's critical ones
-(`notify-send -u critical`) still come. What was held back is told when it
-ends. The last two are by themselves, unless `nova notification schedule
-automatic off`.
+(`notify-send -u critical`) still come. But for the lock, what is up as it
+begins goes to the list. What was held back, or was up and waited for an
+answer, is told when it ends. The last two are by themselves, unless `nova
+notification schedule automatic off`.
 
 ## What a notification may do
 
