@@ -87,14 +87,14 @@ bound() {
 
 # Every bind in data/hypr/keys, as Nova makes it, a line each: its keys,
 # whether it has a description, whether it is made as a layer opens, and its
-# id. Binds made as a layer opens (nova.bind_while_layer) are made at once
+# id. Binds made as a layer opens (nova.bind_while_layer) are made at the end
 # here, outside any section, as Hyprland makes them.
 nova_binds() {
   HYPR=$REPO_ROOT/data/hypr lua -e '
     local nothing
     nothing = setmetatable({}, { __index = function(_, k) if type(k) == "string" then return nothing end end, __call = function() return nothing end })
     local function dispatchers() return setmetatable({}, { __index = function() return dispatchers() end, __call = function() return {} end }) end
-    local layer = false
+    local layer, opened = false, {}
     hl = setmetatable({
       dsp = dispatchers(),
       bind = function(keys, _, opts)
@@ -103,11 +103,16 @@ nova_binds() {
           nova.shortcuts[#nova.shortcuts] and nova.shortcuts[#nova.shortcuts].keys == keys and nova.shortcuts[#nova.shortcuts].id or "-", "\n")
         return { unbind = function() end }
       end,
-      on = function(_, handler) layer = true handler({ namespace = "selection" }) handler({ namespace = "nova-dictation" }) layer = false end,
+      on = function(event, handler) if event == "layer.opened" then opened[#opened + 1] = handler end end,
       get_layers = function() return {} end,
     }, { __index = function() return nothing end })
     dofile(os.getenv("HYPR") .. "/lib.lua")
     for file in io.popen("ls " .. os.getenv("HYPR") .. "/keys/*.lua"):lines() do dofile(file) end
+    layer = true
+    nova.section(nil)
+    for _, handler in ipairs(opened) do
+      for _, namespace in ipairs({ "selection", "nova-dictation" }) do handler({ namespace = namespace }) end
+    end
     io.stdout:write("SECTIONED\t", #nova.shortcuts, "\n")' </dev/null
 }
 
@@ -276,7 +281,7 @@ EOF
   run shortcuts set close-window "SUPER + egrave"
   [ "$status" -eq 0 ]
   # A capital and the accent's combining mark, as the key has it printed.
-  [ "$(field close-window caps)" = $'Super + E\u0300' ]
+  [ "$(field close-window caps)" = $'Super + E\xcc\x80' ] || { field close-window caps | od -c; false; }
   run shortcuts set close-window "SUPER + slash"
   [ "$output" = "nova-shortcuts: / is typed with Shift or AltGr. Name the key it is on: 7." ]
 }

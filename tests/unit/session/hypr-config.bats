@@ -96,7 +96,7 @@ hypr() { # lua
   write_file "$MINE/looknfeel.lua" "io.open('$SCRATCH/looknfeel', 'w'):close()"
   write_file "$TOGGLES/last.lua" "
     local out = io.open('$SCRATCH/last', 'w')
-    out:write(#nova.shortcuts, ' ', nova.displays and 'displays' or '')
+    out:write(#nova.shortcuts, ' ', nova.displays and 'displays' or '', '\\n')
     out:close()"
   run verify
   [ "$status" -ne 0 ]
@@ -511,7 +511,8 @@ session_start() { # display...
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "env J2D_UISCALE=2" ]
   [[ ${lines[1]} == "exec systemctl --user import-environment "* ]]
-  [ "${lines[3]}" = "exec timeout -k 2 15 nova-theme refresh; exec nova-launch-shell" ]
+  [ "${lines[3]}" = "exec systemctl --user start --no-block nova-session.target" ]
+  [ "${lines[4]}" = "exec timeout -k 2 15 nova-theme refresh; exec nova-launch-shell" ]
   [[ $output != *GDK_SCALE* ]]
 }
 
