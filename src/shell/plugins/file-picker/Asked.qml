@@ -12,6 +12,8 @@ Process {
 
   property var next: null
   property bool wanted: false
+  // What the command is given to read.
+  property string input: ""
 
   // The question is no longer wanted: its answer is not said.
   function drop() {
@@ -30,7 +32,14 @@ Process {
   function begin() {
     command = ["sh", "-c", "setpriv --pdeathsig KILL -- \"$@\"; exit $?", "nova-folder-ask"].concat(next)
     next = null
+    stdinEnabled = input !== ""
     running = true
+  }
+
+  onStarted: {
+    if (input === "") return
+    write(input)
+    stdinEnabled = false
   }
 
   stdout: StdioCollector { id: said }

@@ -149,7 +149,7 @@ ShellRoot {
     printf 'hidden=0\\nFirefox\\t%s/Downloads\\nWriter\\t%s/Documents\\nGimp\\t%s/Documents\\nFiles\\t%s\\n' "$1" "$1" "$1" "$1" >.local/state/nova/file-picker
     cd scratch; echo a >a.txt; echo bb >b.txt; echo pdf >report.pdf; echo md >'Café notes.md'; echo h >.hidden.txt; echo w >'we#ird?%.txt'
     echo i >docs/inner.txt; : >part10.txt; : >part9.txt; ln -s nothing broken; mkfifo pipe
-    mkdir ../Odd; echo o >"../Odd/$(printf 'an invoice\\nfrom \\342\\200\\256fdp.txt')"
+    mkdir ../Odd ../Unread; : >"../Unread/$(printf 'caf\\351.txt')"; echo o >"../Odd/$(printf 'an invoice\\nfrom \\342\\200\\256fdp.txt')"
     magick -size 300x200 gradient:orange-navy Photo.PNG; cp Photo.PNG Sunset.jpg; cp Photo.PNG Pictures/one.png; chmod 000 locked`
 
   Component.onCompleted: {
@@ -462,7 +462,14 @@ ShellRoot {
   function titles() { return picker.windows.filter(w => w.visible).map(w => w.title) }
 
   function rest() {
-    return asked({ title: "First" }).concat([
+    return asked({ folder: test.home + "/Unread" }).concat([
+      () => {
+        win.choose(0, Qt.NoModifier)
+        win.accept()
+      },
+      until(() => win.message.startsWith("That is gone, or its name"), "a file whose name can't be told to the app is said, and nothing else is answered"),
+      () => win.cancel()
+    ], answered('{"type":"cancel"}', "given up"), asked({ title: "First" }), [
       () => other.connected = true,
       until(() => other.connected, "another app asks"),
       () => other.say(pick({ title: "Second", mode: "folder" })),

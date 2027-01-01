@@ -244,11 +244,13 @@ function bestMatch(lines, typed, folders) {
 // granted is not where the window seemed to be. An answer through one is
 // asked about, and answered as where it leads.
 
-// For sh -c, with home and then the paths of an answer, each ended by NUL:
-// the real path of each; "links"; then for each link on the way to one of
-// them the link, the real path of the folder it is in, and its own.
-var REAL_PATHS = "set -f; realpath -m -z -- \"$@\" || exit 1; shift; printf 'links\\0'; "
-  + "for p; do q=; IFS=/; for part in ${p#/}; do q=$q/$part; "
+// For bash -c, with "-e" where each has to be there and "-m" where not, and to
+// read, as more than a command's words may be, home and then the paths of an
+// answer, each ended by NUL: the real path of each; "links"; then for each link
+// on the way to one of them the link, the real path of the folder it is in, and
+// its own. Nothing but the first where one is not there.
+var REAL_PATHS = "set -f; mapfile -t -d '' all; printf '%s\\0' \"${all[@]}\" | xargs -0 realpath $1 -z -- || exit 1; printf 'links\\0'; "
+  + "for p in \"${all[@]:1}\"; do q=; IFS=/; for part in ${p#/}; do q=$q/$part; "
   + "if [ -L \"$q\" ]; then printf '%s\\0' \"$q\"; realpath -m -z -- \"${q%/*}/\" \"$q\" || exit 1; fi; done; unset IFS; done"
 
 // Whether the link {link, base, to} leads where the window does not show:
@@ -266,8 +268,7 @@ function leadsAway(l, realHome, places) {
 //   { refused }                say why not
 function linkCheck(said, paths, home, mode, places) {
   var f = said.split("\0")
-  // What could not be looked up is nova-sessiond's to refuse.
-  if (f[paths.length + 1] !== "links") return { answer: paths }
+  if (f[paths.length + 1] !== "links") return { refused: "That is gone, or its name can’t be read. Choose something else." }
   var away = []
   for (var i = paths.length + 2; i + 2 < f.length; i += 3) {
     var l = { link: f[i], base: f[i + 1], to: f[i + 2] }

@@ -14,6 +14,8 @@ import "lib"
 ShellRoot {
   id: test
 
+  property string heard: ""
+
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
   }
@@ -28,7 +30,7 @@ ShellRoot {
   Socket {
     id: app
     path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/file-picker.sock"
-    parser: SplitParser { onRead: data => {} }
+    parser: SplitParser { onRead: data => test.heard = data }
   }
 
   Waiter {
@@ -72,7 +74,7 @@ ShellRoot {
   function pick(folder, filters, then) {
     app.connected = true
     waiter.when(() => app.connected && !win, "the picker listens", () => {
-      app.write(JSON.stringify({ type: "pick", mode: "open", folder: folder, filters: filters }) + "\n")
+      app.write(JSON.stringify({ type: "pick", mode: "open", multiple: true, folder: folder, filters: filters }) + "\n")
       app.flush()
       waiter.when(() => win, "a window", then)
     })
@@ -114,10 +116,25 @@ ShellRoot {
             check(gap < 150, "and the shell goes on: " + gap + " ms at most")
             check(win.fileList.contentY === 20000, "the list where it was")
             win.cancel()
-            hang()
+            all()
           }))
       })
     }))
+  }
+
+  // More than a command's words may be.
+  function all() {
+    const deep = home + "/" + "long ".repeat(40).trim()
+    run("mv \"$1/huge\" \"$1/" + deep.slice(home.length + 1) + "\"", () => pick(deep, [], () => waiter.when(() => win.count() === 25006, "the same files, at a long path", () => {
+      heard = ""
+      win.selectAll()
+      win.accept()
+      waiter.when(() => heard !== "", "all of them are answered", () => {
+        const paths = JSON.parse(heard).paths
+        check(paths.length === 25006 && paths.includes(deep + "/The one.png"), "all of them chosen are answered with: " + paths.length)
+        run("mv \"$1/" + deep.slice(home.length + 1) + "\" \"$1/huge\"", hang)
+      })
+    })))
   }
 
   function hang() {

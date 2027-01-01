@@ -140,7 +140,8 @@ FloatingWindow {
   // <paths>, once it is known where the links on their way lead.
   function answer(paths) {
     linker.paths = paths
-    linker.ask(["sh", "-c", Model.REAL_PATHS, "sh", home].concat(paths))
+    linker.input = [home].concat(paths, "").join("\0")
+    linker.ask(["bash", "-c", Model.REAL_PATHS, "bash", saves ? "-m" : "-e"])
   }
 
   Asked {
