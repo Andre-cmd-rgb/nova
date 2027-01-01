@@ -95,7 +95,26 @@ ask() { list | jq -r "$1"; }
   [ "$(jq -r '.people[0] | "\(.look) \(.face) \(.backdrop)"' <<<"$looked")" = "$SCRATCH/looks/ada  " ]
 }
 
-@test "who has never used Nova has the theme and the wallpaper it starts with" {
+@test "what a person leaves is no more than a look: nothing huge, no size, no picture that is a program" {
+  theirs=$NOVA_LOGIN_STATE/people/ada
+  head -c 200000 /dev/zero >"$theirs/colors.toml"
+  printf '%s\n' '[lock]' 'text = "#ffffff"' ' [font]' 'base-size = 900' $'\u00a0[spacing]' 'rows = 900' '[menu]' 'border = "#000000"' >"$theirs/shell.toml"
+  echo '<svg xmlns="http://www.w3.org/2000/svg"/>' | tee "$theirs/backdrop.ppm" >"$theirs/face"
+  cp "$theirs/face" "$NOVA_LOGIN_ICONS/bob"
+  looked=$(list)
+  # As somebody new to Nova, then.
+  cmp "$SCRATCH/looks/ada/colors.toml" "$NOVA_PATH/themes/catppuccin/colors.toml"
+  [ "$(jq -r '.people[0].backdrop' <<<"$looked")" = "$NOVA_PATH/greeter/backdrop.ppm" ]
+  [ "$(jq -r '[.people[].face] | join("")' <<<"$looked")" = "" ]
+  [ "$(cat "$SCRATCH/looks/ada/shell.toml")" = '[lock]
+text = "#ffffff"
+[menu]
+border = "#000000"' ]
+  head -c 2000000 /dev/zero | cat <(echo P6) - >"$theirs/backdrop.ppm"
+  [ "$(ask '.people[0].backdrop')" = "$NOVA_PATH/greeter/backdrop.ppm" ]
+}
+
+@test "who has never used Nova has the theme it starts with, and its wallpaper as the lock shows it" {
   looked=$(list)
   [ "$(jq -r '.people[1].backdrop' <<<"$looked")" = "$NOVA_PATH/wallpapers/catppuccin.jpg" ]
   cmp "$SCRATCH/looks/bob/colors.toml" "$NOVA_PATH/themes/catppuccin/colors.toml"
@@ -108,6 +127,8 @@ ask() { list | jq -r "$1"; }
   printf '\xff\xd8\xff mine' >"$NOVA_LOGIN_STATE/people/ada/face"
   [ "$(ask '.people[0].face')" = "$SCRATCH/looks/ada/face" ]
   [ "$(ask '.people[1].face')" = "$NOVA_LOGIN_ICONS/bob" ]
+  rm -r "$NOVA_LOGIN_STATE/people/ada/face" "$SCRATCH/looks"
+  [ "$(ask '.people[0].face')" = "$NOVA_LOGIN_ICONS/ada" ]
 }
 
 # One that is drawn from other files would hold up the login screen of all.
