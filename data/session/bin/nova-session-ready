@@ -21,6 +21,17 @@ done < <(env -0)
 dbus-update-activation-environment --systemd "${names[@]}"
 systemctl --user start --no-block nova-session.target
 
+# The apps that start by themselves in every desktop wait in this login's queue
+# until uwsm says it is up. Those not for Nova are taken out of it; nothing of
+# theirs is changed, so that they start in any other desktop as ever.
+# What CachyOS starts and Nova has itself: Cachy-Update's icon, the welcome, and
+# what limine-snapper-sync says of snapshots (nova-snapshots).
+not_here=('app-arch\x2dupdate\x2dtray' 'app-cachyos\x2dhello' 'app-limine\x2drestore\x2dnotify' 'app-limine\x2dsnapper\x2dnotify')
+# One by one: of several at once systemctl stops none if it does not know one.
+for app in "${not_here[@]}"; do
+  systemctl --user stop --no-block "$app@autostart.service" 2>/dev/null || true
+done
+
 # uwsm takes every variable named to it back at logout, so that none of them
 # reaches the desktop logged in to next.
 exec uwsm finalize "${names[@]}"

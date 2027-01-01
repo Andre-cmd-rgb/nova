@@ -6,6 +6,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "MenuEntries.js" as MenuEntries
+import "../../../../Commons/TrayKey.js" as TrayKey
 
 // The tray's card: an icon's menu, or with no <item> the icons the bar has
 // no room for, <rest>. Drawn by the shell, as Qt's own menus need a
@@ -128,7 +129,7 @@ PanelSurface {
   // nova-tray-quit finds the app again by itself, so a click on an icon whose
   // app went meanwhile ends nothing.
   function quit() {
-    Quickshell.execDetached(["nova-tray-quit", "quit", String(item?.id || ""), String(item?.title || "")])
+    Quickshell.execDetached(["nova-tray-quit", "quit", TrayKey.idOf(item), TrayKey.titleOf(item)])
     chosen()
   }
 
@@ -136,7 +137,7 @@ PanelSurface {
     id: asker
     // Asked while it ran, about another icon: it runs once more after.
     property bool again: false
-    command: ["nova-tray-quit", "check", String(root.item?.id || ""), String(root.item?.title || "")]
+    command: ["nova-tray-quit", "check", TrayKey.idOf(root.item), TrayKey.titleOf(root.item)]
     stdout: StdioCollector { id: quitSaid }
     onExited: code => {
       if (root.item && !asker.again) {

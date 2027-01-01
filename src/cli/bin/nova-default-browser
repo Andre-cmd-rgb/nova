@@ -5,60 +5,91 @@
 
 set -euo pipefail
 
-# The name given here, the desktop entry, the program that is there once it is
-# installed, the icon and the name shown.
+# The browsers with a short name here: it, the desktop entry of the package and
+# of Flathub's app, the icon and the name shown. Any other app that opens links
+# goes by its entry.
 browsers=(
-  "chrome google-chrome.desktop google-chrome-stable 󰊯 Chrome"
-  "chromium chromium.desktop chromium  Chromium"
-  "firefox firefox.desktop firefox 󰈹 Firefox"
-  "brave brave-browser.desktop brave 󰖟 Brave"
-  "brave-origin brave-origin.desktop brave-origin 󰖟 Brave Origin"
-  "edge microsoft-edge.desktop microsoft-edge-stable 󰇩 Edge"
-  "zen zen.desktop zen-browser 󰖟 Zen"
-  "vivaldi vivaldi-stable.desktop vivaldi-stable 󰖟 Vivaldi"
-  "librewolf librewolf.desktop librewolf 󰈹 LibreWolf"
-  "cachy-browser cachy-browser.desktop cachy-browser 󰈹 Cachy Browser"
+  "chrome google-chrome com.google.Chrome 󰊯 Chrome"
+  "chromium chromium org.chromium.Chromium  Chromium"
+  "firefox firefox org.mozilla.firefox 󰈹 Firefox"
+  "brave brave-browser com.brave.Browser 󰖟 Brave"
+  "brave-origin brave-origin - 󰖟 Brave Origin"
+  "edge microsoft-edge com.microsoft.Edge 󰇩 Edge"
+  "zen zen app.zen_browser.zen 󰖟 Zen"
+  "vivaldi vivaldi-stable com.vivaldi.Vivaldi 󰖟 Vivaldi"
+  "librewolf librewolf io.gitlab.librewolf-community 󰈹 LibreWolf"
+  "cachy-browser cachy-browser - 󰈹 Cachy Browser"
 )
 
-# The installed ones, by name, for Settings to offer.
+# The entries of the apps that open links.
+mapfile -t installed < <(LC_ALL=C gio mime x-scheme-handler/https 2>/dev/null | sed -n '/^Registered/,/^Recommended/s/^\t//p')
+installed() { [[ " ${installed[*]} " == *" $1.desktop "* ]]; }
+
+# What an entry goes by here. Of a browser that is there twice, Flathub's goes
+# by its entry.
+short_name() { # entry without .desktop
+  local browser short package flathub
+  for browser in "${browsers[@]}"; do
+    read -r short package flathub _ <<<"$browser"
+    if [[ $1 == "$package" ]] || { [[ $1 == "$flathub" ]] && ! installed "$package"; }; then
+      echo "$short"
+      return
+    fi
+  done
+  echo "$1.desktop"
+}
+
+# What an app calls itself, by its entry.
+called() { # entry without .desktop
+  local folder folders name=''
+  IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  for folder in "${folders[@]}"; do
+    [[ -f $folder/applications/$1.desktop ]] || continue
+    name=$(sed -n '/^\[Desktop Entry\]/,/^\[Desktop Action/s/^Name=//p' "$folder/applications/$1.desktop")
+    break
+  done
+  echo "${name:-$1}"
+}
+
+# The installed ones, for Settings to offer: each by what it goes by, and where
+# that is its entry, a space and what it calls itself.
 if [[ ${1:-} == --installed ]]; then
-  for browser in "${browsers[@]}"; do
-    read -r short _ program _ <<<"$browser"
-    if command -v "$program" >/dev/null 2>&1; then echo "$short"; fi
-  done
+  for entry in "${installed[@]}"; do
+    short=$(short_name "${entry%.desktop}")
+    [[ $short != *.desktop ]] || short+=" $(called "${entry%.desktop}")"
+    echo "$short"
+  done | LC_ALL=C sort
   exit 0
 fi
 
-# Without one: the default, by its name here or else its desktop entry.
+# Without one: the default.
 if (($# == 0)); then
-  current=$(nova-cmd-default-browser || true)
-  for browser in "${browsers[@]}"; do
-    read -r short entry _ <<<"$browser"
-    [[ $entry != "$current" ]] || current=$short
-  done
-  echo "$current"
+  entry=$(nova-cmd-default-browser || true)
+  [[ -z $entry ]] || short_name "${entry%.desktop}"
   exit 0
 fi
 
-for browser in "${browsers[@]}"; do
-  read -r short entry _ glyph name <<<"$browser"
-  [[ $short != "$1" ]] || break
-done
-if [[ $short != "$1" ]]; then
-  echo "Usage: nova-default-browser [--installed | chrome|chromium|firefox|brave|brave-origin|edge|zen|vivaldi|librewolf|cachy-browser]" >&2
-  exit 2
+if [[ $1 == *.desktop ]]; then
+  entry=${1%.desktop} glyph=󰖟 name=$(called "${1%.desktop}")
+else
+  for browser in "${browsers[@]}"; do
+    read -r short entry flathub glyph name <<<"$browser"
+    [[ $short != "$1" ]] || break
+  done
+  if [[ $short != "$1" ]]; then
+    echo "Usage: nova-default-browser [--installed | chrome|chromium|firefox|brave|brave-origin|edge|zen|vivaldi|librewolf|cachy-browser]" >&2
+    exit 2
+  fi
+  installed "$entry" || entry=$flathub
 fi
+installed "$entry" || { echo "nova-default-browser: $name is not installed" >&2; exit 1; }
 
 # In ~/.config/mimeapps.list, where a browser's own "make default" writes too:
 # the last one asked for counts, in every desktop.
 list=${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list
 nova-home adopt "$list"
 for type in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
-  LC_ALL=C gio mime "$type" "$entry" >/dev/null || {
-    nova-home wrote "$list"
-    echo "nova-default-browser: $name is not installed" >&2
-    exit 1
-  }
+  LC_ALL=C gio mime "$type" "$entry.desktop" >/dev/null
 done
 nova-home wrote "$list"
 nova-notification-send -g "$glyph" -- "$name is now the default browser" ""

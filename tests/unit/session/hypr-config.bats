@@ -664,6 +664,14 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
   rules | grep -qxF 'window_rule {center=true,float=true,match={class=(org\.cachyos\.|cachyos-)hello}}'
 }
 
+# It comes before there is a document, whose dialog it would be: tiled, it
+# filled the screen. The documents' own are libreoffice-writer and the like.
+@test "LibreOffice's question about a text file floats, and its documents do not" {
+  rule=$(rules | sed -n 's/^window_rule {center=true,float=true,match={class=\(.*soffice.*\)}}$/\1/p')
+  grep -qxE -- "$rule" <<<soffice
+  fails grep -qxE -- "$rule" <<<libreoffice-calc
+}
+
 # Chrome's first windows, its terms of service and its welcome, come before
 # Chrome has named itself: a window with no app ID.
 @test "a window that names no app floats in the middle, and nothing is tiled by a rule" {

@@ -105,9 +105,13 @@ shell setPluginEnabled nova.weather false' ]
   cat >"$SCRATCH/bin/busctl" <<'STUB'
 #!/bin/bash
 case "$*" in
-  *RegisteredStatusNotifierItems) echo '{"type":"as","data":[":1.7/org/ayatana/applet",":1.8"]}' ;;
-  *":1.7 /org/ayatana/applet org.kde.StatusNotifierItem Id Title") printf '{"type":"s","data":"%s"}\n' applet "Net work" ;;
-  *":1.8 /StatusNotifierItem org.kde.StatusNotifierItem Id Title") printf '{"type":"s","data":"%s"}\n' chat "" ;;
+  *RegisteredStatusNotifierItems) echo '{"type":"as","data":[":1.7/org/ayatana/applet",":1.8",":1.9",":1.10"]}' ;;
+  *":1.7 /org/ayatana/applet org.kde.StatusNotifierItem Id Title ToolTip") printf '{"type":"s","data":"%s"}\n' applet "Net work" ;;
+  *":1.8 /StatusNotifierItem org.kde.StatusNotifierItem Id Title ToolTip") printf '{"type":"s","data":"%s"}\n' chat "" ;;
+  # Two of Electron's.
+  *":1.9 "*" Id Title ToolTip") printf '{"data":%s}\n' '"chrome_status_icon_1"' '""' '["",[],"Mail",""]' ;;
+  *":1.10 "*" Id Title ToolTip") printf '{"data":%s}\n' '"chrome_status_icon_1"' '""' '["",[],"Calls",""]' ;;
+  *":1.10 "*" IconName IconThemePath") printf '{"data":%s}\n' '"status_icon_0"' '"/run/calls"' ;;
 esac
 STUB
   cat >"$SCRATCH/bin/dbus-send" <<'STUB'
@@ -128,6 +132,11 @@ STUB
   ANSWER=UnknownMethod click applet "Net work"
   [ "$status" -eq 1 ]
   [[ $(tail -n 1 "$CALLS") == *"--dest=:1.7 /org/ayatana/applet "* ]]
+  ANSWER=ok click chrome_status_icon_1 Calls
+  [[ $(tail -n 1 "$CALLS") == *"--dest=:1.10 /StatusNotifierItem "* ]]
+  ANSWER=ok click chrome_status_icon_1 Mail
+  [[ $(tail -n 1 "$CALLS") == *"--dest=:1.9 /StatusNotifierItem "* ]]
+  [ "$("$REPO_ROOT/src/shell/plugins/bar/widgets/tray/folder.sh" chrome_status_icon_1 Calls)" = $'status_icon_0\n/run/calls' ]
   click gone ""
   [ "$status" -eq 2 ]
   # Another app hangs, and is asked first.

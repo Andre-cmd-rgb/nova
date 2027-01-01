@@ -22,8 +22,10 @@ setup() {
 case "$*" in
   *RegisteredStatusNotifierItems) echo '{"data":[":1.7/StatusNotifierItem",":1.9/org/ayatana/item"]}' ;;
   *":1.7 /StatusNotifierItem "*" Id" | *":1.9 /org/ayatana/item "*" Id") echo '{"data":"electron"}' ;;
-  *":1.7 "*" Title") echo '{"data":"Mail"}' ;;
-  *":1.9 "*" Title") echo '{"data":"Chat"}' ;;
+  *":1.7 "*" Title") echo "{\"data\":\"${TITLE-Mail}\"}" ;;
+  *":1.9 "*" Title") echo "{\"data\":\"${TITLE-Chat}\"}" ;;
+  *":1.7 "*" ToolTip") echo '{"data":["",[],"Mail",""]}' ;;
+  *":1.9 "*" ToolTip") echo '{"data":["",[],"Chat",""]}' ;;
   *"GetConnectionUnixProcessID s :1.9") echo "{\"data\":[$app]}" ;;
   *) exit 1 ;;
 esac
@@ -48,6 +50,15 @@ in_unit() { write_file "$NOVA_PROC_PATH/$app/cgroup" "0::/user.slice/user-1000.s
   kill -0 "$app"
   nova-tray-quit quit electron Chat
   fails kill -0 "$app"
+}
+
+# Discord and Slack, as Chromium makes their icons: one Id, and no Title.
+@test "of two apps with one Id and no title, the one of the tooltip is meant" {
+  in_unit 'app.slice/app-flatpak-org.example.Chat\x2dApp-4242.scope'
+  TITLE='' nova-tray-quit quit electron Chat
+  [ "$(cat "$CALLS")" = "flatpak kill org.example.Chat-App" ]
+  TITLE='' run nova-tray-quit check electron Calls
+  [ "$status" -eq 1 ]
 }
 
 @test "another app that hangs does not hold it up" {

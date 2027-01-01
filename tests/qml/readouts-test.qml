@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "plugins/readouts" as Readouts
 import "plugins/readouts/Readouts.js" as R
 
@@ -30,6 +31,9 @@ ShellRoot {
     onCpuChanged: test.cpuChanges++
     onGraphicsChanged: test.graphicsChanges++
   }
+
+  // As the shell has it.
+  Readouts.Service { id: plain }
 
   QtObject {
     id: lock
@@ -227,6 +231,9 @@ ShellRoot {
       service.release("memory")
       service.release("gpu")
       check(!service.sampling && service.graphics === -1, "service: all released, it stops")
+      const pluggedIn = plain.interval
+      PowerSource.take("battery")
+      check(plain.interval > 2 * pluggedIn, "service: on battery it reads less than half as often")
       console.log("DONE")
       Qt.quit()
     })))

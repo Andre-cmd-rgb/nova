@@ -486,6 +486,11 @@ Column {
   Section {
     title: "CHARGE LIMIT"
     visible: !!root.run && (root.limit.kind === "threshold" || root.limit.kind === "switch")
+    footer: Caption {
+      width: parent.width
+      visible: root.limit.on !== true
+      text: "A battery that is not charged to full each time wears more slowly."
+    }
 
     Line {
       visible: root.limit.kind === "threshold"
@@ -573,6 +578,12 @@ Column {
   Section {
     title: "HEALTH"
     visible: !!root.run && root.record.fullWh > 0
+    footer: Caption {
+      width: parent.width
+      // Where makers too call a battery worn.
+      visible: root.record.health > 0 && root.record.health < 80
+      text: "Worn: a charge would last " + Math.round(10000 / root.record.health - 100) + "% longer with a new battery."
+    }
 
     Line {
       visible: root.record.health > 0

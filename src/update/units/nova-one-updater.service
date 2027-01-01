@@ -1,0 +1,15 @@
+[Unit]
+Description=Leave the look for updates to Nova for this session
+ConditionPathExists=/usr/lib/systemd/user/arch-update.timer
+PartOf=nova-session.target
+
+# CachyOS's own timer stands still while Nova's runs (nova-update-check.timer),
+# and goes on in any other desktop: nothing of its is changed.
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=10
+ExecStart=-/usr/bin/systemctl --user stop arch-update.timer arch-update.service
+# Not where the person turned it off; and as the last session ends it is refused,
+# and starts with the next.
+ExecStop=-/bin/sh -c 'systemctl --user --quiet is-enabled arch-update.timer && exec systemctl --user --no-block start arch-update.timer'

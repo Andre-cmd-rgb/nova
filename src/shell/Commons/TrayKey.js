@@ -3,15 +3,16 @@
 // What names a tray icon in the tray widget's `hidden` and `names` settings, for
 // the bar, which reads them, and Settings, which writes them: its
 // StatusNotifierItem Id. Electron's apps all share chrome_status_icon_1, so such
-// an icon goes by its Id and its Title, a tab between. An Id alone hides every
+// an icon goes by its Id and its title, a tab between. An Id alone hides every
 // icon with it.
 
 function idOf(item) {
   return String(item && item.id || "")
 }
 
+// Its Title, or its tooltip's where that is empty, as it is of Electron's.
 function titleOf(item) {
-  return String(item && item.title || "")
+  return String(item && (item.title || item.tooltipTitle) || "")
 }
 
 // Whether <id> says nothing of its app: Chromium's own counter.
