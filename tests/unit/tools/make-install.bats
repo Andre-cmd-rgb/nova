@@ -31,7 +31,7 @@ load ../test_helper
 }
 
 # The package builds with a plain `cargo build --release` (PKGBUILD's
-# build()), which builds only Cargo.toml's default-members: every program
+# build()), which builds Cargo.toml's members: every program
 # make install takes from cargo's target/release must be one of theirs, or
 # the package's install fails for want of it. Read from the files alone, with
 # no git: the package's check() runs the tests in its own copy.
@@ -39,7 +39,7 @@ load ../test_helper
   local defaults member built='' wanted name missing=()
   # The list, on one line or several, each line's comment taken out before
   # its end (a "]" in a comment ends nothing).
-  defaults=$(awk '/^default-members *= *\[/ { on = 1; sub(/^default-members *= *\[/, "") }
+  defaults=$(awk '/^members *= *\[/ { on = 1; sub(/^members *= *\[/, "") }
     on { sub(/#.*/, ""); if (sub(/\].*/, "")) { print; exit } print }' "$REPO_ROOT/Cargo.toml" |
     tr -d '" ' | tr ',' '\n' | sed '/^$/d')
   [ -n "$defaults" ]
@@ -57,7 +57,7 @@ load ../test_helper
     fi
     grep -qxF -- "${name//-/_}" <<<"$built" || missing+=("$name")
   done
-  [ "${#missing[@]}" -eq 0 ] || { printf 'not built by a plain cargo build (default-members): %s\n' "${missing[@]}"; false; }
+  [ "${#missing[@]}" -eq 0 ] || { printf 'not built by a plain cargo build (members): %s\n' "${missing[@]}"; false; }
 }
 
 # Two components once named their install rules alike (install-battery): make

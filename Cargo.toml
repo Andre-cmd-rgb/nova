@@ -9,11 +9,3 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
-
-# What CI and a quick look build: the same code, minutes sooner.
-[profile.quick]
-inherits = "release"
-opt-level = 1
-lto = false
-codegen-units = 16
-incremental = false

@@ -58,11 +58,10 @@
 #                                    One that is no number, or a test not
 #                                    on wayland, fails the test
 #
-#   // quickshell: <patch>           needs Nova's Quickshell with this patch
-#                                    of packaging/quickshell, which names
-#                                    its patches in `qs --version`; with a
-#                                    qs that does not, the test is skipped,
-#                                    saying so. A test that reads or writes
+#   // quickshell: <patch>           needs a Quickshell with this patch,
+#                                    named in `qs --version`; CachyOS's has
+#                                    none, so the test is skipped, saying
+#                                    so. A test that reads or writes
 #                                    desktop entries names
 #                                    desktop-entry-watch.patch, or says on a
 #                                    line `// on Arch's Quickshell: <why>`
@@ -232,7 +231,7 @@ for test in "${tests[@]}"; do
   name=$(basename "$test" .qml)
   patch=$(sed -n 's#^// quickshell: ##p' "$test" | head -n 1)
   if [[ -n $patch && $qs_version != *"$patch"* ]]; then
-    skip "$name" "Nova's Quickshell, with $patch: packaging/quickshell"
+    echo "skip $name (needs a Quickshell with $patch, which is not the repository's)"
     continue
   fi
   bus=$(sed -n 's#^// bus: ##p' "$test" | head -n 1)
@@ -348,7 +347,9 @@ for test in "${tests[@]}"; do
   # ended after it, and its result was thrown away, as it should be. Whether
   # it is said at all is a matter of timing (a path that changes twice in a
   # moment): a slow machine says it, and a test passed everywhere else fails.
-  problems=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL)|FAIL ' <<<"$log" | grep -vE 'Detected locale|window masks|Could not connect to DBus|Failed to (connect|create) pipewire context|Could not find an available backend|got operation finished from dropped operation' || true)
+  # "Quickshell was built against Qt …" is the repository's: a Qt patch
+  # release goes out without a rebuild of Quickshell.
+  problems=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL)|FAIL ' <<<"$log" | grep -vE 'Detected locale|window masks|Could not connect to DBus|Failed to (connect|create) pipewire context|Could not find an available backend|got operation finished from dropped operation|Quickshell was built against Qt' || true)
   while IFS= read -r words; do
     [[ -z $words || -z $problems ]] || problems=$(grep -vF -e "$words" <<<"$problems" || true)
   done < <(sed -n 's#^// warns: ##p' "$test")

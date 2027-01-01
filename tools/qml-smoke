@@ -247,9 +247,10 @@ for entry in "${windows[@]}"; do
   # PipeWire one the scratch session's, which has no sound server, the
   # Bluetooth, network and UPower ones (Settings' power modes are the
   # battery's) its missing system bus, and the tray's (Settings lists the
-  # tray's icons) its missing session bus: not ours.
+  # tray's icons) its missing session bus: not ours. Nor is "Quickshell was
+  # built against Qt …": the repository's Qt had a patch release since.
   problems=$(grep -E '^ *(WARN|ERROR|CRIT|FATAL)' "$work/$name.said" |
-    grep -vE 'Detected locale|window masks|pipewire context|quickshell\.(bluetooth|network\.networkmanager|service\.upower|service\.sni\.(watcher|host)): Could not connect to DBus|quickshell\.network: Network will not work' || true)
+    grep -vE 'Detected locale|window masks|pipewire context|quickshell\.(bluetooth|network\.networkmanager|service\.upower|service\.sni\.(watcher|host)): Could not connect to DBus|quickshell\.network: Network will not work|Quickshell was built against Qt' || true)
   shot_count=$(find "$out" -name '*.png' | wc -l)
   if ((status != 0)) || [[ -n $problems ]] || ((shot_count != $(wc -w <<<"$pages"))); then
     echo "FAIL $name (exit $status, $shot_count of $(wc -w <<<"$pages") pages)"

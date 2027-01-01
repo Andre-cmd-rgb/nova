@@ -42,14 +42,14 @@ build() {
 
 # The cursor and the wallpapers are drawn once, and kept in out/ until what
 # they are drawn from changes (the caches' keys, in ci.yml).
-install() {
+install_all() {
   local targets
   targets=$(make -s --eval='print-%: ; @echo $($*)' print-INSTALL_TARGETS)
   # shellcheck disable=SC2046 # a word each
   make -s DESTDIR="$root" $(tr ' ' '\n' <<<"$targets" | grep -vxE 'install-cursor(-tools)?')
   [[ -d out/cursor/usr ]] || make -s DESTDIR="$PWD/out/cursor" install-cursor
   [[ -d out/wallpapers/usr ]] || make -s DESTDIR="$PWD/out/wallpapers" install-wallpapers
-  cp -r out/cursor/. out/wallpapers/. "$root"
+  cp -a out/cursor/. out/wallpapers/. "$root"
 }
 
 lint() { ci/areas.py check; make -s -k -j4 --output-sync lint; }
@@ -97,7 +97,7 @@ session() {
 # An agent's own part: that it kept to its files, then its lints and tests.
 # All of it runs, whatever fails, so that one push says everything.
 area() {
-  local name=$1 base=$2 failed=() crates=() tests=() file
+  local name=$1 base=$2 failed=() crates=() units=() qmls=() files file
   attempt() { say "$*"; "$@" || failed+=("$*"); }
   attempt ci/areas.py strays "$name" "$base"
   attempt lint
@@ -105,10 +105,13 @@ area() {
     crates+=("$(sed -n 's/^name = "\(.*\)"/\1/p' "$file" | head -1)")
   done < <(ci/areas.py files "$name" | grep '/Cargo\.toml$')
   ((${#crates[@]} == 0)) || attempt rust "${crates[@]}"
-  mapfile -t tests < <(ci/areas.py tests "$name")
-  attempt bats_files $(printf '%s\n' "${tests[@]}" | grep '\.bats$')
-  attempt qml_files $(printf '%s\n' "${tests[@]}" | grep '\.qml$')
-  if ci/areas.py files "$name" | grep -qE '^src/shell/|^theme/|^data/defaults/'; then
+  while IFS= read -r file; do
+    case $file in *.bats) units+=("$file") ;; *.qml) qmls+=("$file") ;; esac
+  done < <(ci/areas.py tests "$name")
+  attempt bats_files "${units[@]}"
+  attempt qml_files "${qmls[@]}"
+  files=$(ci/areas.py files "$name")
+  if grep -qE '^src/shell/|^theme/|^data/defaults/' <<<"$files"; then
     attempt windows
     attempt session
   fi
@@ -121,4 +124,5 @@ area() {
 
 what=${1:?ci/run: what to do (see its first lines)}
 shift
+[[ $what != install ]] || what=install_all # the name of a program, too
 "$what" "$@"

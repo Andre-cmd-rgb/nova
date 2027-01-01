@@ -41,7 +41,7 @@
 # what it makes (hyprland.lua.tpl as Lua). A binary file is not read. With
 # no files: every tracked file lint-patterns checks (tools/lint-patterns
 # --list: shell scripts, QML, JavaScript) and every other tracked file
-# under src, data, installer, theme, tools and packaging, links, pictures,
+# under src, data, theme, tools, packaging and ci, links, pictures,
 # fonts, keys and Markdown aside (SKIP); and a line listed in ALLOWED that
 # is no longer in its file as many times as it is listed, or a file gone,
 # is a finding too, so that the list shrinks as those uses move out of the
@@ -59,7 +59,6 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 # a finding. This file itself is not checked: its list and its pattern name
 # the cache.
 ALLOWED=$(cat <<'LIST'
-installer/nova-usb	CACHE_ROOT=${XDG_CACHE_HOME:-$USB_HOME/.cache} CACHE_BELOW=nova/usb	the stick's download, gigabytes, which the runtime folder has no room for: each folder entered with no link followed, each file written to a new one of its own; root trusts none of it, but copies the ISO, its .sha256 and .sig into a folder of its own and checks them there (checked_iso)
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
 src/theme/src/paths.rs	cache: xdg("XDG_CACHE_HOME", ".cache"),	where development builds kept the copies of Nova's wallpaper drawn for the screens (sharp.rs's old_copies), a background naming a file there known as a copy by its path alone; nothing is read, written or removed there
 data/session/fontconfig/fonts.conf	<description>Nova's session: fontconfig's own settings, the user's font cache out of ~/.cache</description>	fontconfig's name for this file (fc-conflist shows it), which says the caches are kept out of the cache
@@ -86,12 +85,9 @@ src/theme/tests/cli.rs	let cache = s.root.join("home/.cache/nova/wallpapers");	a
 src/theme/tests/cli.rs	fs::create_dir_all(s.root.join("home/.cache")).unwrap();	a test: a link an app made at ~/.cache/nova, past which the greeter is given the installed picture
 src/theme/tests/cli.rs	std::os::unix::fs::symlink(s.root.join("home/private"), s.root.join("home/.cache/nova"))	the same test's link
 src/theme/tests/cli.rs	.join("home/.cache/nova/wallpapers")	the same test: the copy's path in the cache the link leads through
-src/cli/bin/nova-doctor	(if .core == null then "" elif .core == .cache then "\(.core) mV" else "\(.core) mV on the core and \(.cache) mV on the cache" end),	jq's .cache, the undervolt of the processor's cache, no folder
 src/shell/alloc/src/lib.rs	c"QML_DISK_CACHE_PATH=/home/u/.cache/quickshell/qmlcache",	a test: a path into the cache in the environment, which the shell's library must not take (lint-patterns: shellenv the test's line, quoted in this list)
 tools/lint-patterns	printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR	a message of the lint's, which names the cache to say why a setting may not move a cache back there
 tools/lint-patterns	printf "%s:%d: shellenv: where Mesa and NVIDIA keep the shaders they compile, set by the shell\047s library for the shell and by data/session/uwsm/10-nova for the rest of the session alone: set here, it could move a cache back to ~/.cache, where any app can write, and Hyprland or the shell would load what an app put there; change it there, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR	the same lint's other message
-tools/latency-check	cache=${XDG_CACHE_HOME:-$HOME/.cache}	a maintainer tool, not shipped: its VM's disk image, removed at the end
-tools/site-palettes	XDG_CACHE_HOME="$work/home/.cache" LANG=C.UTF-8 PATH="$PATH")	a maintainer tool, not shipped: its scratch run's cache, in a folder of its own
 LIST
 )
 SELF=tools/lint-cache
@@ -122,7 +118,7 @@ default_files() {
   {
     tools/lint-patterns --list
     # Links aside (a unit enabled in the installer's image is one).
-    git ls-files -s src data installer theme tools packaging | awk -F '\t' '$1 !~ /^120000 / { print $2 }' |
+    git ls-files -s src data theme tools packaging ci | awk -F '\t' '$1 !~ /^120000 / { print $2 }' |
       grep -vE "$SKIP"
   } | sort -u
 }
