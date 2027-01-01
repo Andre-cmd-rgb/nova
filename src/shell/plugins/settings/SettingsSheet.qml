@@ -3,6 +3,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
+// A question or a detail over Settings' whole window. It has the keys while
+// it is open, and gives them back to what had them. Its <content> scrolls in
+// a window too low for it.
 FocusScope {
   id: root
 
@@ -10,45 +13,72 @@ FocusScope {
   default property alias content: form.data
   signal canceled()
 
-  visible: opened
-  onOpenedChanged: if (opened) forceActiveFocus()
-  Keys.onPressed: function (event) {
+  property Item before: null
+
+  visible: opened || shade.opacity > 0
+  onOpenedChanged: {
+    if (opened) {
+      before = Window.activeFocusItem
+      forceActiveFocus()
+    } else if (before) before.forceActiveFocus()
+  }
+  Keys.onPressed: event => {
     if (event.key === Qt.Key_Escape) root.canceled()
     else if (!(event.modifiers & Qt.ControlModifier)) return
     event.accepted = true
   }
 
+  component Motion: NumberAnimation {
+    duration: root.opened ? Style.motion.pop : Style.motion.quick
+    easing.type: Easing.OutCubic
+  }
+
   Rectangle {
+    id: shade
     anchors.fill: parent
     color: Util.alpha(Commons.Color.background, 0.7)
+    opacity: root.opened ? 1 : 0
+    Behavior on opacity { Motion {} }
+
     MouseArea {
       anchors.fill: parent
       onClicked: root.canceled()
-      onWheel: function (wheel) { wheel.accepted = true }
+      onWheel: wheel => { wheel.accepted = true }
     }
 
     BorderSurface {
       id: card
       anchors.centerIn: parent
       width: Math.min(parent.width - Style.space(32), Style.space(420))
-      height: form.implicitHeight + inset.top + inset.bottom
+      height: Math.min(parent.height - Style.space(32), form.implicitHeight + inset.top + inset.bottom)
       padding: Style.space(22)
       color: Commons.Color.background
       frame: Border.flat(Commons.Color.accent, Style.normalBorderWidth)
       radius: Style.cornerRadius
+      scale: root.opened ? 1 : 0.96
+      Behavior on scale { Motion {} }
 
-      MouseArea { anchors.fill: parent; onClicked: {} }
+      MouseArea { anchors.fill: parent }
 
-      Column {
-        id: form
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.leftMargin: card.inset.left
-        anchors.rightMargin: card.inset.right
-        anchors.topMargin: card.inset.top
-        spacing: Style.space(12)
+      Flickable {
+        anchors { fill: parent; leftMargin: card.inset.left; rightMargin: card.inset.right; topMargin: card.inset.top; bottomMargin: card.inset.bottom }
+        contentHeight: form.implicitHeight
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: interactive
+
+        Column {
+          id: form
+          width: parent.width
+          spacing: Style.space(12)
+        }
       }
+    }
+
+    // On its way out it takes no second click.
+    MouseArea {
+      anchors.fill: parent
+      visible: !root.opened
     }
   }
 }

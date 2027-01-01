@@ -4,29 +4,24 @@ import qs.Commons as Commons
 import qs.Ui
 import "Pick.js" as Pick
 
-// A sheet to pick one of a long list from, found as it is typed: a time
-// zone, a language, a region, a keyboard layout. Up and Down move along the
-// ones found, Return or a click picks the one lit, Escape or Cancel closes
-// it. A choice is { value, name, detail }: its name on the left, its detail
-// dimmed on the right; a search finds all three (Pick.js), or as <match>
-// says.
+// A sheet to pick one of a long list from, found as it is typed: Up and Down
+// move along the ones found, Return or a click picks the one lit, Escape or
+// Cancel closes it. A choice is { value, name, detail }; a search finds all
+// three (Pick.js), or as <match> says.
 SettingsSheet {
   id: sheet
 
   property string title: ""
   property var choices: []
-  // What the list says while it has nothing to show at all (still being
-  // read, or not read), and when a search finds nothing.
+  // Said while there are no choices, and when a search finds none.
   property string emptyText: ""
   property string nothingText: "Nothing found"
-  // The search: (choices, typed) gives the ones found, in their order.
   property var match: Pick.matching
   signal picked(string value)
 
   readonly property var found: match(choices, search.text)
 
-  // Where the pointer was last over the list, in the window; unknown
-  // (NaN) until it is seen after the sheet opens.
+  // Where the pointer was last over the list, in the window.
   property point pointerAt: Qt.point(NaN, NaN)
 
   // Opens with the search empty and <value>, the one in use, lit.
@@ -39,11 +34,8 @@ SettingsSheet {
     search.forceActiveFocus()
   }
 
-  // The pointer over the list, at <scene> in the window: the row under it
-  // is lit once it moves. A pointer at rest that a row moves under (Up and
-  // Down scroll the list) lights nothing, or it would take the light back
-  // from the keys; nor does one where the sheet opens, which would take it
-  // from the choice in use.
+  // Lights the row under the pointer once it moves: one at rest, which the
+  // list scrolls or opens under, would take the light from the keys.
   function follow(scene) {
     const seen = !isNaN(pointerAt.x)
     const moved = scene.x !== pointerAt.x || scene.y !== pointerAt.y

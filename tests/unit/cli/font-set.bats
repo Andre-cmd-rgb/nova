@@ -1,21 +1,20 @@
 #!/usr/bin/env bats
 
-# nova-font-set: a family fontconfig lists is taken however long the list, and
-# one it does not list is refused before anything is written. fc-list is a stub
-# with the family first and a hundred thousand after it.
+# The font and the text size: what of theirs is written where, in Nova's
+# session only.
 
 load ../test_helper
 
 setup() {
   setup_scratch
-  export HOME=$SCRATCH/home
+  export HOME=$SCRATCH/home CALLS=$SCRATCH/calls XDG_RUNTIME_DIR=$SCRATCH/run
+  unset XDG_STATE_HOME XDG_CONFIG_HOME
   mkdir -p "$SCRATCH/bin" "$HOME"
   stub fc-list "echo 'Noto Sans Mono,Noto Sans Mono Regular'; seq 100000 | sed 's/^/Family /'"
-  local name
-  for name in nova-restart-shell nova-hook nova-notification-send; do stub "$name" 'exit 0'; done
-  stub nova-session-pgrep 'exit 1'
-  export PATH="$SCRATCH/bin:$PATH"
+  stub nova-home 'echo "nova-home $*" >>"$CALLS"'
+  export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
   config=$HOME/.config/fontconfig/conf.d/50-nova-monospace.conf
+  kept=$HOME/.local/state/nova/look/fonts.conf
 }
 
 teardown() { teardown_scratch; }
@@ -25,24 +24,43 @@ stub() { # name body
   chmod +x "$SCRATCH/bin/$1"
 }
 
-@test "a family early in a long list is taken" {
-  run "$REPO_ROOT/src/cli/bin/nova-font-set" 'Noto Sans Mono'
-  [ "$status" -eq 0 ]
-  grep -Fq '<string>Noto Sans Mono</string></edit>' "$config"
+toml() { cat "$HOME/.config/nova/shell.toml"; }
+
+@test "a font is the shell's at once, and in Nova's session everybody's who asks for monospace" {
+  nova-font-set 'Noto Sans Mono'
+  [ "$(toml)" = $'[font]\nfamily = "Noto Sans Mono"' ]
+  # The user's own file names one that is there only while Nova runs.
+  [ "$(<"$CALLS")" = "nova-home adopt $config" ]
+  grep -Fq "$XDG_RUNTIME_DIR/nova/look/fonts.conf</include>" "$config"
+  grep -Fq '<string>Noto Sans Mono</string></edit>' "$kept"
+  command -v fc-match >/dev/null || needs fc-match
+  printf '<fontconfig><include>%s</include></fontconfig>' "$config" >"$SCRATCH/fonts.conf"
+  asked() { FONTCONFIG_FILE=$SCRATCH/fonts.conf fc-pattern --config monospace family; }
+  [[ $(asked) != *Noto* ]]
+  mkdir -p "$XDG_RUNTIME_DIR/nova"
+  ln -s "${kept%/*}" "$XDG_RUNTIME_DIR/nova/look"
+  [[ $(asked) == *'"Noto Sans Mono"'* ]]
+}
+
+@test "without a way to give the user's file back, it is left alone" {
+  stub nova-home 'exit 1'
+  nova-font-set 'Noto Sans Mono'
+  [ ! -e "$config" ]
+  [ "$(nova-font-key family)" = '"Noto Sans Mono"' ]
 }
 
 @test "a family fontconfig does not list is refused, and nothing is written" {
-  run "$REPO_ROOT/src/cli/bin/nova-font-set" 'Noto Sans'
+  run nova-font-set 'Noto Sans'
   [ "$status" -eq 1 ]
   [[ $output == *"no font family named 'Noto Sans'"* ]]
-  [ ! -e "$config" ]
+  [ ! -e "$kept" ] && [ ! -e "$HOME/.config" ]
 }
 
-@test "a family with &, < or > in its name is written escaped, as XML" {
-  stub fc-list "echo 'Fira & <Mono>'"
-  run "$REPO_ROOT/src/cli/bin/nova-font-set" 'Fira & <Mono>'
-  [ "$status" -eq 0 ]
-  grep -Fq '<string>Fira &amp; &lt;Mono&gt;</string></edit>' "$config"
+@test "a family with &, <, > or quotes in its name is written as XML and TOML have it" {
+  stub fc-list "echo 'Fira & <\"Mono\">'"
+  nova-font-set 'Fira & <"Mono">'
+  grep -Fq '<string>Fira &amp; &lt;"Mono"&gt;</string></edit>' "$kept"
+  [ "$(toml)" = $'[font]\nfamily = "Fira & <\\"Mono\\">"' ]
   command -v xmllint >/dev/null || needs xmllint
-  xmllint --noout "$config"
+  xmllint --nonet --noout "$kept" "$config"
 }

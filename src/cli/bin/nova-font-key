@@ -1,0 +1,41 @@
+#!/bin/bash
+
+# nova:summary=Read or set a key of [font] in the shell's own settings
+# nova:args=<key> [value]
+# nova:hidden=true
+
+# In ~/.config/nova/shell.toml, which the shell reads as it changes. An empty
+# value takes the key out. Every other line stays as it is.
+
+set -euo pipefail
+
+(($# == 1 || $# == 2)) || { echo "Usage: nova-font-key <key> [value]" >&2; exit 2; }
+file=$(readlink -m -- "$HOME/.config/nova/shell.toml")
+read=$file
+[[ -f $file ]] || read=/dev/null
+
+if (($# == 1)); then
+  awk -v key="$1" '
+    /^[ \t]*\[/ { font = /^[ \t]*\[font\]/ }
+    font && $0 ~ "^[ \t]*" key "[ \t]*=" { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t]*(#.*)?$/, ""); value = $0 }
+    END { if (value != "") print value }' "$read"
+  exit
+fi
+
+mkdir -p "${file%/*}"
+# Where the key is, or at the end of [font], before the empty lines there.
+KEY=$1 VALUE=$2 awk '
+  function place() {
+    if (!placed && ENVIRON["VALUE"] != "") print ENVIRON["KEY"] " = " ENVIRON["VALUE"]
+    placed = 1
+  }
+  /^[ \t]*$/ { empty = empty $0 "\n"; next }
+  /^[ \t]*\[/ { if (font) place(); font = /^[ \t]*\[font\]/ }
+  { printf "%s", empty; empty = "" }
+  font && $0 ~ "^[ \t]*" ENVIRON["KEY"] "[ \t]*=" { place(); next }
+  { print }
+  END {
+    if (!font && !placed && ENVIRON["VALUE"] != "") print (NR ? "\n" : "") "[font]"
+    place()
+  }' "$read" >"$file.tmp"
+mv -- "$file.tmp" "$file"

@@ -4,32 +4,28 @@ load ../test_helper
 
 setup() {
   setup_scratch
-  export HOME="$SCRATCH/home"
-  export NOVA_PATH="$SCRATCH/share"
-  export NOVA_POWER_SUPPLY="$SCRATCH/power_supply"
-  export NOVA_DMI_PATH="$SCRATCH/dmi"
-  export NOVA_RFKILL_PATH="$SCRATCH/rfkill"
-  export NOVA_USB_PATH="$SCRATCH/usb" XDG_RUNTIME_DIR="$SCRATCH/run"
-  export NOVA_BROWSER_PENDING="$SCRATCH/browser-pending"
-  mkdir -p "$NOVA_USB_PATH" "$XDG_RUNTIME_DIR"
-  mkdir -p "$HOME" "$NOVA_PATH/default" "$NOVA_PATH/shell/plugins" "$NOVA_POWER_SUPPLY" "$NOVA_DMI_PATH" "$SCRATCH/bin" "$SCRATCH/sys"
+  export HOME="$SCRATCH/home" XDG_RUNTIME_DIR="$SCRATCH/run"
+  export NOVA_PATH="$SCRATCH/share" NOVA_POWER_SUPPLY="$SCRATCH/power_supply" NOVA_DMI_PATH="$SCRATCH/dmi"
+  export NOVA_RFKILL_PATH="$SCRATCH/rfkill" NOVA_PROC="$SCRATCH/proc" NOVA_OS_RELEASE="$SCRATCH/os-release"
+  export NOVA_PACMAN_LOG="$SCRATCH/pacman.log"
+  mkdir -p "$HOME/.config/nova" "$XDG_RUNTIME_DIR" "$NOVA_PATH/default" "$NOVA_PATH/shell/plugins/settings" "$NOVA_POWER_SUPPLY" \
+    "$NOVA_DMI_PATH" "$NOVA_PROC/sys/kernel" "$SCRATCH/bin" "$SCRATCH/sys"
+  printf 'model name\t: Example(R) Chip(TM) CPU @ 2.0GHz\nmodel name\t: Example(R) Chip(TM) CPU @ 2.0GHz\n' >"$NOVA_PROC/cpuinfo"
+  printf 'MemTotal:       1024 kB\n' >"$NOVA_PROC/meminfo"
+  echo sundial >"$NOVA_PROC/sys/kernel/hostname"
+  printf 'NAME="CachyOS Linux"\nPRETTY_NAME="CachyOS"\n' >"$NOVA_OS_RELEASE"
+  : >"$NOVA_PACMAN_LOG"
   cp "$REPO_ROOT/data/defaults/shell.json" "$NOVA_PATH/default/"
-  # Only the tools the commands need, so whatever this machine has installed
-  # (browsers, editors, a real nova) cannot leak into the results: readlink
-  # and dirname too, by which nova update finds the nova-files beside it.
+  cp "$REPO_ROOT/src/shell/plugins/settings/pages.json" "$NOVA_PATH/shell/plugins/settings/"
+  echo '[]' >"$NOVA_PATH/shell/plugins/index.json"
+  # Only the tools the commands need, so that nothing this computer has
+  # (browsers, a real nova) is in the answers.
   local tool
-  for tool in bash cat jq sed awk grep df find xargs uname sort head tail tr mkdir mv mktemp dirname readlink rm env; do
+  for tool in bash cat jq sed awk grep df find uname sort head tail cut tr mkdir mv mktemp dirname readlink rm env timeout; do
     ln -s "$(command -v "$tool")" "$SCRATCH/sys/$tool"
   done
-  ln -s "$REPO_ROOT/src/cli/bin/nova-settings" "$SCRATCH/bin/nova-settings"
-  ln -s "$REPO_ROOT/src/cli/bin/nova-idle-lock" "$SCRATCH/bin/nova-idle-lock"
-  ln -s "$REPO_ROOT/src/cli/bin/nova-idle-screen-off" "$SCRATCH/bin/nova-idle-screen-off"
-  ln -s "$REPO_ROOT/src/cli/bin/nova-shell-config" "$SCRATCH/bin/nova-shell-config"
-  ln -s "$REPO_ROOT/src/cli/bin/nova-hw-battery" "$SCRATCH/bin/nova-hw-battery"
-  ln -s "$REPO_ROOT/data/hardware/bin/nova-hw-model" "$SCRATCH/bin/nova-hw-model"
-  ln -s "$REPO_ROOT/src/cli/bin/nova-hyprland-toggle-enabled" "$SCRATCH/bin/nova-hyprland-toggle-enabled"
-  # The default apps' helpers, whose lists Settings offers.
-  for tool in nova-default-browser nova-default-editor nova-default-terminal; do
+  for tool in nova-settings nova-idle-lock nova-idle-screen-off nova-shell-config nova-hw-battery nova-hyprland-toggle-enabled \
+    nova-default-browser nova-default-editor nova-default-terminal; do
     ln -s "$REPO_ROOT/src/cli/bin/$tool" "$SCRATCH/bin/$tool"
   done
   SAFE_PATH="$SCRATCH/bin:$SCRATCH/sys"
@@ -46,518 +42,266 @@ stub() { # name [body]
   chmod +x "$SCRATCH/bin/$1"
 }
 
-state() { nova-settings state | jq -c "$1"; }
+state() { # <section> <jq program on it>
+  nova-settings state "$1" | jq -c ".$1 | $2"
+}
 
-@test "state: everything missing still makes a whole answer" {
+why() { nova-settings state "$1" | jq -r ".failed.$1"; }
+
+config() { echo "$1" >"$HOME/.config/nova/shell.json"; }
+
+battery() { # <name> [<file> <value>]...
+  local folder=$NOVA_POWER_SUPPLY/$1
+  shift
+  mkdir -p "$folder"
+  echo Battery >"$folder/type"
+  while (($#)); do
+    echo "$2" >"$folder/$1"
+    shift 2
+  done
+}
+
+# ---- the answer
+
+@test "state: every section answers with no helper there, and says what it could not read" {
   run nova-settings state
   [ "$status" -eq 0 ]
-  [ "$(jq -c .appearance <<<"$output")" = '{"theme":"","themes":[],"background":"","backgrounds":0,"font":"","fonts":[],"textSize":12,"adaptive":"","windowBorders":true,"windowGaps":true}' ]
-  [ "$(jq -c .battery <<<"$output")" = '{"present":false}' ]
-  [ "$(jq -c .screenTime <<<"$output")" = false ]
-  [ "$(jq -c .lock <<<"$output")" = '{"seconds":300,"screenOff":300,"screenOffOnBattery":60,"fingerprint":false}' ]
-  [ "$(jq -c '[.apps.browsers, .apps.editors, .apps.terminals]' <<<"$output")" = '[[],[],[]]' ]
-  [ "$(jq -r .bar.transparent <<<"$output")" = true ]
-  [ "$(jq -c '.bar.shown | index("nova.power") != null' <<<"$output")" = true ]
-  [ "$(jq -c .updates <<<"$output")" = '{"candidates":false,"firmware":false}' ]
-  [ "$(jq -c .displays <<<"$output")" = '{"displays":[],"pending":null}' ]
-  [ "$(jq -c .bluetooth <<<"$output")" = null ]
+  [ "$(jq -c '[.appearance.theme, .appearance.fonts, .appearance.textSize, .displays, .bar.transparent, .lock.seconds]' <<<"$output")" = '["",[],12,null,true,300]' ]
+  [ "$(jq -r '.failed.displays' <<<"$output")" = "the displays: nova-monitor is not installed" ]
+  [[ $(jq -r '.failed.appearance' <<<"$output") == *"the fonts: nova-font-list is not installed"* ]]
+  [ "$(jq -c '[.failed.bar, .failed.lock, .failed.has]' <<<"$output")" = '[null,null,null]' ]
 }
 
-@test "state <section>...: those sections alone, as the whole gives them, in its order" {
-  local whole section
-  # About's free disk space is df's, which changes whenever anything writes
-  # (other tests, run side by side): fixed, so the reads can match.
-  stub df 'printf "x x\n100 50\n"'
-  whole=$(nova-settings state | jq -cS .)
-  for section in $(jq -r 'keys_unsorted[]' <<<"$whole"); do
-    [ "$(nova-settings state "$section" | jq -cS .)" = "$(jq -cS --arg s "$section" '{($s): .[$s]}' <<<"$whole")" ]
-  done
-  [ "$(nova-settings state lock bar appearance | jq -c 'keys_unsorted')" = '["appearance","bar","lock"]' ]
-}
-
-@test "state <section>: one it has not is refused, naming those it has" {
+@test "state <section>...: those alone; one it has not is refused" {
+  [ "$(nova-settings state lock bar | jq -c 'keys')" = '["bar","failed","lock"]' ]
   run nova-settings state bar wallpaper
   [ "$status" -eq 2 ]
-  [[ $output == *"no section 'wallpaper' of the state; the sections are: appearance battery "* ]]
+  [[ $output == *"no section 'wallpaper' of the state; the sections are: has appearance "* ]]
 }
 
-@test "state: Settings reads it by the sections it has (StateSections.js)" {
-  local js=$REPO_ROOT/src/shell/plugins/settings/StateSections.js listed made
-  # Every section, in the state's order.
-  listed=$(sed -n '/^var SECTIONS = \[/,/\]/p' "$js" | grep -o '"[A-Za-z]*"' | tr -d '"' | paste -sd' ')
-  [ "$listed" = "$(nova-settings state | jq -r 'keys_unsorted | join(" ")')" ]
-  # What shell.json makes (the config part), and Screen Time.
-  listed=$(sed -n 's/^var SHELL_JSON = \[\(.*\)\]/\1/p' "$js" | grep -o '"[A-Za-z]*"' | tr -d '"' | sort | paste -sd' ')
-  made=$({
-    grep -oE '\[[A-Za-z]+\]=("[a-zA-Z ]*)?\bconfig\b' "$REPO_ROOT/src/cli/bin/nova-settings" | grep -oE '^\[[A-Za-z]+\]' | tr -d '[]'
-    echo screenTime
-  } | sort | paste -sd' ')
-  [ "$listed" = "$made" ]
+@test "state: every section a page names is one" {
+  local sections
+  sections=$(jq -r 'map(.sections[]) | unique | .[]' "$NOVA_PATH/shell/plugins/settings/pages.json")
+  # shellcheck disable=SC2086 # a word each
+  nova-settings state $sections >/dev/null
 }
 
-@test "state: the displays as nova monitor lists them" {
-  stub nova-monitor '[[ $* == "list --json" ]] && echo "{\"displays\":[{\"name\":\"eDP-1\"}],\"pending\":{\"until\":99}}"'
-  [ "$(state .displays)" = '{"displays":[{"name":"eDP-1"}],"pending":{"until":99}}' ]
+@test "state: a command that fails is said, with its own words, and takes nothing else away" {
+  stub nova-font-list 'echo "nova-font-list: fontconfig is broken" >&2; exit 1'
+  stub nova-font-current 'echo Hack'
+  [ "$(state appearance .font)" = '"Hack"' ]
+  [[ $(why appearance) == *"the fonts: fontconfig is broken"* ]]
 }
 
-@test "state: the keyboard and the pointer as nova input has them, or nothing where it cannot say" {
-  [ "$(state .input)" = '{}' ]
-  stub nova-input '[[ $* == "--json" ]] && echo "{\"layouts\":[\"us\",\"de\"],\"touchpad\":true}"'
-  [ "$(state .input)" = '{"layouts":["us","de"],"touchpad":true}' ]
+@test "state: a command that prints no JSON, or more than one value, is no answer, and the rest is whole" {
+  stub nova-monitor 'echo "not json"'
+  stub nova-input 'echo "5 {}"'
+  run nova-settings state displays input bar
+  [ "$(jq -c '[.displays, .input, .bar.transparent]' <<<"$output")" = '[null,null,true]' ]
+  [ "$(jq -c '[.failed.displays, .failed.input]' <<<"$output")" = '["it gave no answer","it gave no answer"]' ]
 }
 
-@test "state: the time and the locale as nova time and nova locale have them, and the bar clock's format" {
-  [ "$(state '[.time, .locale, .clock.format]')" = '[{},{},"dddd HH:mm"]' ]
-  stub nova-time '[[ $* == --json ]] && echo "{\"zone\":\"Europe/Rome\",\"ntp\":true}"'
-  stub nova-locale '[[ $* == --json ]] && echo "{\"language\":{\"locale\":\"it_IT.UTF-8\"}}"'
-  mkdir -p "$HOME/.config/nova"
-  jq '.bar.layout.center[1] = {id: "nova.clock", format: "h:mm AP"}' "$NOVA_PATH/default/shell.json" >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.time, .locale, .clock]')" = '[{"zone":"Europe/Rome","ntp":true},{"language":{"locale":"it_IT.UTF-8"}},{"format":"h:mm AP","formatAlt":"","hours":24}]' ]
-  # Switched off, it is not in the bar, but keeps its format: the hours
-  # every time of day follows.
-  jq '.bar.layout.center[1].off = true' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
-  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
-  [ "$(state '[.clock.format, (.bar.shown | index("nova.clock"))]')" = '["h:mm AP",null]' ]
-  # The hours kept for a format without any, off or not.
-  jq '.bar.layout.center[1] = {id: "nova.clock", format: "d MMMM yyyy", hours: 12, off: true}' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
-  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
-  [ "$(state '.clock.hours')" = 12 ]
-  # One on the bar counts before one off it.
-  jq '.bar.layout.right += [{id: "nova.clock", format: "HH:mm"}]' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
-  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
-  [ "$(state '.clock.format')" = '"HH:mm"' ]
-  # A bare id on the bar is a clock there, with Nova's format, before one
-  # off it, as the bar and ClockFormat.js have it; and the bar shows it.
-  jq '.bar.layout |= map_values(map(select(.id? != "nova.clock"))) | .bar.layout.center = ["nova.clock", {id: "nova.clock", format: "h:mm AP", hours: 12, off: true}]' \
-    "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
-  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
-  [ "$(state '[.clock, (.bar.shown | index("nova.clock") != null)]')" = '[{"format":"","formatAlt":"","hours":24},true]' ]
-  # With no entry at all, none.
-  jq '.bar.layout |= map_values(map(select(. != "nova.clock" and .id? != "nova.clock")))' "$HOME/.config/nova/shell.json" >"$SCRATCH/shell.json"
-  mv "$SCRATCH/shell.json" "$HOME/.config/nova/shell.json"
-  [ "$(state '.clock')" = '{}' ]
+@test "state: a command that hangs is given up" {
+  export NOVA_SETTINGS_PATIENCE=0.2
+  stub nova-monitor 'exec sleep 30'
+  ln -s "$(command -v sleep)" "$SCRATCH/sys/sleep"
+  [ "$(why displays)" = "the displays: nova-monitor took too long" ]
 }
 
-@test "state: whether this system tests release candidates, as nova update switches it" {
-  [ "$(state .updates.candidates)" = false ]
-  PATH=$SAFE_PATH "$REPO_ROOT/src/cli/bin/nova-update" --candidates on
-  [ "$(state .updates.candidates)" = true ]
-  PATH=$SAFE_PATH "$REPO_ROOT/src/cli/bin/nova-update" --candidates off
-  [ "$(state .updates.candidates)" = false ]
+@test "state: displays, keyboard, time, locale and Bluetooth are their commands' own answers" {
+  stub nova-monitor '[[ $* == "list --json" ]] && echo "{\"displays\":[{\"name\":\"eDP-1\"}]}"'
+  stub nova-input '[[ $* == --json ]] && echo "{\"layouts\":[\"us\"]}"'
+  stub nova-time '[[ $* == --json ]] && echo "{\"zone\":\"Europe/Rome\"}"'
+  stub nova-locale '[[ $* == --json ]] && echo "{\"language\":\"it\"}"'
+  stub nova-bluetooth-le '[[ $* == --json ]] && echo "{\"le\":false}"'
+  [ "$(nova-settings state displays input time locale bluetooth | jq -c '[.displays.displays[0].name, .input.layouts, .time.zone, .locale.language, .bluetooth.le, .failed]')" = \
+    '["eDP-1",["us"],"Europe/Rome","it",false,{}]' ]
 }
 
-@test "state: themes with their colors, and the current one" {
+@test "state: what this computer has" {
+  [ "$(state has .)" = '{"wifi":false,"bluetooth":false,"battery":false,"firmware":false}' ]
+  mkdir -p "$NOVA_RFKILL_PATH/rfkill0" "$NOVA_RFKILL_PATH/rfkill1"
+  echo wlan >"$NOVA_RFKILL_PATH/rfkill0/type"
+  echo bluetooth >"$NOVA_RFKILL_PATH/rfkill1/type"
+  stub fwupdmgr
+  battery BAT0
+  [ "$(state has .)" = '{"wifi":true,"bluetooth":true,"battery":true,"firmware":true}' ]
+}
+
+# ---- the look
+
+@test "state: the themes with their colors, and the one in use" {
   stub nova-theme 'case "$*" in
     "list --colors") printf "white\t#ffffff\t#000000\t#6e6e6e\nnord\t#2e3440\t#d8dee9\t#88c0d0\n" ;;
     current) echo white ;;
-    "bg list") printf "/s/current/theme/backgrounds/nova.svg\n/h/.config/nova/backgrounds/lake.jpg\n" ;;
-    *) exit 1 ;;
+    "bg list") printf "/a.svg\n/b.jpg\n" ;;
+    "bg current") echo /a.svg ;;
+    *) echo "nova-theme: the theme in use is not adaptive" >&2; exit 1 ;;
   esac'
-  [ "$(state '.appearance.theme')" = '"white"' ]
-  [ "$(state '.appearance.themes[1]')" = '{"name":"nord","background":"#2e3440","foreground":"#d8dee9","accent":"#88c0d0"}' ]
-  # Not an adaptive theme: nothing to choose between.
-  [ "$(state '.appearance.adaptive')" = '""' ]
-  # The wordmark and a photo: one other to change to (the welcome offers it).
-  [ "$(state '.appearance.backgrounds')" = 2 ]
+  [ "$(state appearance '[.theme, .adaptive, .background, .backgrounds]')" = '["white","","/a.svg",2]' ]
+  [ "$(state appearance '.themes[1]')" = '{"name":"nord","background":"#2e3440","foreground":"#d8dee9","accent":"#88c0d0"}' ]
+  # A theme that is not adaptive is no failure.
+  [[ $(why appearance) != *adaptive* ]]
 }
 
-# Appearance's Window borders switch runs nova-hyprland-toggle, which copies
-# Nova's own Lua for it among the toggles Hyprland loads; the state reads it
-# back. No gaps takes the borders away too, and the state says so.
-@test "state: window borders and gaps on, until their Hyprland toggles take them away" {
+@test "state: window borders and gaps are on until their Hyprland toggles take them away" {
   ln -s "$REPO_ROOT/data/hypr" "$NOVA_PATH/default/hypr"
-  ln -s "$REPO_ROOT/src/cli/bin/nova-hyprland-toggle" "$SCRATCH/bin/nova-hyprland-toggle"
   stub hyprctl
-  # Its cp and mkdir are the system's; hyprctl is the stub, first on PATH.
-  toggle() { PATH=$SCRATCH/bin:/usr/bin nova-hyprland-toggle "$@"; }
-  [ "$(state '.appearance | [.windowBorders, .windowGaps]')" = '[true,true]' ]
+  toggle() { PATH=$SCRATCH/bin:/usr/bin "$REPO_ROOT/src/cli/bin/nova-hyprland-toggle" "$@"; }
+  [ "$(state appearance '[.windowBorders, .windowGaps]')" = '[true,true]' ]
   toggle window-no-borders on
-  cmp "$REPO_ROOT/data/hypr/toggles/window-no-borders.lua" "$HOME/.local/state/nova/toggles/hypr/window-no-borders.lua"
-  [ "$(state '.appearance | [.windowBorders, .windowGaps]')" = '[false,true]' ]
+  [ "$(state appearance '[.windowBorders, .windowGaps]')" = '[false,true]' ]
   toggle window-no-gaps on
-  [ "$(state '.appearance | [.windowBorders, .windowGaps]')" = '[false,false]' ]
   toggle window-no-borders off
-  [ "$(state '.appearance | [.windowBorders, .windowGaps]')" = '[true,false]' ]
-  # Where XDG_STATE_HOME points, as Nova's tools and Hyprland's config read it.
-  XDG_STATE_HOME=$SCRATCH/state toggle window-no-borders on
-  [ "$(XDG_STATE_HOME=$SCRATCH/state state '.appearance | [.windowBorders, .windowGaps]')" = '[false,true]' ]
+  [ "$(state appearance '[.windowBorders, .windowGaps]')" = '[true,false]' ]
 }
 
-@test "state: whether an adaptive theme is dark, light or as its background is" {
-  stub nova-theme 'case "$*" in
-    current) echo adaptive ;;
-    adaptive) echo dark ;;
-    *) exit 1 ;;
-  esac'
-  [ "$(state '.appearance.adaptive')" = '"dark"' ]
+@test "state: less motion is a choice where Hyprland's toggle for it is" {
+  [ "$(state appearance .reduceMotion)" = null ]
+  mkdir -p "$NOVA_PATH/default/hypr/toggles"
+  touch "$NOVA_PATH/default/hypr/toggles/reduce-motion.lua"
+  [ "$(state appearance .reduceMotion)" = false ]
+  mkdir -p "$HOME/.local/state/nova/toggles/hypr"
+  touch "$HOME/.local/state/nova/toggles/hypr/reduce-motion.lua"
+  [ "$(state appearance .reduceMotion)" = true ]
 }
 
-@test "state: the battery's health, charge limit, lid and power button" {
-  mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
-  echo 81000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full"
-  echo 100000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full_design"
-  echo 586 >"$NOVA_POWER_SUPPLY/BAT0/cycle_count"
+# ---- the battery
+
+@test "state: the battery's health, cycles, charge limit, lid and power button" {
+  battery BAT0 energy_full 81000000 energy_full_design 100000000 cycle_count 586
+  # A mouse's is not the computer's.
+  battery hidpp_battery_0 scope Device cycle_count 9
   stub nova-battery-limit 'echo "{\"kind\":\"threshold\",\"limit\":80,\"on\":true}"'
+  stub nova-battery '[[ $* == "empty --json" ]] && echo "{\"percent\":11}"'
   stub nova-power-lid 'echo lock'
   stub nova-power-button 'echo sleep'
   stub nova-power-hibernate 'echo 4h'
-  [ "$(state .battery)" = '{"present":true,"health":81,"cycles":[586],"limit":{"kind":"threshold","limit":80,"on":true},"lid":"lock","powerButton":"sleep","hibernate":"4h","empty":{"percent":0,"runs":0,"hibernate":0}}' ]
+  [ "$(nova-settings state battery | jq -c '[.battery, .failed]')" = \
+    '[{"present":true,"health":81,"cycles":[586],"limit":{"kind":"threshold","limit":80,"on":true},"empty":{"percent":11},"lid":"lock","powerButton":"sleep","hibernate":"4h"},{}]' ]
 }
 
-@test "state: where the battery runs out, as Battery Life learned it" {
-  mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
-  stub nova-battery '[[ $1 == empty && $2 == --json ]] && echo "{\"percent\":11.18,\"runs\":2,\"hibernate\":12.96}"'
-  [ "$(state .battery.empty)" = '{"percent":11.18,"runs":2,"hibernate":12.96}' ]
-  stub nova-battery 'exit 1'
-  [ "$(state .battery.empty.percent)" = 0 ]
-}
-
-# A ThinkPad with one battery inside and one that comes out: both together,
-# and each one's cycles. A battery that counts charge, not energy, is made
-# energy by its design voltage, so that the two add up.
 @test "state: two batteries' health together, and each one's cycles" {
-  mkdir -p "$NOVA_POWER_SUPPLY/BAT0" "$NOVA_POWER_SUPPLY/BAT1"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
-  echo 20000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full"
-  echo 24000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full_design"
-  echo 312 >"$NOVA_POWER_SUPPLY/BAT0/cycle_count"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT1/type"
-  echo 4000000 >"$NOVA_POWER_SUPPLY/BAT1/charge_full"
-  echo 5000000 >"$NOVA_POWER_SUPPLY/BAT1/charge_full_design"
-  echo 11400000 >"$NOVA_POWER_SUPPLY/BAT1/voltage_min_design"
-  echo 120 >"$NOVA_POWER_SUPPLY/BAT1/cycle_count"
-  # (20 + 45.6) Wh of (24 + 57) Wh held new.
-  [ "$(state .battery.health)" = 80 ]
-  [ "$(state .battery.cycles)" = '[312,120]' ]
-  # One that says nothing of its size or its count is left out of each.
-  rm "$NOVA_POWER_SUPPLY/BAT1/charge_full" "$NOVA_POWER_SUPPLY/BAT1/cycle_count"
-  [ "$(state .battery.health)" = 83 ]
-  [ "$(state .battery.cycles)" = '[312]' ]
+  battery BAT0 energy_full 20000000 energy_full_design 24000000 cycle_count 312
+  battery BAT1 energy_full 45600000 energy_full_design 57000000 cycle_count 120
+  [ "$(state battery '[.health, .cycles]')" = '[80,[312,120]]' ]
+  # One that counts charge, alone.
+  rm -r "$NOVA_POWER_SUPPLY"/BAT*
+  battery CMB0 charge_full 4000000 charge_full_design 5000000
+  [ "$(state battery '[.health, .cycles]')" = '[80,[]]' ]
 }
 
-# A battery counting charge with no design voltage cannot be made energy:
-# its µAh are not added to the other's µWh, and the other's health is the
-# computer's. Alone, its own µAh give it.
-@test "state: a battery in charge with no voltage is not added to one in energy" {
-  mkdir -p "$NOVA_POWER_SUPPLY/BAT0" "$NOVA_POWER_SUPPLY/BAT1"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
-  echo 20000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full"
-  echo 25000000 >"$NOVA_POWER_SUPPLY/BAT0/energy_full_design"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT1/type"
-  echo 1000000 >"$NOVA_POWER_SUPPLY/BAT1/charge_full"
-  echo 4000000 >"$NOVA_POWER_SUPPLY/BAT1/charge_full_design"
-  [ "$(state .battery.health)" = 80 ]
-  rm -r "$NOVA_POWER_SUPPLY/BAT0"
-  [ "$(state .battery.health)" = 25 ]
-}
-
-@test "state: no hibernate choice where the computer cannot hibernate" {
-  mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
+@test "state: a computer that cannot hibernate has no such choice, and none without a battery has a lid's" {
+  battery BAT0
   stub nova-power-hibernate 'echo "nova-power-hibernate: this computer cannot hibernate" >&2; exit 1'
-  [ "$(state .battery.hibernate)" = '""' ]
+  [ "$(state battery '[.health, .hibernate]')" = '[null,""]' ]
+  [[ $(why battery) != *hibernate* ]]
+  rm -r "$NOVA_POWER_SUPPLY/BAT0"
+  stub nova-power-button 'echo menu'
+  [ "$(nova-settings state battery | jq -c '[.battery.present, .battery.powerButton, .battery.lid, .failed]')" = '[false,"menu","",{}]' ]
 }
 
-@test "state: the battery is the computer's, whatever its firmware calls it, and not a mouse's" {
-  mkdir -p "$NOVA_POWER_SUPPLY/hidpp_battery_0" "$NOVA_POWER_SUPPLY/CMB0"
-  echo Battery >"$NOVA_POWER_SUPPLY/hidpp_battery_0/type"
-  echo Device >"$NOVA_POWER_SUPPLY/hidpp_battery_0/scope"
-  [ "$(state .battery.present)" = false ]
-  # An LG gram's.
-  echo Battery >"$NOVA_POWER_SUPPLY/CMB0/type"
-  echo 586 >"$NOVA_POWER_SUPPLY/CMB0/cycle_count"
-  [ "$(state .battery.cycles)" = '[586]' ]
+# ---- the shell's settings
+
+@test "state: the user's shell.json, and Nova's where theirs is broken or says nothing" {
+  config '{"version":1,"idle":{"lock":600,"screenOffOnBattery":0},"bar":{"transparent":false,"layout":{"left":[{"id":"nova.menu"}]}}}'
+  [ "$(state lock '[.seconds, .screenOff, .screenOffOnBattery]')" = '[600,300,0]' ]
+  [ "$(state bar '[.transparent, .shown[0]]')" = '[false,"nova.menu"]' ]
+  config '{broken'
+  [ "$(state lock .seconds)" = 300 ]
+  [ "$(state bar .transparent)" = true ]
 }
 
-# The power modes are the shell's to read, once for Settings, the bar's
-# battery panel and Battery Life (Commons/PowerModes.qml): not here.
-@test "state: the GPU mode and undervolt, on Performance, battery or not, and no power modes of its own" {
-  stub nova-power-profile 'printf "power-saver\t0\nbalanced\t1\n"'
-  stub nova-power-gpu '[[ $* == mode ]] && echo off'
-  stub nova-power-undervolt '[[ $* == "status --json" ]] && echo "{\"core\":-80,\"cache\":-70,\"state\":\"applied\",\"reason\":null,\"intel\":true}"'
-  [ "$(state .performance)" = '{"gpu":"off","undervolt":{"core":-80,"cache":-70,"state":"applied","reason":null,"intel":true}}' ]
+@test "state: the night light's and Do Not Disturb's schedules, or nothing set" {
+  [ "$(nova-settings state nightlight doNotDisturb | jq -c '[.nightlight, .doNotDisturb]')" = '[{},{}]' ]
+  config '{"version":1,"nightlight":{"schedule":"hours","from":"21:00"},"doNotDisturb":"no"}'
+  [ "$(nova-settings state nightlight doNotDisturb | jq -c '[.nightlight, .doNotDisturb]')" = '[{"schedule":"hours","from":"21:00"},{}]' ]
 }
 
-@test "state: no undervolt where its tool cannot answer" {
-  stub nova-power-undervolt 'exit 1'
-  [ "$(state .performance.undervolt)" = null ]
+@test "state: the bar clock's format, on the bar before off it, and its hours where the format has none" {
+  [ "$(state clock .format)" = '"dddd HH:mm"' ]
+  config '{"version":1,"bar":{"layout":{"left":[{"id":"nova.clock","format":"d MMMM","hours":12,"off":true}]}}}'
+  [ "$(state clock '[.format, .hours]')" = '["d MMMM",12]' ]
+  [ "$(state bar '.shown | index("nova.clock")')" = null ]
+  config '{"version":1,"bar":{"layout":{"left":[{"id":"nova.clock","format":"HH","off":true}],"right":["nova.clock"]}}}'
+  [ "$(state clock '[.format, .hours]')" = '["",24]' ]
 }
 
-@test "state: no GPU mode where the GPU cannot be switched" {
-  [ "$(state .performance.gpu)" = '""' ]
-  stub nova-power-gpu 'echo "nova-power-gpu: this computer has no switchable discrete GPU" >&2; exit 1'
-  [ "$(state .performance.gpu)" = '""' ]
-}
-
-@test "state: a charge limit that prints garbage reads as none" {
-  mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
-  stub nova-battery-limit 'echo "not json"'
-  [ "$(state .battery.limit.kind)" = '"none"' ]
-  [ "$(state .battery.health)" = null ]
-}
-
-# jq -e goes by the last of several values: a check that took `5 {...}` for
-# an object handed it on to --argjson, and the whole state failed. Every
-# command whose JSON Settings takes, each printing two values.
-@test "state: a command that prints more than one JSON value reads as none, and the rest is whole" {
-  mkdir -p "$NOVA_POWER_SUPPLY/BAT0"
-  echo Battery >"$NOVA_POWER_SUPPLY/BAT0/type"
-  local two='echo "5 {\"kind\":\"threshold\",\"displays\":[]}"'
-  local tool
-  for tool in nova-battery-limit nova-power-undervolt nova-bluetooth-le nova-monitor nova-input; do
-    stub "$tool" "$two"
-  done
-  run nova-settings state
-  [ "$status" -eq 0 ]
-  [ "$(jq -c '[.battery.limit.kind, .performance.undervolt, .bluetooth, .displays, .input]' <<<"$output")" = '["none",null,null,{"displays":[],"pending":null},{}]' ]
-  [ "$(jq -c .battery.present <<<"$output")" = true ]
-}
-
-@test "state: the user's shell.json, and Nova's default when theirs is broken" {
-  mkdir -p "$HOME/.config/nova"
-  echo '{"version":1,"idle":{"lock":600},"bar":{"transparent":false,"layout":{"left":[{"id":"nova.menu"}]}}}' >"$HOME/.config/nova/shell.json"
-  # With the privacy indicator, which Nova's bar gained (Layout.js's ADDED).
-  [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown]')" = '[600,false,["nova.menu","nova.privacy"]]' ]
-  echo '{broken' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.seconds, .bar.transparent]')" = '[300,true]' ]
-}
-
-@test "state: the night light's schedule and warmth as shell.json has them, or nothing set" {
-  [ "$(state .nightlight)" = '{}' ]
-  mkdir -p "$HOME/.config/nova"
-  echo '{"version":1,"nightlight":{"schedule":"hours","from":"21:00","to":"06:30","temperature":3400}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state .nightlight)" = '{"schedule":"hours","from":"21:00","to":"06:30","temperature":3400}' ]
-  echo '{"version":1,"nightlight":"sunset"}' >"$HOME/.config/nova/shell.json"
-  [ "$(state .nightlight)" = '{}' ]
-}
-
-@test "state: Do Not Disturb's hours as shell.json has them, or nothing set" {
-  [ "$(state .doNotDisturb)" = '{}' ]
-  mkdir -p "$HOME/.config/nova"
-  echo '{"version":1,"doNotDisturb":{"schedule":"hours","from":"22:00","to":"07:00"}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state .doNotDisturb)" = '{"schedule":"hours","from":"22:00","to":"07:00"}' ]
-}
-
-@test "state and idle: the settings the shell has, Nova's where the user's lack a version, Nova's bar where they lack one" {
-  mkdir -p "$HOME/.config/nova"
-  echo '{"idle":{"lock":60},"bar":{"transparent":false}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.seconds, .bar.transparent]')" = '[300,true]' ]
-  [ "$(nova-idle-lock)" = "5 min" ]
-  echo '{"version":1,"idle":{"lock":600}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.seconds, .bar.transparent, .bar.shown[0]]')" = '[600,true,"nova.menu"]' ]
-  # The lock screen's times to dark: the user's, 0 (never) among them, and
-  # Nova's where the user's lack one.
-  echo '{"version":1,"idle":{"screenOffOnBattery":0}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state '[.lock.screenOff, .lock.screenOffOnBattery]')" = '[300,0]' ]
-}
-
-@test "state: the bar widgets that may be switched off, from their manifests; the rest are always on" {
-  mkdir -p "$NOVA_PATH/shell/plugins/bar/widgets" "$NOVA_PATH/shell/plugins/screentime" "$NOVA_PATH/shell/plugins/settings"
-  cp "$REPO_ROOT"/src/shell/plugins/bar/widgets/{Tray,Spacer,Microphone,ActiveWindow}.manifest.json "$NOVA_PATH/shell/plugins/bar/widgets/"
-  cp "$REPO_ROOT/src/shell/plugins/screentime/manifest.json" "$NOVA_PATH/shell/plugins/screentime/"
-  cp "$REPO_ROOT/src/shell/plugins/settings/manifest.json" "$NOVA_PATH/shell/plugins/settings/"
-  [ "$(state '[.bar.widgets[].id]')" = '["nova.active-window","nova.microphone"]' ]
-}
-
-@test "state: Screen Time's widget is listed by its plain name, with the plugin it shows with" {
-  mkdir -p "$NOVA_PATH/shell/plugins/screentime"
-  cp "$REPO_ROOT"/src/shell/plugins/screentime/{manifest,Today.manifest}.json "$NOVA_PATH/shell/plugins/screentime/"
-  [ "$(state '.bar.widgets')" = '[{"id":"nova.screentime-today","name":"Screen Time","shownWith":"nova.screentime","shownWithName":"Screen Time"}]' ]
-}
-
-@test "state: the CPU, Graphics and Memory readouts are listed, by plain names, for Settings' Menu Bar" {
-  mkdir -p "$NOVA_PATH/shell/plugins/readouts"
-  cp "$REPO_ROOT"/src/shell/plugins/readouts/{Cpu,Graphics,Memory}.manifest.json "$REPO_ROOT/src/shell/plugins/readouts/manifest.json" "$NOVA_PATH/shell/plugins/readouts/"
-  [ "$(state '[.bar.widgets[].name]')" = '["CPU","Graphics","Memory"]' ]
-  [ "$(state '[.bar.shown[] | select(. == "nova.cpu")] | length')" = 0 ]
+@test "state: the widgets with a switch, by name, from the plugins' index" {
+  (cd "$REPO_ROOT" && tools/plugin-index src/shell/plugins) >"$NOVA_PATH/shell/plugins/index.json"
+  [ "$(state bar '[.widgets[].name] | [index("CPU") != null, index("Memory") != null, . == sort_by(ascii_downcase)]')" = '[true,true,true]' ]
+  # The tray and the menu are always on the bar.
+  [ "$(state bar '[.widgets[].id] | index("nova.tray", "nova.menu")')" = $'null\nnull' ]
 }
 
 @test "state: a widget switched off is not shown, and the tray icons hidden are listed" {
-  mkdir -p "$HOME/.config/nova"
-  echo '{"version":1,"bar":{"layout":{"left":[{"id":"nova.menu"},{"id":"nova.media","off":true}],"right":[{"id":"nova.tray","hidden":["Telegram","nm-applet"],"names":{"Telegram":"Telegram Desktop","x":7}},{"id":"nova.weather","off":false}]}}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state .bar.shown)" = '["nova.menu","nova.privacy","nova.tray","nova.weather"]' ]
-  [ "$(state .bar.hiddenTray)" = '["Telegram","nm-applet"]' ]
-  [ "$(state .bar.hiddenTrayNames)" = '{"Telegram":"Telegram Desktop"}' ]
-  echo '{"version":1,"bar":{"layout":{"right":["nova.tray"]}}}' >"$HOME/.config/nova/shell.json"
-  [ "$(state .bar.hiddenTray)" = '[]' ]
-  [ "$(state .bar.hiddenTrayNames)" = '{}' ]
+  config '{"version":1,"bar":{"layout":{"left":[{"id":"nova.media","off":true}],"right":[{"id":"nova.tray","hidden":["Telegram"],"names":{"Telegram":"Telegram Desktop","x":7}},"nova.weather"]}}}'
+  [ "$(state bar '.shown | [index("nova.media"), index("nova.weather") != null]')" = '[null,true]' ]
+  [ "$(state bar '[.hiddenTray, .hiddenTrayNames]')" = '[["Telegram"],{"Telegram":"Telegram Desktop"}]' ]
+  config '{"version":1,"bar":{"layout":{"right":["nova.tray"]}}}'
+  [ "$(state bar '[.hiddenTray, .hiddenTrayNames]')" = '[[],{}]' ]
 }
 
-@test "state: default apps list only what is installed, and screen time and fingerprint follow their commands" {
-  stub foot
-  stub google-chrome-stable
+# ---- the lock, the apps, this computer
+
+@test "state: fingerprints where fprintd has a reader, asked until it says yes, and then once a boot" {
+  [ "$(state lock .fingerprint)" = false ]
   stub fprintd-enroll
-  stub busctl 'echo "ao 1 \"/net/reactivated/Fprint/Device/0\""'
-  stub nova-screentime '[[ $1 == enabled ]]'
-  stub nova-cmd-default-browser 'echo google-chrome.desktop'
-  [ "$(state '[.apps.browsers, .apps.terminals, .apps.browser, .screenTime, .lock.fingerprint]')" = '[["chrome"],["foot"],"chrome",true,true]' ]
+  stub busctl 'echo asked >>"$HOME/asked"; echo "ao 0"'
+  [ "$(state lock .fingerprint)" = false ]
+  stub busctl 'echo asked >>"$HOME/asked"; echo "ao 1 \"/net/reactivated/Fprint/Device/0\""'
+  [ "$(state lock .fingerprint)" = true ]
+  [ "$(state lock .fingerprint)" = true ]
+  [ "$(wc -l <"$HOME/asked")" -eq 2 ]
 }
 
-@test "state: the browsers installed are the ones to choose, Firefox among them" {
+@test "state: the default apps, and the installed ones to choose from" {
   stub firefox
-  stub google-chrome-stable
-  stub nova-cmd-default-browser 'echo firefox.desktop'
-  [ "$(state '[.apps.browsers, .apps.browser]')" = '[["chrome","firefox"],"firefox"]' ]
-}
-
-# After an install that could not build Chrome, the installer's file says it
-# comes by itself once online; the welcome does not offer it again.
-@test "state: whether Chrome is on its way by itself, as the installer's file says" {
-  [ "$(state '.apps.browserPending')" = false ]
-  echo ada >"$NOVA_BROWSER_PENDING"
-  [ "$(state '.apps.browserPending')" = true ]
-}
-
-# Settings kept its own copy of the browsers, editors and terminals to choose
-# from, and it lacked Brave Origin, which nova-default-browser sets: the
-# choices are the helpers' own lists now.
-@test "state: the default apps to choose are the helpers' own lists, Brave Origin and Zed's zeditor among them" {
-  stub brave-origin
   stub zeditor
-  stub ghostty
-  stub nova-cmd-default-browser 'echo brave-origin.desktop'
-  [ "$(state '[.apps.browsers, .apps.browser, .apps.editors, .apps.terminals]')" = '[["brave-origin"],"brave-origin",["zed"],["ghostty"]]' ]
-  # Every name a helper offers is one it sets, and nova-settings names no
-  # app's program of its own.
-  local helper name
-  for helper in nova-default-browser nova-default-editor nova-default-terminal; do
-    while IFS= read -r name; do
-      [[ $(sed -n 's/^# nova:args=\[--installed | \(.*\)\]$/|\1|/p' "$REPO_ROOT/src/cli/bin/$helper") == *"|$name|"* ]]
-    done < <(PATH=$SAFE_PATH "$SCRATCH/bin/$helper" --installed)
-  done
-  fails grep -qE 'google-chrome-stable|zen-browser|zeditor|alacritty|sublime_text' "$REPO_ROOT/src/cli/bin/nova-settings"
-}
-
-# Settings shows the editor nova-launch-editor opens: on a fresh install, with
-# no code editor, Text Editor, which comes with Nova; a code editor once one
-# is installed; the one chosen, where it is, and never one that is gone.
-@test "state: the editor shown is the one that opens, Text Editor without another" {
-  [ "$(state .apps.editor)" = '"nano"' ]
-  mkdir -p "$HOME/.local/state/nova/defaults"
-  echo helix >"$HOME/.local/state/nova/defaults/editor"
-  [ "$(state .apps.editor)" = '"nano"' ]
-  stub gnome-text-editor
-  [ "$(state '[.apps.editor, .apps.editors]')" = '["gnome-text-editor",["gnome-text-editor"]]' ]
-  stub code
-  [ "$(state '[.apps.editor, .apps.editors]')" = '["code",["code","gnome-text-editor"]]' ]
-  echo gnome-text-editor >"$HOME/.local/state/nova/defaults/editor"
-  [ "$(state .apps.editor)" = '"gnome-text-editor"' ]
-  # Settings has a name for each editor it can be shown, nano too.
-  local name
-  for name in nano $(sed -n 's/^# nova:args=\[--installed | \(.*\)\]$/\1/p' "$REPO_ROOT/src/cli/bin/nova-default-editor" | tr '|' ' '); do
-    grep -qF "\"$name\": \"" "$REPO_ROOT/src/shell/plugins/settings/Panel.qml"
-  done
-}
-
-@test "state: no fingerprint setup without a reader, or without fprintd" {
-  stub fprintd-enroll
-  stub busctl 'echo "ao 0"'
-  [ "$(state .lock.fingerprint)" = false ]
-  stub busctl 'exit 1'
-  [ "$(state .lock.fingerprint)" = false ]
-  rm "$SCRATCH/bin/fprintd-enroll"
-  stub busctl 'echo "ao 1 \"/net/reactivated/Fprint/Device/0\""'
-  [ "$(state .lock.fingerprint)" = false ]
-}
-
-@test "state: fprintd is asked once while the same USB devices are plugged in, and again when one comes" {
-  stub fprintd-enroll
-  stub busctl 'echo asked >>"$SCRATCH/busctl-calls"; echo "ao 1 \"/net/reactivated/Fprint/Device/0\""'
-  mkdir -p "$NOVA_USB_PATH/1-1"
-  echo 06cb >"$NOVA_USB_PATH/1-1/idVendor"
-  echo 00f9 >"$NOVA_USB_PATH/1-1/idProduct"
-  [ "$(state .lock.fingerprint)" = true ]
-  [ "$(state .lock.fingerprint)" = true ]
-  [ "$(wc -l <"$SCRATCH/busctl-calls")" -eq 1 ]
-  touch -d '2 hours ago' "$XDG_RUNTIME_DIR/nova/fingerprint-reader"
-  [ "$(state .lock.fingerprint)" = true ]
-  [ "$(wc -l <"$SCRATCH/busctl-calls")" -eq 1 ]
-  # A reader taken away: another device list, asked again.
-  stub busctl 'echo asked >>"$SCRATCH/busctl-calls"; echo "ao 0"'
-  rm -r "$NOVA_USB_PATH/1-1"
-  [ "$(state .lock.fingerprint)" = false ]
-  [ "$(state .lock.fingerprint)" = false ]
-  [ "$(wc -l <"$SCRATCH/busctl-calls")" -eq 2 ]
-  # None is kept for a minute: fprintd only just started may not have found
-  # its reader yet.
-  touch -d '2 minutes ago' "$XDG_RUNTIME_DIR/nova/fingerprint-reader"
-  [ "$(state .lock.fingerprint)" = false ]
-  [ "$(wc -l <"$SCRATCH/busctl-calls")" -eq 3 ]
-  [ "$(state .lock.fingerprint)" = false ]
-  [ "$(wc -l <"$SCRATCH/busctl-calls")" -eq 3 ]
-  # No answer from fprintd is not kept.
-  stub busctl 'echo asked >>"$SCRATCH/busctl-calls"; exit 1'
-  mkdir -p "$NOVA_USB_PATH/1-2"
-  echo 1d6b >"$NOVA_USB_PATH/1-2/idVendor"
-  echo 0002 >"$NOVA_USB_PATH/1-2/idProduct"
-  [ "$(state .lock.fingerprint)" = false ]
-  [ "$(state .lock.fingerprint)" = false ]
-  [ "$(wc -l <"$SCRATCH/busctl-calls")" -eq 5 ]
+  stub foot
+  stub nova-cmd-default-browser 'echo firefox.desktop'
+  [ "$(state apps '[.browser, .browsers, .editor, .editors, .terminals]')" = '["firefox",["firefox"],"zeditor",["zed"],["foot"]]' ]
 }
 
 @test "state: this computer, named the way its maker names it" {
-  echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
-  echo 20Y4S0ER00 >"$NOVA_DMI_PATH/product_name"
-  echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
-  [ "$(state '[.about.model, .about.vendor]')" = '["ThinkPad P1 Gen 4i","LENOVO"]' ]
-  echo "None" >"$NOVA_DMI_PATH/product_version"
-  echo "Legion 5 15ACH6H" >"$NOVA_DMI_PATH/product_name"
-  [ "$(state .about.model)" = '"Legion 5 15ACH6H"' ]
-  # Another maker keeps a revision in product_version: not the name.
-  echo Framework >"$NOVA_DMI_PATH/sys_vendor"
-  echo A6 >"$NOVA_DMI_PATH/product_version"
-  echo "Laptop 13 (AMD Ryzen 7040Series)" >"$NOVA_DMI_PATH/product_name"
-  [ "$(state .about.model)" = '"Laptop 13 (AMD Ryzen 7040Series)"' ]
+  name() { # <vendor> <name> <version>
+    echo "$1" >"$NOVA_DMI_PATH/sys_vendor"
+    echo "$2" >"$NOVA_DMI_PATH/product_name"
+    echo "$3" >"$NOVA_DMI_PATH/product_version"
+    state about .computer
+  }
+  [ "$(name LENOVO 20Y4S0ER00 "ThinkPad P1 Gen 4i")" = '"Lenovo ThinkPad P1 Gen 4i"' ]
+  [ "$(name Framework "Laptop 13 (AMD Ryzen 7040Series)" A6)" = '"Framework Laptop 13 (AMD Ryzen 7040Series)"' ]
+  [ "$(name HP "HP EliteBook 840 G8" "")" = '"HP EliteBook 840 G8"' ]
+  [ "$(name "Dell Inc." "XPS 13 9310" "")" = '"Dell XPS 13 9310"' ]
+  [ "$(name "ASUSTeK COMPUTER INC." "ROG Zephyrus G14" "1.0")" = '"ASUS ROG Zephyrus G14"' ]
+  # One put together at home.
+  echo "Gigabyte Technology Co., Ltd." >"$NOVA_DMI_PATH/board_vendor"
+  echo "B650 AORUS ELITE" >"$NOVA_DMI_PATH/board_name"
+  [ "$(name "To Be Filled By O.E.M." "To Be Filled By O.E.M." "")" = '"Gigabyte B650 AORUS ELITE"' ]
 }
 
-@test "state: About's processor, memory, name and release come from the stand-ins when they are given" {
-  # tools/screenshots shows a computer of its own, never the one it runs on.
-  mkdir -p "$SCRATCH/proc/sys/kernel"
-  printf 'processor\t: 0\nmodel name\t: Example(R) Chip(TM) CPU @ 2.0GHz\n' >"$SCRATCH/proc/cpuinfo"
-  printf 'MemTotal:       1024 kB\n' >"$SCRATCH/proc/meminfo"
-  echo picture >"$SCRATCH/proc/sys/kernel/hostname"
-  echo '# nova-release: v1.0.0-rc.9' >"$SCRATCH/repo"
-  echo '# arch-date: 2026/11/01' >"$SCRATCH/mirrorlist"
-  export NOVA_PROC=$SCRATCH/proc NOVA_REPOFILE=$SCRATCH/repo NOVA_MIRRORLIST=$SCRATCH/mirrorlist
-  [ "$(state '[.about.cpu, .about.memory, .about.hostname, .about.release, .about.archDate]')" = \
-    '["Example Chip",1048576,"picture","v1.0.0-rc.9","2026/11/01"]' ]
+@test "state: About's versions, processor, graphics and memory" {
+  stub pacman '[[ $1 == -Q ]] && printf "nova 2.0.0rc.1-1\nhyprland 1:0.57.2-3.1\n"; exit 1'
+  stub lspci 'cat <<LIST
+00:02.0 "VGA compatible controller" "Intel Corporation" "TigerLake-H GT1 [UHD Graphics]" -r01 "Lenovo" "Device 22e4"
+01:00.0 "3D controller" "NVIDIA Corporation" "TU117GLM [T1200 Laptop GPU]" -ra1 "Lenovo" "Device 22e4"
+03:00.0 "VGA compatible controller" "Advanced Micro Devices, Inc. [AMD/ATI]" "Phoenix1 [Radeon 780M]" -rdd "Lenovo" "Device 50d0"
+00:1f.3 "Audio device" "Intel Corporation" "Tiger Lake-H HD Audio Controller" -r11 "Lenovo" "Device 22e4"
+LIST'
+  cat >"$NOVA_PACMAN_LOG" <<'LOG'
+[2026-11-01T10:00:00+0100] [PACMAN] starting full system upgrade
+[2026-12-30T10:00:00+0100] [PACMAN] starting full system upgrade
+[2026-12-31T10:00:00+0100] [ALPM] installed foot (1.0-1)
+LOG
+  [ "$(state about '[.version, .packages, .system, .updated]')" = '["2.0.0rc.1",{"hyprland":"0.57.2"},"CachyOS","2026-12-30"]' ]
+  [ "$(state about '[.cpu, .memory, .hostname]')" = '["Example Chip",1048576,"sundial"]' ]
+  [ "$(state about .gpu)" = '["Intel UHD Graphics","NVIDIA T1200 Laptop GPU","AMD Radeon 780M"]' ]
 }
 
-@test "state: a part that stumbles halfway still gives what it has, and the rest is whole" {
-  stub df 'exit 1'
-  echo "ThinkPad P1 Gen 4i" >"$NOVA_DMI_PATH/product_version"
-  echo LENOVO >"$NOVA_DMI_PATH/sys_vendor"
-  [ "$(state .about.model)" = '"ThinkPad P1 Gen 4i"' ]
-  [ "$(state .bar.transparent)" = true ]
-}
+# ---- opening
 
-@test "state: the radios, once each, switched off or not" {
-  [ "$(state .radios)" = '[]' ]
-  local i=0 type
-  for type in wlan bluetooth bluetooth wwan; do
-    mkdir -p "$NOVA_RFKILL_PATH/rfkill$i"
-    echo "$type" >"$NOVA_RFKILL_PATH/rfkill$i/type"
-    i=$((i + 1))
-  done
-  [ "$(state .radios)" = '["bluetooth","wlan","wwan"]' ]
-}
-
-@test "state: Firmware is offered only where fwupd is" {
-  [ "$(state .updates.firmware)" = false ]
-  stub fwupdmgr
-  [ "$(state .updates.firmware)" = true ]
-}
-
-@test "state: Bluetooth LE as nova bluetooth le has it, or null where it cannot say" {
-  [ "$(state .bluetooth)" = null ]
-  stub nova-bluetooth-le '[[ $* == "--json" ]] && echo "{\"le\":false}"'
-  [ "$(state .bluetooth)" = '{"le":false}' ]
-}
-
-@test "open: a known page goes to the shell, an unknown one is refused" {
+@test "open: a page goes to the shell, an unknown one is refused, naming those there are" {
   stub nova-shell 'echo "$*" >"$HOME/summoned"'
   nova-settings battery
   [ "$(<"$HOME/summoned")" = 'shell summon nova.settings {"page":"battery"}' ]
@@ -565,6 +309,7 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(<"$HOME/summoned")" = 'shell summon nova.settings {"page":""}' ]
   run nova-settings frobnicate
   [ "$status" -eq 2 ]
+  [[ $output == *"the pages are: wifi bluetooth "* ]]
 }
 
 @test "idle lock: reads, sets in minutes, never, and refuses nonsense" {
@@ -583,20 +328,6 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(jq -c .bar.layout.right "$HOME/.config/nova/shell.json" | jq length)" -gt 0 ]
 }
 
-@test "idle: an older shell.json with the screensaver's time in it is read without a word, that time ignored, and dropped at the next change" {
-  stub nova-shell
-  mkdir -p "$HOME/.config/nova"
-  echo '{"version":1,"idle":{"screensaver":120,"lock":600,"screenOff":240,"screenOffOnBattery":30}}' >"$HOME/.config/nova/shell.json"
-  nova-settings state >"$SCRATCH/state" 2>"$SCRATCH/said"
-  [ ! -s "$SCRATCH/said" ]
-  [ "$(jq -c .lock "$SCRATCH/state")" = '{"seconds":600,"screenOff":240,"screenOffOnBattery":30,"fingerprint":false}' ]
-  [ "$(nova-idle-lock 2>&1)" = "10 min" ]
-  [ "$(nova-idle-screen-off 2>&1)" = $'plugged in  4 min\non battery  1 min' ]
-  # A change drops it, and keeps the rest of the file as it is.
-  nova-idle-lock 5 >/dev/null
-  [ "$(jq -c .idle "$HOME/.config/nova/shell.json")" = '{"lock":300,"screenOff":240,"screenOffOnBattery":30}' ]
-}
-
 # How long the screen stays on under the lock, by the power source.
 @test "idle screen-off: Nova's times, five minutes plugged in and one on battery, a user's shell.json without them too" {
   [ "$(nova-idle-screen-off)" = $'plugged in  5 min\non battery  1 min' ]
@@ -613,7 +344,7 @@ state() { nova-settings state | jq -c "$1"; }
   [ "$(nova-idle-screen-off plugged-in never)" = "Plugged in, the screen stays on under the lock." ]
   [ "$(jq -c '[.idle.screenOff, .idle.screenOffOnBattery, .idle.lock]' "$HOME/.config/nova/shell.json")" = '[0,120,300]' ]
   [ "$(nova-idle-screen-off)" = $'plugged in  never\non battery  2 min' ]
-  [ "$(state '[.lock.screenOff, .lock.screenOffOnBattery]')" = '[0,120]' ]
+  [ "$(state lock '[.screenOff, .screenOffOnBattery]')" = '[0,120]' ]
   nova-idle-screen-off plugged-in 10
   [ "$(nova-idle-screen-off)" = $'plugged in  10 min\non battery  2 min' ]
 }

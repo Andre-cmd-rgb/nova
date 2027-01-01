@@ -207,21 +207,25 @@ ShellRoot {
     })
   }
 
-  // The row a search opened (its found) hides them as a row lit does.
+  // The row a search opened (its found) hides them as a row lit
+  // does, and is lit itself, inside the frame.
   function found() {
     check(true, "unlit, they are back")
     printer.found = true
     const cut = () => cutsOf(listed)
-    waiter.when(() => !cut()[0].visible && !cut()[1].visible, "a row a search opened hides the hairlines next to it", () => {
-      check(true, "a row a search opened hides the hairlines next to it")
+    const light = group(listed).children.find(c => c.objectName === "found")
+    waiter.when(() => !cut()[0].visible && !cut()[1].visible && light.opacity === 1, "a row a search opened is lit, without the hairlines next to it", () => {
+      const at = light.mapToItem(printer, 0, 0)
+      check(at.x >= 0 && at.y >= 0 && at.x + light.width <= printer.width && at.y + light.height <= printer.height, "inside the row")
       printer.found = false
-      waiter.when(() => cut().every(h => h.visible), "and they are back after", finished)
+      waiter.when(() => cut().every(h => h.visible) && !light.visible, "and they are back after", () => {
+        listed.found = true
+        waiter.when(() => light.opacity === 1, "a section a search opened is lit", () => {
+          check(light.width === group(listed).width && light.height === group(listed).height, "all of it")
+          console.log("DONE")
+          Qt.quit()
+        })
+      })
     })
-  }
-
-  function finished() {
-    check(true, "and they are back after")
-    console.log("DONE")
-    Qt.quit()
   }
 }

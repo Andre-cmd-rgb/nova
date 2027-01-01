@@ -1,0 +1,95 @@
+import QtQuick
+import qs.Commons
+import qs.Ui
+import "../../Commons/IdleTimes.js" as IdleTimes
+
+// Settings' Lock Screen: the password and the fingers that open it, when it
+// locks, and when the screen goes dark under the lock. `{"sheet":
+// "password"}` opens it at the password.
+Column {
+  id: root
+
+  property var info: ({})
+  property var sections: ({})
+  property var run: null
+  property var args: ({})
+  property Item overlayParent: null
+
+  readonly property bool battery: (sections.has || {}).battery === true
+  onArgsChanged: if (args.sheet === "password") passwordSheet.open()
+
+  spacing: Style.space(22)
+
+  // One of the lock's times to dark: <key> of the state's, <side> for the
+  // command that sets it.
+  component ScreenOff: ButtonGroup {
+    required property string key
+    required property string side
+    readonly property int seconds: IdleTimes.seconds(root.info[key], key)
+    options: IdleTimes.choices([1, 2, 5, 10], seconds)
+    value: IdleTimes.chosen(seconds)
+    onChanged: value => root.run(["nova-idle-screen-off", side, value], { [key]: value === "never" ? 0 : Number(value) * 60 })
+  }
+
+  PasswordSheet {
+    id: passwordSheet
+    parent: root.overlayParent
+    anchors.fill: parent
+    z: 100
+    onChanged: saved.restart()
+  }
+
+  Section {
+    Line {
+      label: "Password"
+      detail: saved.running ? "Changed" : ""
+      Button {
+        text: "Change…"
+        bordered: true
+        tabStop: true
+        onClicked: passwordSheet.open()
+      }
+      Timer { id: saved; interval: 3000 }
+    }
+  }
+
+  FingerprintSettings {
+    visible: root.info.fingerprint === true
+    overlayParent: root.overlayParent
+  }
+
+  Section {
+    title: "LOCK WHEN UNUSED FOR"
+    ButtonGroup {
+      id: after
+      readonly property int seconds: IdleTimes.seconds(root.info.seconds, "lock")
+      options: IdleTimes.choices([1, 2, 5, 10, 15, 30], seconds)
+      value: IdleTimes.chosen(seconds)
+      onChanged: value => root.run(["nova-idle-lock", value], { seconds: value === "never" ? 0 : Number(value) * 60 })
+    }
+    footer: Caption {
+      width: parent.width
+      visible: after.seconds <= 0
+      text: "The screen stays on until you lock it."
+    }
+  }
+
+  Section {
+    title: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
+    visible: !root.battery
+    ScreenOff { key: "screenOff"; side: "plugged-in" }
+  }
+
+  Section {
+    title: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
+    visible: root.battery
+    Line {
+      label: "Plugged in"
+      ScreenOff { key: "screenOff"; side: "plugged-in" }
+    }
+    Line {
+      label: "On battery"
+      ScreenOff { key: "screenOffOnBattery"; side: "battery" }
+    }
+  }
+}

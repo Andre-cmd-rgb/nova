@@ -1,82 +1,71 @@
 #!/usr/bin/env bats
 
-# nova-display-text-size: the one text size, written to the shell's
-# shell.toml (its [font] base-size, the rest of the file left as it was),
-# GTK's text-scaling-factor and foot's font size. gsettings, nova-session-pgrep and the
-# notification are stubs; GTK's settings are $SCRATCH/gsettings.
+# nova-display-text-size: the one text size, in the shell's settings and, in
+# Nova's own settings database, GTK's.
 
 load ../test_helper
 
 setup() {
   setup_scratch
-  export HOME=$SCRATCH/home CALLS=$SCRATCH/calls XDG_RUNTIME_DIR=$SCRATCH/run
-  mkdir -p "$SCRATCH/bin" "$HOME/.config/nova" "$HOME/.config/foot" "$XDG_RUNTIME_DIR"
-  printf '[main]\nfont=monospace:size=9\npad=8x8\n' >"$HOME/.config/foot/foot.ini"
-  echo "font-name 'Adwaita Sans 11'" >"$SCRATCH/gsettings"
-  cat >"$SCRATCH/bin/gsettings" <<'STUB'
-#!/bin/bash
-echo "gsettings $*" >>"$CALLS"
-case $1 in
-  get) value=$(sed -n "s/^$3 //p" "$SCRATCH/gsettings"); [[ -n $value ]] && echo "$value" || echo 1.0 ;;
-esac
-STUB
-  printf '#!/bin/bash\n[[ -e %s/foot-up ]]\n' "$SCRATCH" >"$SCRATCH/bin/nova-session-pgrep"
-  printf '#!/bin/bash\necho "notify $*" >>"%s"\necho 42\n' "$CALLS" >"$SCRATCH/bin/nova-notification-send"
-  chmod +x "$SCRATCH/bin"/*
-  export PATH="$SCRATCH/bin:$PATH"
+  export HOME=$SCRATCH/home CALLS=$SCRATCH/calls DCONF_PROFILE=/usr/share/nova/dconf/profile
+  unset DISPLAY
+  mkdir -p "$SCRATCH/bin" "$HOME/.config/nova"
+  stub gsettings 'echo "gsettings $*" >>"$CALLS"; [[ $1 != get ]] || echo "'"'Source Sans 3 11'"'"'
+  stub nova-theme-apply 'echo "nova-theme-apply $*" >>"$CALLS"'
+  export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
 }
 
 teardown() { teardown_scratch; }
 
-size() { "$REPO_ROOT/src/cli/bin/nova-display-text-size" "$@"; }
+stub() { # name body
+  printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1"
+  chmod +x "$SCRATCH/bin/$1"
+}
+
+size() { nova-display-text-size "$@"; }
 toml() { cat "$HOME/.config/nova/shell.toml"; }
 
-@test "a size is the shell's base size, GTK's factor on a whole point, and foot's points" {
+@test "a size is the shell's base size, and GTK's factor on a whole point, which the terminals take" {
+  [ "$(size)" = "12 px" ]
   size 16
   [ "$(toml)" = $'[font]\nbase-size = 16' ]
-  grep -qx 'gsettings set org.gnome.desktop.interface text-scaling-factor 1.3636' "$CALLS"
-  grep -qx 'font=monospace:size=12' "$HOME/.config/foot/foot.ini"
-  grep -qx 'pad=8x8' "$HOME/.config/foot/foot.ini"
-  size 13
-  grep -qx 'font=monospace:size=10' "$HOME/.config/foot/foot.ini"
+  [ "$(size)" = "16 px" ]
+  [ "$(tail -n 2 "$CALLS")" = 'gsettings set org.gnome.desktop.interface text-scaling-factor 1.3636
+nova-theme-apply terminals' ]
+}
+
+@test "the usual size, or reset, takes it all out again" {
+  for usual in 12 reset; do
+    printf '[font]\nbase-size = 14\nfamily = "Inter"\n' >"$HOME/.config/nova/shell.toml"
+    size "$usual"
+    [ "$(toml)" = $'[font]\nfamily = "Inter"' ]
+    [ "$(tail -n 2 "$CALLS" | head -n 1)" = 'gsettings reset org.gnome.desktop.interface text-scaling-factor' ]
+  done
+}
+
+@test "other desktops' apps keep their size" {
+  DCONF_PROFILE='' size 16
+  [ "$(size)" = "16 px" ]
+  [ ! -e "$CALLS" ]
 }
 
 @test "the base size goes where [font] has it, or at the end of [font], and nothing else moves" {
   printf '# mine\n[bar]\nheight = 30\n\n[font]\nfamily = "Inter"\nbase-size = 12 # was\n\n[osd]\nwide = true\n' >"$HOME/.config/nova/shell.toml"
   size 14
   [ "$(toml)" = $'# mine\n[bar]\nheight = 30\n\n[font]\nfamily = "Inter"\nbase-size = 14\n\n[osd]\nwide = true' ]
-  printf '[font]\nfamily = "Inter"\n[osd]\nwide = true' >"$HOME/.config/nova/shell.toml"
+  printf '[font]\nfamily = "Inter"\n\n[osd]\nwide = true' >"$HOME/.config/nova/shell.toml"
   size 15
-  [ "$(toml)" = $'[font]\nfamily = "Inter"\nbase-size = 15\n[osd]\nwide = true' ]
+  [ "$(toml)" = $'[font]\nfamily = "Inter"\nbase-size = 15\n\n[osd]\nwide = true' ]
   printf '[bar]\nheight = 30\n' >"$HOME/.config/nova/shell.toml"
   size 10
   [ "$(toml)" = $'[bar]\nheight = 30\n\n[font]\nbase-size = 10' ]
 }
 
-@test "with no size it says the size and GTK's factor" {
-  printf '[font]\nbase-size = 14\n' >"$HOME/.config/nova/shell.toml"
-  run size
-  [ "$output" = $'text size: 14 px\ngtk text-scaling-factor: 1.0' ]
-  rm "$HOME/.config/nova/shell.toml"
-  run size
-  [ "$output" = $'text size:  px\ngtk text-scaling-factor: 1.0' ]
-}
-
-@test "reset takes the base size out and GTK and foot back to theirs" {
-  printf '[font]\nbase-size = 14\nfamily = "Inter"\n' >"$HOME/.config/nova/shell.toml"
-  sed -i 's/size=9/size=11/' "$HOME/.config/foot/foot.ini"
-  size reset
-  [ "$(toml)" = $'[font]\nfamily = "Inter"' ]
-  grep -qx 'gsettings reset org.gnome.desktop.interface text-scaling-factor' "$CALLS"
-  grep -qx 'font=monospace:size=9' "$HOME/.config/foot/foot.ini"
-}
-
-@test "with foot open, one notification says so, replaced on the next change" {
-  touch "$SCRATCH/foot-up"
+@test "a shell.toml kept elsewhere stays a link to it" {
+  ln -s "$SCRATCH/dotfiles.toml" "$HOME/.config/nova/shell.toml"
   size 14
-  size 15
-  [ "$(grep '^notify' "$CALLS")" = 'notify New terminal windows use the new text size -p
-notify New terminal windows use the new text size -r 42 -p' ]
+  [ -L "$HOME/.config/nova/shell.toml" ]
+  [ "$(<"$SCRATCH/dotfiles.toml")" = $'[font]\nbase-size = 14' ]
 }
 
 @test "a size out of range, or anything else, is refused" {

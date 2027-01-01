@@ -1,0 +1,55 @@
+# Settings
+
+One window over the commands Nova already has. It keeps no settings of its
+own: `nova-settings state` says what is set, a change is the command a person
+would run, and the state is read again after it.
+
+## A page
+
+`pages.json` lists the pages, in the sidebar's order:
+
+| Field | |
+|---|---|
+| `id` | `nova settings <id>` opens it |
+| `label`, `icon` | as the sidebar shows it |
+| `group` | pages with the same number stand together |
+| `views` | the page's parts, each `<name>.qml` in this folder, one under another |
+| `sections` | what of `nova-settings state` it shows; only that is read while it is open |
+| `when` | what this computer must have: a key of the state's `has`, or `!key` for what it must not |
+| `service` | the plugin whose service must be on |
+| `words` | what else people call it, for the search |
+
+## A view
+
+An item whose height follows from its width, made when its page opens and
+destroyed when it closes. It names no window and no page. Right after it is
+made it is given those of these properties it has; bind to them rather than
+read them in `Component.onCompleted`:
+
+| Property | |
+|---|---|
+| `property var info: ({})` | its section of the state: the page's first, or the one it names with `readonly property string section: "nightlight"`. `{}` where it could not be read: the page says so |
+| `property var run: null` | `run(argv, changes)` runs a command. `changes` is what it sets, by path in `info` (`{"limit.on": true}`), or from the top of the state with a slash (`{"/bar.shown": []}`): it shows at once, and goes again if the command fails, which is said under the section it was made in |
+| `property var reread: null` | `reread()` reads the page's sections again, after a change made without `run` |
+| `property var sections: ({})` | all the page's sections by name, and `has` |
+| `property var args: ({})` | what Settings was opened with: `{"page": "printers", "printer": "Office"}` |
+| `property var shell: null` | for `shell.serviceFor(id)` and `shell.appLibrary` |
+| `property Item overlayParent: null` | the `parent` of a `SettingsSheet`, which goes over the whole window |
+| `width` | |
+
+A view that starts a Bluetooth scan has `signal discoveryStarted()`; Settings
+stops the scan once the page is gone.
+
+It is made of `Section`, with a `title` in capitals, holding `Line`, `Toggle`
+and `Block` rows; a note or an adding button is the section's `footer`.
+Details and questions go in a `SettingsSheet`, and why something the view ran
+itself failed in a `Failure`. Sections stand `Style.space(22)` apart.
+
+The search reads titles, labels, details and options written as plain text in
+the QML (`SettingsSearch.js`). A view whose rows come as it runs names a
+command that lists them as JSON: `property var searchCommand: ["nova-shortcuts", "--json"]`.
+
+## A section of the state
+
+`read_<section>` in `nova-settings` prints it as JSON. What it cannot read it
+says with `ask "the fonts" <command>`, and gives the rest.

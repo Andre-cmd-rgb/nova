@@ -1,0 +1,212 @@
+// stub: bin/nova-settings nova-settings
+// stub: bin/nova-bar refusing
+// stub: bin/nova-power-profile nova-power-profile
+// stub: bin/nova-battery nova-battery
+// stub: bin/nova-shortcuts nova-shortcuts
+// stub: bin/nova-theme backgrounds
+// warns: NoSuchView
+import QtQuick
+import QtTest
+import Quickshell
+import Quickshell.Io
+import "plugins/settings" as Settings
+import "lib"
+
+// Settings' window: the pages this computer has a use for; a page opened
+// with what nova-settings says and, the next time, with what it said last;
+// a change that fails, said under the section it was made in; what could not
+// be read, said on the page; the search, from any key that types to the row
+// it opens, lit; and the displays read again as they change.
+ShellRoot {
+  id: test
+
+  readonly property string home: Quickshell.env("HOME")
+  property bool hidden: false
+
+  function same(got, want, what) {
+    const ok = JSON.stringify(got) === JSON.stringify(want)
+    console.log((ok ? "ok   " : "FAIL ") + what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+  }
+
+  Waiter { id: waiter; seconds: 5 }
+
+  // For its clicks and keys.
+  TestCase { id: hand; name: "hand"; when: false }
+
+  FileView { id: stateFile; path: test.home + "/settings-state.json"; printErrors: false; blockWrites: true }
+  FileView { id: refusals; path: test.home + "/refusals"; blockWrites: true; printErrors: false }
+  FileView { id: reads; path: test.home + "/state-reads"; printErrors: false; blockAllReads: true }
+
+  QtObject { id: hyprland; signal rawEvent(var event) }
+
+  Settings.Panel {
+    id: settings
+    shell: ({ serviceFor: id => id === "nova.notifications" ? {} : null, hide: id => { test.hidden = true }, appLibrary: null })
+  }
+
+  readonly property var whole: ({
+    has: { wifi: false, bluetooth: false, battery: false, firmware: false },
+    bar: { transparent: true, widgets: [{ id: "nova.cpu", name: "CPU" }], shown: [], hiddenTray: [], hiddenTrayNames: {} },
+    lock: { seconds: 300, screenOff: 300, screenOffOnBattery: 60, fingerprint: false },
+    apps: { browser: "firefox", browsers: ["firefox"], editor: "", editors: [], terminal: "", terminals: [] },
+    about: { version: "2.0.0", computer: "Test" }, displays: { displays: [], pending: null }, nightlight: {}, doNotDisturb: {}
+  })
+
+  function all(item, match) {
+    let found = match(item) ? [item] : []
+    for (const child of item.children) found = found.concat(all(child, match))
+    return found
+  }
+
+  function window() {
+    return settings.data.find(part => part && part.contentItem !== undefined)
+  }
+
+  function shown(match) {
+    return all(window().contentItem, item => item.visible && match(item))[0] || null
+  }
+
+  function row(label) {
+    return shown(item => item.settingsRow === true && item.label === label)
+  }
+
+  function text(words) {
+    return shown(item => String(item.text || "").indexOf(words) >= 0 && item.font !== undefined)
+  }
+
+  function readCount() {
+    reads.reload()
+    return (reads.text() || "").split("\n").filter(Boolean)
+  }
+
+  // A turn later: Quickshell takes Qt.quit() only once the shell is up.
+  Component.onCompleted: Qt.callLater(begin)
+
+  function begin() {
+    stateFile.setText(JSON.stringify(whole))
+    settings.open(JSON.stringify({ page: "bar" }))
+    waiter.when(() => row("Transparent") && settings.pages.every(page => page.id !== "wifi"), "a page opens once it is read", () => {
+      const ids = settings.pages.map(page => page.id)
+      same([ids.indexOf("bluetooth"), ids.indexOf("battery"), ids.indexOf("power") > 0], [-1, -1, true], "only the pages this computer has a use for")
+      same(row("Transparent").checked, true, "with what is set")
+      same(readCount().every(line => line === "state has bar"), true, "and only its sections are read")
+      again()
+    })
+  }
+
+  function again() {
+    settings.close()
+    settings.open("{}")
+    same(settings.page, settings.pages[0].id, "opened with no page, it is at the first")
+    settings.open(JSON.stringify({ page: "bar" }))
+    same(row("Transparent") !== null, true, "a page read before is there at once")
+    fails()
+  }
+
+  function fails() {
+    refusals.setText("1\n")
+    const section = part => { while (part && part.framed === undefined) part = part.parent; return part }
+    const said = () => text("That did not work")
+    const top = label => row(label).mapToItem(null, 0, 0).y
+    waiter.when(() => top("CPU") > top("Transparent"), "its rows one under another", () => {
+      hand.mouseClick(row("CPU"))
+      same(row("CPU").checked, true, "a click shows the change at once")
+      waiter.when(() => row("CPU") && !row("CPU").checked && said() && section(said()) === section(row("CPU"))
+        && said().mapToItem(null, 0, 0).y > top("CPU"), "one that fails goes back, and says so under its section", () => {
+        const before = readCount().length
+        settings.close()
+        settings.open(JSON.stringify({ page: "bar" }))
+        waiter.when(() => readCount().length > before && row("Transparent"), "opened again", () => {
+          same(text("That did not work"), null, "Settings has forgotten it")
+          unread()
+        })
+      })
+    })
+  }
+
+  function unread() {
+    const broken = Object.assign({}, whole)
+    delete broken.apps
+    stateFile.setText(JSON.stringify(broken))
+    settings.page = "apps"
+    waiter.when(() => row("Could not read all of this page"), "a page says what it could not read", () => {
+      same(row("Web browser") !== null, true, "and shows its rows all the same")
+      same(text("That did not work"), null, "and the page left took its failure with it")
+      stateFile.setText(JSON.stringify(whole))
+      hand.mouseClick(shown(item => item.text === "Try Again" && item.clicked !== undefined))
+      waiter.when(() => !row("Could not read all of this page"), "until it can", leaving)
+    })
+  }
+
+  // Pages in turn, each gone as the next one comes, and one with a part
+  // that is not there, which shows the rest.
+  function leaving() {
+    const page = shown(item => item.viewOf !== undefined)
+    const left = ["shortcuts", "lock", "about", "apps"]
+    const next = () => {
+      if (left.length === 0) return lacking(page)
+      const id = left.shift()
+      settings.page = id
+      waiter.when(() => page.wanted === id && page.views.length === 1 && page.views[0] !== null
+        && page.children.filter(child => child.visible && child.height > 0).length === 2, id + " opens, alone under its title",
+        () => id === "lock" ? sheet(next) : next())
+    }
+    next()
+  }
+
+  function sheet(next) {
+    const change = shown(item => item.text === "Change…" && item.clicked !== undefined)
+    change.forceActiveFocus()
+    change.clicked()
+    const open = shown(item => item.opened === true && item.canceled !== undefined)
+    same([settings.press({ key: Qt.Key_T, text: "t", modifiers: Qt.NoModifier }), settings.query], [false, ""], "with a sheet up, no key starts a search")
+    open.canceled()
+    same(change.activeFocus, true, "closed, it gives the keys back to the button")
+    waiter.when(() => !open.visible, "and goes", next)
+  }
+
+  function lacking(page) {
+    settings.allPages = settings.allPages.concat([{ id: "lacking", label: "Lacking", icon: "", group: 9, views: ["NoSuchView", "AboutView"], sections: ["about"], words: [] }])
+    settings.page = "lacking"
+    waiter.when(() => row("Could not read all of this page") && row("Computer"), "a part that does not open takes no other with it", searching)
+  }
+
+  function searching() {
+    const keys = shown(item => item.activeFocusOnTab !== undefined && item.placeholderText === "Search").parent
+    settings.press({ key: Qt.Key_T, text: "t", modifiers: Qt.NoModifier })
+    same(settings.query, "t", "a key that types starts a search")
+    settings.query = "lock when unused"
+    const best = settings.found.rows[settings.found.best]
+    same([best.page, best.label], ["lock", "Lock when unused for"], "it finds a section")
+    keys.picked(best)
+    waiter.when(() => settings.page === "lock" && shown(item => item.objectName === "found" && item.opacity === 1), "picked, its page opens with it lit", () => {
+      same(settings.press({ key: Qt.Key_Escape, text: "", modifiers: Qt.NoModifier }), true, "Escape")
+      same([settings.query, test.hidden], ["", false], "clears the search")
+      settings.press({ key: Qt.Key_Escape, text: "", modifiers: Qt.NoModifier })
+      same(test.hidden, true, "and then closes Settings")
+      absent(keys)
+    })
+  }
+
+  function absent(keys) {
+    const gone = { page: "lock", label: "Unlock with your fingerprint", target: { kind: "row", label: "Unlock with your fingerprint", section: "" } }
+    keys.picked(gone)
+    waiter.when(() => text("is not here now"), "a row the page does not show is said so", displays)
+  }
+
+  function displays() {
+    const watch = all(settings, item => item.objectName === "displaysWatch")[0]
+    watch.source = hyprland
+    settings.page = "displays"
+    waiter.when(() => watch.active && readCount().pop() === "state has displays nightlight", "Displays reads the displays", () => {
+      const before = readCount().length
+      hyprland.rawEvent({ name: "monitoraddedv2", data: "3,DP-5,Lenovo Group Limited L27h-4A" })
+      waiter.when(() => readCount().length > before, "and again as one is plugged in", () => {
+        settings.close()
+        same(watch.active, false, "and not while Settings is closed")
+        console.log("DONE")
+        Qt.quit()
+      })
+    })
+  }
+}

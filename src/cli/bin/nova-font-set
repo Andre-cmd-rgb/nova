@@ -1,10 +1,7 @@
 #!/bin/bash
 
-# nova:summary=Set the system monospace font
+# nova:summary=Set the font of the shell, terminals and editors
 # nova:args=<font-name>
-
-# fontconfig is the one source of truth: the shell, foot and VS Code all ask for
-# "monospace", and this puts the chosen family first in that alias.
 
 set -euo pipefail
 
@@ -13,42 +10,32 @@ if (($# != 1)) || [[ -z $1 || $1 == -* ]]; then
   exit 2
 fi
 font=$1
-
-# The list is read whole before it is searched: grep -q stops at the first
-# match, and under pipefail the writer it leaves behind dies of SIGPIPE, which
-# would fail a family that is there.
 families=$(fc-list : family | tr ',' '\n')
 if ! grep -Fxq -- "$font" <<<"$families"; then
   echo "nova-font-set: no font family named '$font' (see nova font list)" >&2
   exit 1
 fi
 
-# XML-escape the name; family names may contain an ampersand. Each & in a
-# replacement escaped: bash 5.2 reads a bare one as the text matched
-# (patsub_replacement), which made < into <lt;.
-escaped=${font//&/\&amp;}
-escaped=${escaped//</\&lt;}
-escaped=${escaped//>/\&gt;}
+# The shell takes it at once; "monospace", which it asks for otherwise, it
+# would look up only as it starts.
+quoted=${font//\\/\\\\}
+nova-font-key family "\"${quoted//\"/\\\"}\""
 
-config="$HOME/.config/fontconfig/conf.d/50-nova-monospace.conf"
-mkdir -p "${config%/*}"
-cat >"$config.tmp" <<XML
-<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-<!-- Written by nova-font-set. -->
-<fontconfig>
-  <match target="pattern">
+# Everything else asks fontconfig for "monospace". That reads only the user's
+# own folder, so the file there includes one that is there while Nova's session
+# runs (nova-look.service), and other desktops keep their font.
+xml=$(sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<<"$font")
+config() { # <file> <what it holds>
+  mkdir -p "${1%/*}"
+  printf '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n<fontconfig>\n%s\n</fontconfig>\n' "$2" >"$1.tmp"
+  mv "$1.tmp" "$1"
+}
+config "${XDG_STATE_HOME:-$HOME/.local/state}/nova/look/fonts.conf" '  <match target="pattern">
     <test name="family" qual="any"><string>monospace</string></test>
-    <edit name="family" mode="prepend_first" binding="strong"><string>$escaped</string></edit>
-  </match>
-</fontconfig>
-XML
-mv "$config.tmp" "$config"
-
-# Qt caches font matches for the life of the process.
-nova-restart-shell >/dev/null 2>&1 || true
-
-if nova-session-pgrep -x foot >/dev/null; then
-  nova-notification-send "New terminal windows use $font"
+    <edit name="family" mode="prepend_first" binding="strong"><string>'"$xml"'</string></edit>
+  </match>'
+theirs=${XDG_CONFIG_HOME:-$HOME/.config}/fontconfig/conf.d/50-nova-monospace.conf
+if command -v nova-home >/dev/null && nova-home adopt "$theirs"; then
+  config "$theirs" "  <!-- The font chosen in Nova, in Nova's session only. -->
+  <include ignore_missing=\"yes\">${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/look/fonts.conf</include>"
 fi
-nova-hook font-set "$font" >/dev/null 2>&1 || true
