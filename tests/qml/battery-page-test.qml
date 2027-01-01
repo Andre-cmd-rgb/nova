@@ -8,7 +8,8 @@ import qs.Commons as Commons
 import "plugins/settings"
 
 // Settings' Battery page from a made-up record: what it says of now, the
-// chart by pointer and keys, the apps, and what each choice asks for.
+// chart by pointer and keys, the apps, and what each choice asks for. Its
+// pictures go to /tmp/nova-shots/battery.
 ShellRoot {
   id: test
 
@@ -107,16 +108,29 @@ echo "$*" >>"$HOME/stub-calls"
       const there = page.item && page.item.record.present && page.item.modes.battery
       if (!there && ++waited < 100) return
       running = false
-      test.look()
+      test.picture("today", test.look)
     }
   }
 
-  // TEMPORARY: pictures
-  Process { running: true; command: ["mkdir", "-p", "/tmp/nova-shots"] }
-  function shot(name) { paper.grabToImage(r => r.saveToFile("/tmp/nova-shots/" + name + ".png")) }
+  Process { running: true; command: ["mkdir", "-p", "/tmp/nova-shots/battery"] }
+
+  // A picture once the page has come to rest, then what comes next.
+  function picture(name, then) {
+    rest.then = () => paper.grabToImage(image => {
+      image.saveToFile("/tmp/nova-shots/battery/" + name + ".png")
+      then()
+    })
+    rest.start()
+  }
+
+  Timer {
+    id: rest
+    interval: 700
+    property var then
+    onTriggered: then()
+  }
 
   function look() {
-    shot("battery-today")
     check(shows("62%") && shows("3h 12m left"), "the charge, and the time left")
     check(shows("7.2 W  ·  1h 40m since 96%"), "the draw, and since when")
     check(shows("5h 30m") && shows("At your usual 7.1 W"), "how long a full charge lasts")
@@ -128,7 +142,7 @@ echo "$*" >>"$HOME/stub-calls"
     check(chart.activeFocusOnTab && chart.Accessible.name.indexOf("Today: 2h 30m on battery, 44%") === 0, "the chart is a Tab stop, and says what it shows")
 
     check(shows("firefox") && shows("41%") && shows("Nova") && shows("org.example.Gone"), "what used it")
-    check(shows("74%") && shows("40.5 of 54.7 Wh") && shows("144"), "health and cycles")
+    check(shows("74%") && shows("40.5 Wh, 54.7 when new") && shows("144"), "health and cycles")
     check(shows("Hibernates at 3%"), "what it does nearly empty")
 
     const modes = group("performance")
@@ -149,18 +163,13 @@ echo "$*" >>"$HOME/stub-calls"
     check(week.columns.length === 7 && week.words(2).join() === "Thursday,Not on battery", "the week, a column a day")
     check(!shows("Nova") && shows("38%"), "  and what used it then")
     page.width = 700
-    shot("battery-week")
-    last.start()
+    picture("week", end)
   }
 
-  Timer {
-    id: last
-    interval: 1000
-    onTriggered: {
-      callsFile.reload()
-      test.check(callsFile.text().indexOf("default battery balanced\n") >= 0, "the mode set is the battery's own")
-      console.log("DONE")
-      Qt.quit()
-    }
+  function end() {
+    callsFile.reload()
+    check(callsFile.text().indexOf("default battery balanced\n") >= 0, "the mode set is the battery's own")
+    console.log("DONE")
+    Qt.quit()
   }
 }

@@ -261,8 +261,9 @@ Column {
           readonly property real level: !given ? 0 : (root.weekly ? given.used : given.percent) / chart.peak
           readonly property bool charged: !root.weekly && !!given && given.plugged
 
-          x: index * chart.step
-          width: chart.step - chart.gap
+          // On whole pixels, or a bar's edge is not its track's.
+          x: Math.round(index * chart.step)
+          width: Math.round((index + 1) * chart.step - chart.gap) - x
           height: chart.height - axis.height - Style.space(4)
 
           Rectangle {
@@ -273,7 +274,7 @@ Column {
           }
           Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: column.level > 0 ? Math.max(Style.space(2), parent.height * Math.min(1, column.level)) : 0
+            height: column.level > 0 ? Math.max(Style.space(2), Math.round(parent.height * Math.min(1, column.level))) : 0
             radius: Style.smallRadius
             color: column.charged || root.weekly ? Commons.Color.accent : Commons.Color.foreground
             opacity: column.charged || root.weekly ? 1 : 0.5
@@ -514,7 +515,7 @@ Column {
       visible: root.record.present === true
       label: "Nearly empty"
       detail: "Warns at 10%"
-      Caption { text: root.hibernates ? "Hibernates at 3%" : "Sleeps at 3%" }
+      Value { text: root.hibernates ? "Hibernates at 3%" : "Sleeps at 3%" }
     }
     Choice {
       label: "Closing the lid, plugged in"
@@ -545,8 +546,8 @@ Column {
 
     Line {
       visible: root.record.health > 0
-      label: "Of its capacity when new"
-      detail: root.record.fullWh + " of " + root.record.designWh + " Wh"
+      label: "Maximum capacity"
+      detail: root.record.fullWh + " Wh, " + root.record.designWh + " when new"
       Value { text: root.record.health + "%" }
     }
     Line {
