@@ -44,7 +44,7 @@ again. Settings has a switch for widgets whose manifest says
 | `nova.system-update` | How many updates wait | click: Settings → Software Update |
 | `nova.privacy` | Which of the camera, the microphone and the screen an app uses | click: Settings → Privacy |
 | `nova.microphone` | The microphone, lit while it records | click: mute · middle: the sound panel · wheel: volume |
-| `nova.tray` | The apps' icons but those in `hidden` (`Commons/TrayKey.js`) | left, middle and wheel: the app's · right: its menu, with Quit |
+| `nova.tray` | The apps' icons but those in `hidden` (`Commons/TrayKey.js`) | left, middle and wheel: the app's · right: its menu, with Quit; once more: closes it |
 | `nova.spacer` | `size` pixels of nothing | |
 
 Super+Ctrl and a number opens a panel of the right section. In one, Tab and

@@ -179,7 +179,26 @@ ShellRoot {
         waiter.when(() => card.visible, "the menu of an icon with nothing else opens on a click", () => {
           check(told.length === 0, "a click opens the menu of an icon that has nothing else")
           widget.close()
-          waiter.when(() => !card.visible, "closed", overflow)
+          waiter.when(() => !card.visible, "closed", again)
+        })
+      })
+    })
+  }
+
+  // A menu that is open, and the click that only puts it away.
+  function again() {
+    told = []
+    click(tile("steam"), Qt.RightButton)
+    waiter.when(() => card.visible, "steam's menu", () => {
+      click(tile("steam"))
+      same([widget.menuOpen, told], [false, []], "a click on an icon whose menu is open closes it, and is not the app's")
+      waiter.when(() => !card.visible, "closed again", () => {
+        click(tile("steam"), Qt.RightButton)
+        waiter.when(() => card.visible, "steam's menu again", () => {
+          fakes = fakes.filter(item => item.id !== "steam")
+          check(!widget.menuOpen, "an app that goes takes its open menu along")
+          fakes = fakes.concat([app("steam")])
+          waiter.when(() => !card.visible && tile("steam")?.width > 0, "steam is back", overflow)
         })
       })
     })

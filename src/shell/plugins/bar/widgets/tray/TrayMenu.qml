@@ -26,6 +26,8 @@ BarPopup {
 
   property var item: null
   property var rest: []
+  // Whether it shows <rest>: an <item> that is null may be an app's that ended.
+  property bool overflow: false
   property bool wanted: false
   property int patience: 1500
   property string face: Style.font.family
@@ -48,7 +50,7 @@ BarPopup {
   // tests have their own. An entry belongs to its level's lister, so each
   // level gone into keeps one: { lister, title }, outermost first.
   readonly property QsMenuOpener firstLevel: QsMenuOpener { menu: root.item?.menu ?? null }
-  property var entries: item ? firstLevel.children : rest
+  property var entries: overflow ? rest : firstLevel.children
   property Component listerKind: Component { QsMenuOpener {} }
   property var trail: []
   readonly property var here: trail[trail.length - 1] ?? null
@@ -70,6 +72,7 @@ BarPopup {
     rewind()
     if (item !== source) widest = 0
     item = source
+    overflow = source === null
     soon.restart()
     askQuit()
   }

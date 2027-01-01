@@ -10,8 +10,9 @@ import "tray/TrayList.js" as TrayList
 // The icon of every app that asks for one, by the order of their ids. A
 // click is the app's, or opens its menu where the app does nothing with one;
 // a middle click and the wheel are the app's; a right click opens its menu
-// (TrayMenu). Icons past the room on the bar are behind a chevron, which
-// lists them. The `hidden` setting names those Settings → Menu Bar hides.
+// (TrayMenu), and any click on the icon closes it. Icons past the room on
+// the bar are behind a chevron, which lists them. The `hidden` setting names
+// those Settings → Menu Bar hides.
 BarWidget {
   id: tray
   widgetId: "nova.tray"
@@ -33,6 +34,7 @@ BarWidget {
   // ------------------------------------------------------- the clicks
 
   function act(item, button, at) {
+    if (shut(item, at)) return
     const known = deaf[nameIn(item)]
     if (button === Qt.MiddleButton) item.secondaryActivate()
     else if (button === Qt.RightButton || item.onlyMenu || known === true) openMenu(item, at)
@@ -86,11 +88,20 @@ BarWidget {
     menu.step(by)
   }
 
+  // Closes the card. Whether it was <item>'s at <at>: a second click on an
+  // icon only puts its menu away.
+  function shut(item, at) {
+    const same = menuOpen && menuAt === at && menu.item === item
+    close()
+    return same
+  }
+
+  // An app that ends, or hides its icon, takes its menu along.
+  onIconsChanged: if (menuOpen && !menu.overflow && !icons.includes(menu.item)) close()
+
   // The menu of <item>, or for null the icons that are not on the bar.
   function openMenu(item, at) {
-    const again = menuOpen && menuAt === at && menu.item === item
-    menuOpen = false
-    if (again) return
+    if (shut(item, at)) return
     menuAt = at
     menu.load(item)
     menuOpen = true
