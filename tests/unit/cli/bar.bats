@@ -128,4 +128,11 @@ STUB
   [[ $(tail -n 1 "$CALLS") == *"--dest=:1.7 /org/ayatana/applet "* ]]
   click gone ""
   [ "$status" -eq 2 ]
+  # Another app hangs, and is asked first.
+  sed -i 's#^case .*#[[ $* != *" :1.7 "* ]] || sleep 20\n&#' "$SCRATCH/bin/busctl"
+  ANSWER=ok
+  SECONDS=0
+  click chat ""
+  [ "$status" -eq 0 ]
+  ((SECONDS < 2))
 }
