@@ -206,7 +206,7 @@ def weeks(desk, trial):
     began, monotonic, mark, told = time.time(), time.monotonic(), desk.journal_end(), []
 
     def state():
-        return int(run("du", "-sk", desk.environment["HOME"] + "/.local/state", desk.environment["HOME"] + "/.cache", "-c").stdout.split()[-2]) / 1024
+        return int(run("du", "-sk", desk.environment["HOME"]).stdout.split()[0]) / 1024
 
     def look(day):
         desk.settle()
