@@ -1,122 +1,100 @@
 .pragma library
 
-// The welcome's pages, in the order they come, and which of them come on
-// this computer. The installer has asked the rest (the keyboard, the
-// account, the computer's name and time zone, a fingerprint where there is a
-// reader), so nothing here asks it again.
-//
-// A page is wanted, or not, at the moment it would come next: a network
-// that joins while the first page is read takes the Wi-Fi page away, and
-// one joined on the Wi-Fi page brings the apps. What the window knows,
-// <facts>:
-//   loaded      the state is read (nova-settings state)
-//   wifi        a Wi-Fi card
-//   onWifi      the card is on a network
-//   laptop      a battery: a computer that leaves its cable behind
-//   online      NetworkManager finds the internet
-//   portal      a network that wants a sign-in first, which a notification
-//               offers
-//   nightlight  the night light's service is on
-//   missing     Chrome's package, while there is no browser and none is
-//               coming by itself
-//   installing  nova update is installing them now
+// The welcome's pages, in order.
+var pages = ["look", "keys", "done"]
 
-var order = ["welcome", "wifi", "look", "nightlight", "apps", "keys"]
+// The keys it teaches, by their ids in data/hypr/keys.
+var keys = [
+  { id: "nova-menu", label: "Find anything", detail: "Apps, settings, a sum" },
+  { id: "terminal", label: "Open a terminal", detail: "Windows share the screen by themselves" },
+  { id: "float-or-tile", label: "Float a window", detail: "Press it again to put it back" },
+  { id: "close-window", label: "Close a window", detail: "The one you are in" },
+  { id: "lock-screen", label: "Lock the screen", detail: "Your password brings you back" }
+]
 
-var pages = {
-  welcome: { title: "Welcome to Nova", icon: "" },
-  wifi: { title: "Wi-Fi", icon: "󰖩" },
-  look: { title: "Appearance", icon: "󰸌" },
-  nightlight: { title: "Night Light", icon: "󰔎" },
-  apps: { title: "Apps", icon: "󰀻" },
-  keys: { title: "Keyboard Shortcuts", icon: "󰌌" }
+// What each id's keys are called, until nova-shortcuts says what they are now.
+var usual = {
+  "nova-menu": ["Super", "Space"], "terminal": ["Super", "Return"], "float-or-tile": ["Super", "T"],
+  "close-window": ["Super", "W"], "lock-screen": ["Super", "Ctrl", "L"],
+  "search-shortcuts": ["Super", "K"], "system-menu": ["Super", "Esc"]
 }
 
-// The Wi-Fi comes without the internet, and on a laptop installed on a
-// cable that is still in, which has no Wi-Fi network for when it is out.
-function wanted(id, facts) {
-  facts = facts || {}
-  switch (id) {
-  case "wifi": return facts.wifi === true && facts.portal !== true
-    && (facts.online !== true || (facts.laptop === true && facts.onWifi !== true))
-  case "nightlight": return facts.nightlight === true
-  case "apps": return facts.installing === true || (facts.online === true && (facts.missing || []).length > 0)
-  default: return order.indexOf(id) >= 0
+// The caps of each of those ids, from the answer of nova-shortcuts --json.
+// One turned off, or no answer, leaves the usual ones.
+function caps(text) {
+  var found = Object.assign({}, usual)
+  try {
+    JSON.parse(text).shortcuts.forEach(function (s) {
+      if (usual[s.id] && s.state !== "off" && s.caps.length > 0) found[s.id] = s.caps
+    })
+  } catch (e) {
+    // The usual ones.
   }
+  return found
 }
 
-// The page after <from>, or "" after the last.
-function next(from, facts) {
-  for (var i = order.indexOf(from) + 1; i < order.length; i++)
-    if (wanted(order[i], facts)) return order[i]
+// As data/hypr/rules.lua tags them, and the other desktops' own.
+var terminals = /^(alacritty|kitty|com\.mitchellh\.ghostty|foot|org\.codeberg\.dnkl\.foot|(org\.wezfurlong\.)?wezterm|org\.nova\..*|org\.kde\.konsole|org\.gnome\.(console|terminal|ptyxis))$/i
+
+// The key whose work an event of Hyprland's is, by its id, or "".
+function tried(event, data) {
+  data = String(data)
+  switch (event) {
+  case "openlayer": return data === "nova-menu" ? "nova-menu" : ""
+  case "openwindow": return terminals.test(data.split(",")[2] || "") ? "terminal" : ""
+  case "changefloatingmode": return "float-or-tile"
+  case "closewindow": return "close-window"
+  }
   return ""
 }
 
-// Chrome, the browser an install online builds, as the package nova apps
-// install builds, while Settings' state has no browser installed at all
-// (apps.browsers, by short name): an install whose answers left the apps
-// out. A browser there, whichever it is, is the one chosen: []. So is one on
-// its way (apps.browserPending): after an install with no internet, or whose
-// build failed, the computer installs Chrome by itself once online
-// (nova-browser-install), and a second build from here would race it.
-// Nothing before the state is read.
-function missing(apps) {
-  if (!apps || !apps.browsers || apps.browserPending === true) return []
-  return apps.browsers.length === 0 ? ["google-chrome"] : []
+// A theme's name as people write it: "Catppuccin Latte", "Rosé Pine".
+function title(name) {
+  return String(name).replace("rose-pine", "rosé-pine").split("-").map(function (word) { return word.charAt(0).toUpperCase() + word.slice(1) }).join(" ")
 }
 
-// What the apps page says under Chrome, and its button
-// ("install", "retry" or ""): from the run of nova update that installs them
-// (UpdateRun's state and status; "" for a run the page did not start, whose
-// end is not this page's to tell) and what is still missing.
-function apps(state, status, missing) {
-  status = status || {}
-  if (state === "running") return { detail: (status.text || "Installing") + "…", action: "" }
-  if ((missing || []).length === 0) return { detail: "Installed", action: "" }
-  if (state === "failed") return { detail: "Could not install: " + (status.error || "it failed") + ".", action: "retry" }
-  if (state === "problems" || state === "stopped") return { detail: "Could not install.", action: "retry" }
-  return { detail: "Not installed", action: "install" }
+// The picture of a theme's own wallpaper, <theme>.jpg, among the backgrounds
+// (Commons/Backgrounds.qml), or "".
+function picture(rows, theme) {
+  for (var i = 0; i < rows.length; i++)
+    if (rows[i].nova && String(rows[i].path).split("/").pop().replace(/\.[^.]*$/, "") === theme) return rows[i].tile
+  return ""
 }
 
-// The wordmark's pixels, from the text of it that the stick's screens show
-// too (theme/wordmark/nova.txt: two pixel rows to a line, ▀ the upper, ▄ the
-// lower, █ both), as runs along each pixel row:
+// How many of <count> tiles go across <width>, each at least <least> wide:
+// four at the most, and no gap in the last row.
+function across(width, least, gap, count) {
+  for (var n = Math.min(4, Math.floor((width + gap) / (least + gap))); n > 1; n--)
+    if (count % n === 0) return n
+  return 1
+}
+
+// The other desktops' names as a sentence has them: "KDE Plasma and GNOME".
+function listed(names) {
+  return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+}
+
+// The wordmark's pixels from its text (theme/wordmark/nova.txt: two pixel
+// rows to a line, ▀ the upper, ▄ the lower, █ both), as runs along each row:
 // { columns, rows, runs: [{ x, y, length, spark }] }. The spark is the star
-// above the a, right of where the letters end on the bottom row; the
-// wordmark background draws it in the accent.
+// right of where the letters end on the bottom row.
 function wordmark(text) {
-  var lines = String(text || "").replace(/\s+$/, "").split("\n")
   var rows = []
-  lines.forEach(function (line) {
-    var upper = [], lower = []
-    for (var i = 0; i < line.length; i++) {
-      upper.push(line[i] === "▀" || line[i] === "█")
-      lower.push(line[i] === "▄" || line[i] === "█")
-    }
-    rows.push(upper, lower)
+  String(text || "").split("\n").forEach(function (line) {
+    rows.push(Array.from(line, function (c) { return c === "▀" || c === "█" }),
+      Array.from(line, function (c) { return c === "▄" || c === "█" }))
   })
   while (rows.length > 0 && rows[rows.length - 1].indexOf(true) < 0) rows.pop()
-  if (rows.length === 0) return { columns: 0, rows: 0, runs: [] }
-  var edge = rows[rows.length - 1].lastIndexOf(true)
+  var edge = rows.length > 0 ? rows[rows.length - 1].lastIndexOf(true) : 0
   var columns = 0, runs = []
   rows.forEach(function (row, y) {
-    columns = Math.max(columns, row.length)
-    for (var x = 0; x < row.length; x++) {
-      if (!row[x]) continue
-      var spark = x > edge
+    columns = Math.max(columns, row.lastIndexOf(true) + 1)
+    row.forEach(function (on, x) {
       var last = runs[runs.length - 1]
-      if (last && last.y === y && last.x + last.length === x && last.spark === spark) last.length++
-      else runs.push({ x: x, y: y, length: 1, spark: spark })
-    }
+      if (!on) return
+      if (last && last.y === y && last.x + last.length === x) last.length++
+      else runs.push({ x: x, y: y, length: 1, spark: x > edge })
+    })
   })
   return { columns: columns, rows: rows.length, runs: runs }
 }
-
-// The keys a new account learns first; Super+K has every other.
-var keys = [
-  { keys: ["Super", "Space"], does: "The menu, with Settings in it" },
-  { keys: ["Super", "Return"], does: "A terminal" },
-  { keys: ["Super", "Shift", "Return"], does: "The browser" },
-  { keys: ["Super", "W"], does: "Close a window" },
-  { keys: ["Super", "K"], does: "Every key" }
-]

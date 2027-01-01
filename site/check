@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+// Opens the site that site/build made in Chrome, on a phone, a tablet and a
+// computer: its pictures load, nothing comes from elsewhere, nothing makes it
+// scroll sideways, and its buttons work. Keeps a picture of each.
+//
+//   site/check <site> <folder for the pictures>
+'use strict'
+const { spawn } = require('node:child_process')
+const { createServer } = require('node:http')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+
+const [site, shots] = process.argv.slice(2)
+const looks = [[360, 'Adaptive'], [820, 'Nord'], [1440, 'Adaptive'], [1440, 'Flexoki Light']]
+
+// Runs in the page; every answer is [whether it is so, what].
+async function checks(width, theme) {
+  const said = []
+  const check = (ok, what) => said.push([!!ok, what])
+  const all = selector => [...document.querySelectorAll(selector)]
+  const press = selector => document.querySelector(selector).click()
+
+  const pictures = all('img')
+  for (const picture of pictures) picture.loading = 'eager'
+  await Promise.allSettled(pictures.map(picture => picture.decode()))
+  check(pictures.length > 4 && pictures.every(picture => picture.naturalWidth > 0), 'every picture is there')
+
+  const wide = all('body *').filter(one => !one.closest('.command code, .screen, .skip') && one.getBoundingClientRect().right > width + 0.5)
+  check(document.documentElement.scrollWidth <= width && wide.length === 0,
+    'nothing is wider than the page ' + wide.map(one => one.tagName + '.' + one.className))
+
+  // The windows that tile fill the screen, with none over another.
+  const tiled = () => all('.screen i:not(.floats):not(.new)').map(one => parseFloat(one.style.width) * parseFloat(one.style.height))
+  const steps = []
+  const full = count => steps.push(tiled().length === count && Math.abs(tiled().reduce((sum, one) => sum + one, 0) - 10000) < 1)
+  full(3)
+  for (const [key, count] of [['open', 4], ['float', 3], ['close', 3], ['close', 2], ['open', 3]]) {
+    press(`[data-do=${key}]`)
+    full(count)
+  }
+  check(steps.every(Boolean), 'windows open, float and close, and the others make room ' + steps)
+
+  const ground = () => getComputedStyle(document.body).backgroundColor
+  const pick = name => all('.themes button').find(button => button.textContent === name).click()
+  pick('Gruvbox')
+  const other = ground()
+  pick(theme)
+  check(ground() !== other && all('.themes [aria-pressed=true]').length === 1, 'a theme colours the page')
+
+  press('.copy')
+  await new Promise(done => setTimeout(done, 200))
+  const copied = await navigator.clipboard.readText()
+  check(copied === document.querySelector('.command code').textContent && document.querySelector('.copy').textContent === 'Copied',
+    'Copy copies the command')
+  await new Promise(done => setTimeout(done, 2000))
+  return { said, height: document.documentElement.scrollHeight }
+}
+
+// Chrome, by its DevTools protocol over a pipe.
+function chrome(profile) {
+  const browser = spawn('google-chrome', ['--headless=new', '--remote-debugging-pipe', '--no-first-run', `--user-data-dir=${profile}`],
+    { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+  const [, , , to, from] = browser.stdio
+  const waiting = new Map(), heard = []
+  let last = 0, rest = ''
+  from.setEncoding('utf8').on('data', data => {
+    const messages = (rest + data).split('\0')
+    rest = messages.pop()
+    for (const message of messages.map(JSON.parse)) {
+      const asked = waiting.get(message.id)
+      if (!asked) heard.forEach(listener => listener(message))
+      else if (message.error) asked.reject(new Error(message.error.message))
+      else asked.resolve(message.result)
+      waiting.delete(message.id)
+    }
+  })
+  return {
+    browser,
+    hear: listener => heard.push(listener),
+    ask: (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+      waiting.set(++last, { resolve, reject })
+      to.write(JSON.stringify({ id: last, method, params, sessionId }) + '\0')
+    })
+  }
+}
+
+async function look(at, { ask, hear }, width, theme) {
+  const { targetId } = await ask('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await ask('Target.attachToTarget', { targetId, flatten: true })
+  const page = (method, params) => ask(method, params, sessionId)
+  const elsewhere = [], errors = []
+  const loaded = new Promise(resolve => hear(message => {
+    if (message.sessionId !== sessionId) return
+    const { method, params } = message
+    if (method === 'Page.loadEventFired') resolve()
+    if (method === 'Network.requestWillBeSent' && !params.request.url.startsWith(at)) elsewhere.push(params.request.url)
+    if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.exception?.description || params.exceptionDetails.text)
+  }))
+  for (const domain of ['Page', 'Runtime', 'Network']) await page(domain + '.enable')
+  await page('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
+  await page('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await page('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await page('Page.navigate', { url: at })
+  await loaded
+  const { result, exceptionDetails } = await page('Runtime.evaluate',
+    { expression: `(${checks})(${width}, ${JSON.stringify(theme)})`, awaitPromise: true, returnByValue: true })
+  if (exceptionDetails) errors.push(exceptionDetails.exception?.description || exceptionDetails.text)
+  const { said = [], height = 900 } = result.value || {}
+  said.push([elsewhere.length === 0, 'nothing comes from elsewhere ' + elsewhere], [errors.length === 0, 'no errors ' + errors])
+  const { data } = await page('Page.captureScreenshot', { captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } })
+  fs.writeFileSync(path.join(shots, `${width}-${theme.replace(' ', '-')}.png`), data, 'base64')
+  console.log(`${width} wide, ${theme}`)
+  for (const [ok, what] of said) console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}`)
+  return said.every(([ok]) => ok)
+}
+
+async function main() {
+  const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' }
+  const server = createServer((request, answer) => {
+    const file = path.join(site, request.url.endsWith('/') ? request.url + 'index.html' : request.url)
+    fs.readFile(file, (error, data) => answer.writeHead(error ? 404 : 200, { 'Content-Type': types[path.extname(file)] || 'text/plain' }).end(data))
+  })
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  const at = `http://127.0.0.1:${server.address().port}/`
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'site-'))
+  const driver = chrome(profile)
+  fs.mkdirSync(shots, { recursive: true })
+  await driver.ask('Browser.grantPermissions', { origin: at, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] })
+  let ok = true
+  for (const [width, theme] of looks) ok = await look(at, driver, width, theme) && ok
+  driver.browser.kill()
+  process.exit(ok ? 0 : 1)
+}
+
+setTimeout(() => { console.error('site/check: Chrome did not answer'); process.exit(1) }, 60000)
+main().catch(error => { console.error(error); process.exit(1) })

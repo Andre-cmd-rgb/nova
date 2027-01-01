@@ -1,38 +1,56 @@
 #!/bin/bash
 
-# nova:summary=Show the welcome a new account sees after its first unlock
-# nova:args=[first | done]
+# nova:summary=Show the welcome of the first login again
+# nova:args=[first | others]
 
-# The welcome is a window of the shell's (shell/plugins/settings/Welcome.qml):
-# a page each for what the installer cannot set, since it runs before there is
-# a desktop. A new account comes with a marker, welcome-pending, from Nova's
-# skel, so an account made before the welcome existed is never shown it, nor
-# one an upgrade finds. The first unlock of each start
-# (nova-session-first-unlock) opens it while the marker is there, and the
-# window takes the marker away as it closes, on whichever page: an account
-# that has not closed it yet sees it again at the next start.
+# The welcome is a window of the shell's (shell/plugins/settings/Welcome.qml).
+# An account's first login opens it, and no later one: that it was shown is
+# kept in ~/.local/state/nova/welcomed.
 #
-#   nova welcome          open it, marker or not
-#   nova welcome first    open it while this account has the marker
-#   nova welcome done     take the marker away (the window, as it closes)
+#   nova welcome          open it
+#   nova welcome first    open it unless this account has seen it (the session)
+#   nova welcome others   the computer's other desktops, by name (the window)
 
 set -euo pipefail
 
-marker=${XDG_STATE_HOME:-$HOME/.local/state}/nova/welcome-pending
+seen=${XDG_STATE_HOME:-$HOME/.local/state}/nova/welcomed
 
 # The shell answers ok, or unknown for a plugin switched off.
 summon() {
   [[ $(nova-shell shell summon nova.welcome '{}') == ok ]] ||
-    { echo "nova-welcome: could not open the welcome; is the shell running?" >&2; exit 1; }
+    { echo "nova-welcome: could not open the welcome; is the shell running?" >&2; return 1; }
+}
+
+first() {
+  [[ ! -e $seen ]] || return 0
+  summon
+  mkdir -p "${seen%/*}"
+  : >"$seen"
+}
+
+# By the sessions the login screen offers, a name each. Hyprland comes with
+# Nova, so it is somebody's desktop only where it has settings in this home.
+others() {
+  local file name
+  for file in "${NOVA_SESSIONS:-/usr/share}"/{wayland-sessions,xsessions}/*.desktop; do
+    [[ -f $file ]] || continue
+    name=$(sed -n 's/^Name=//p' "$file" | sed -n 1p)
+    case ${file##*/} in
+      nova*) continue ;;
+      hyprland*) [[ -e ${XDG_CONFIG_HOME:-$HOME/.config}/hypr ]] || continue; name=Hyprland ;;
+      plasma*) name="KDE Plasma" ;;
+      gnome*) name=GNOME ;;
+    esac
+    printf '%s\n' "$name"
+  done | sort -u
 }
 
 case ${1:-} in
   "") summon ;;
-  first) [[ ! -e $marker ]] || summon ;;
-  done) rm -f -- "$marker" ;;
-  -h | --help) echo "Usage: nova welcome [first | done]" ;;
+  first) first ;;
+  others) others ;;
   *)
-    echo "Usage: nova welcome [first | done]" >&2
+    echo "Usage: nova welcome" >&2
     exit 2
     ;;
 esac
