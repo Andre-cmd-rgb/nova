@@ -49,6 +49,32 @@ Panel {
     if (media) media.press(action, true, onShown ? Media.playerKey(player) : "")
   }
 
+  // A mouse's notch skips a track. A touchpad sends a swipe as dozens of small
+  // turns, and skips one for all of it.
+  property real wheelLeft: 0
+
+  function wheeled(delta) {
+    const notch = Math.abs(delta) >= 120
+    swipe.restart()
+    if (!player || delta === 0 || swipe.spent && !notch) return
+    const turn = Util.wheelSteps(wheelLeft, delta)
+    wheelLeft = turn.remainder
+    if (turn.steps === 0) return
+    swipe.spent = !notch
+    act(turn.steps > 0 ? "previous" : "next")
+  }
+
+  // The fingers are off the touchpad once nothing has come for this long.
+  Timer {
+    id: swipe
+    property bool spent: false
+    interval: 200
+    onTriggered: {
+      spent = false
+      widget.wheelLeft = 0
+    }
+  }
+
   visible: shown
   implicitWidth: shown ? strip.implicitWidth + Style.space(14) : 0
   implicitHeight: thickness
@@ -119,9 +145,7 @@ Panel {
       if (mouse.button === Qt.RightButton) widget.toggle()
       else widget.act(mouse.button === Qt.MiddleButton ? "next" : "playPause")
     }
-    onWheel: function(wheel) {
-      if (widget.player && wheel.angleDelta.y !== 0) widget.act(wheel.angleDelta.y > 0 ? "previous" : "next")
-    }
+    onWheel: wheel => widget.wheeled(wheel.angleDelta.y)
   }
 
   MenuCursor {

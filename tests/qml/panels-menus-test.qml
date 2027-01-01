@@ -357,6 +357,13 @@ ShellRoot {
     keys.activated(Qt.Key_Space)
     keys.stepped(1, 0)
     check("music: Space pauses, and right skips", mediaService.pressed, ["playPause", "next"])
+    mediaService.pressed = []
+    panel.wheeled(-120)
+    panel.wheeled(-120)
+    check("music: a notch of the wheel over the title skips a track", mediaService.pressed, ["next", "next"])
+    mediaService.pressed = []
+    for (let i = 0; i < 40; i++) panel.wheeled(30)
+    check("music: and a touchpad's whole swipe skips one", mediaService.pressed, ["previous"])
     keys.stepped(0, 1)
     keys.stepped(0, 1)
     keys.activated(Qt.Key_Return)
