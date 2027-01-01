@@ -220,6 +220,9 @@ pub struct State {
     /// What the sync's last write changed in the file: each item, by its
     /// UID, before and after, "" where there was none.
     pub written: BTreeMap<String, [String; 2]>,
+    /// The new items sent whose answer has not come, by UID: the server may
+    /// have them all the same.
+    pub sending: BTreeMap<String, String>,
     /// The sync token and the ctag, or a subscription's ETag and date; and
     /// the mark in the file as that write left it, and the one before.
     pub fields: Json,
@@ -235,7 +238,7 @@ pub fn load_state(calendar: &str) -> State {
         Some(Json::Object(map)) => map,
         _ => BTreeMap::new(),
     };
-    let (items, written) = (map("items"), map("written"));
+    let (items, written, sending) = (map("items"), map("written"), map("sending"));
     let entry = |v: Json| Entry {
         href: v.text("href").into(),
         uid: v.text("uid").into(),
@@ -246,6 +249,10 @@ pub fn load_state(calendar: &str) -> State {
     State {
         items: items.into_iter().map(|(k, v)| (k, entry(v))).collect(),
         written: written.into_iter().map(|(k, v)| (k, versions(v))).collect(),
+        sending: sending
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+            .collect(),
         fields,
     }
 }
@@ -263,9 +270,11 @@ pub fn save_state(calendar: &str, state: &State) -> io::Result<()> {
         |[had, wrote]: &[String; 2]| object([("had", string(had)), ("wrote", string(wrote))]);
     let items = state.items.iter().map(|(k, e)| (k.clone(), entry(e)));
     let written = state.written.iter().map(|(k, v)| (k.clone(), versions(v)));
+    let sending = state.sending.iter().map(|(k, v)| (k.clone(), string(v)));
     let mut out = state.fields.clone();
     out.set("items", Json::Object(items.collect()));
     out.set("written", Json::Object(written.collect()));
+    out.set("sending", Json::Object(sending.collect()));
     replace(&state_path(calendar), &json::write(&out))
 }
 

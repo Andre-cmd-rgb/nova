@@ -997,6 +997,51 @@ fn a_sign_in_page_in_place_of_an_answer_loses_nothing() {
 }
 
 #[test]
+fn an_event_whose_answer_never_came_is_not_made_twice() {
+    let pc = Pc::new("lost");
+    let server = Server::new();
+    let phone = Phone::new(&server);
+    server.fake.state().rewrites = true;
+    pc.add(&server);
+    pc.sync();
+    // The server takes it, and the connection is cut before it says so.
+    server.fake.state().lost = Some(0.0);
+    made_here(&pc, "cut@nova");
+    pc.sync();
+    pc.set("Home", "cut@nova", "LOCATION", "Room 2");
+    pc.sync();
+    // The same, and the sync is killed as it waits.
+    server.fake.state().lost = Some(20.0);
+    made_here(&pc, "killed@nova");
+    let mut syncing = pc.start_sync();
+    wait_for(|| phone.all("home").contains_key("killed@nova"));
+    syncing.kill().expect("the sync is killed");
+    syncing.wait().expect("and ends");
+    pc.sync();
+    // The same, and it is deleted here before the next sync.
+    server.fake.state().lost = Some(0.0);
+    made_here(&pc, "deleted@nova");
+    pc.sync();
+    pc.delete("Home", "deleted@nova");
+    pc.sync();
+    let (here, there) = (pc.items("Home"), phone.all("home"));
+    pc.check(
+        here.uids() == ["cut@nova", "killed@nova"]
+            && there.keys().eq(["cut@nova", "killed@nova"]),
+        format!(
+            "each is there once, and the deleted one is gone ({:?}, {:?})",
+            here.uids(),
+            there.keys()
+        ),
+    );
+    let cut = there.get("cut@nova").cloned().unwrap_or_default();
+    pc.check(
+        cut.contains("LOCATION:Room 2") && cut.contains("STATUS:CONFIRMED"),
+        "with what was changed here meanwhile, and what the server put in it",
+    );
+}
+
+#[test]
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
     let server = Server::of(Some("me@icloud.com"), Some("abcd-efgh-ijkl-mnop"), None);

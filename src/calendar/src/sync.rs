@@ -592,7 +592,7 @@ impl<'a> CalendarSync<'a> {
                 self.cal.text("name")
             )));
         } else {
-            self.send_all(writable, &mut result);
+            self.send_all(writable, &mut result)?;
         }
 
         let mut written = BTreeMap::new();
@@ -647,27 +647,30 @@ impl<'a> CalendarSync<'a> {
         let Some((uid, remote)) = self.read_item(&item.text) else {
             return;
         };
-        let known = self.state.items.contains_key(key);
-        if !known {
+        let known = self.state.items.remove(key);
+        if known.is_none() {
             // The same item at another address: the old one is gone.
             self.state.items.retain(|_, e| e.uid != uid);
         }
-        let entry = self.state.items.entry(key.to_string()).or_default();
-        let base = parse_group(&entry.base);
-        let mine = local.get(&uid);
-        if known && mine.is_none() && same_group(&remote, &base) {
-            // Deleted here, and unchanged there but for its ETag.
-            entry.etag = item.etag.clone();
-            return;
-        }
-        let edited =
-            mine.filter(|mine| writable && !same_group(mine, &base) && !same_group(mine, &remote));
-        *entry = Entry {
+        // Sent as a new item, it is no other one: what the server made of it
+        // is a change to what was sent.
+        let sent = self.state.sending.remove(&uid);
+        let base = known.as_ref().map(|e| &e.base).or(sent.as_ref());
+        let base = parse_group(base.map_or("", String::as_str));
+        let entry = Entry {
             href: item.href.clone(),
             uid: uid.clone(),
             etag: item.etag.clone(),
             base: serialize(&remote),
         };
+        self.state.items.insert(key.to_string(), entry);
+        let mine = local.get(&uid);
+        if mine.is_none() && (sent.is_some() || known.is_some() && same_group(&remote, &base)) {
+            // Deleted here, and unchanged there but for its ETag.
+            return;
+        }
+        let edited =
+            mine.filter(|mine| writable && !same_group(mine, &base) && !same_group(mine, &remote));
         let Some(mine) = edited else {
             result.insert(uid, remote);
             return;
@@ -685,7 +688,7 @@ impl<'a> CalendarSync<'a> {
     }
 
     /// This computer's changes, sent; a read-only calendar's are undone.
-    fn send_all(&mut self, writable: bool, result: &mut Groups) {
+    fn send_all(&mut self, writable: bool, result: &mut Groups) -> Result<(), SyncError> {
         self.pending = 0;
         let keys: BTreeMap<String, String> = self
             .state
@@ -693,6 +696,10 @@ impl<'a> CalendarSync<'a> {
             .iter()
             .map(|(k, e)| (e.uid.clone(), k.clone()))
             .collect();
+        if writable {
+            let new = result.iter().filter(|(uid, _)| !keys.contains_key(*uid));
+            self.announce(new.map(|(uid, g)| (uid.clone(), serialize(g))).collect())?;
+        }
         for (uid, group) in result.clone() {
             let key = keys.get(&uid);
             if let Some(entry) = key.and_then(|k| self.state.items.get(k)) {
@@ -742,10 +749,25 @@ impl<'a> CalendarSync<'a> {
                 Err(Failure::Sync(e)) => self.not_sent(e),
             }
         }
+        Ok(())
+    }
+
+    /// The new items about to be sent, put in the state on the disk as the
+    /// last sync left it: whatever becomes of this one, the next knows them
+    /// when the server has them.
+    fn announce(&mut self, new: BTreeMap<String, String>) -> Result<(), SyncError> {
+        if !new.is_empty() {
+            let mut state = load_state(self.cal.text("id"));
+            state.sending.extend(new.clone());
+            save_state(self.cal.text("id"), &state).map_err(|_| self.file_error())?;
+        }
+        self.state.sending = new;
+        Ok(())
     }
 
     /// What the server has of an item now; the item's key.
     fn record(&mut self, href: &str, uid: &str, etag: String, group: &[Component]) -> String {
+        self.state.sending.remove(uid);
         let key = href_key(href);
         let entry = Entry {
             href: href.to_string(),
@@ -772,6 +794,9 @@ impl<'a> CalendarSync<'a> {
             let entry = entry.unwrap_or_default();
             if key.is_some() {
                 href = entry.href;
+            } else {
+                let sending = &mut self.state.sending;
+                sending.insert(uid.to_string(), serialize(&group));
             }
             match self.put(&href, uid, &group, &entry.etag) {
                 Ok((etag, kept)) => {

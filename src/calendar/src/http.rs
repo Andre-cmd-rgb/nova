@@ -180,7 +180,8 @@ impl Http {
     }
 
     /// One request and its answer. Where the open connection went meanwhile,
-    /// it is asked once more on a new one.
+    /// it is asked once more on a new one; but for a PUT, which the server
+    /// may have taken, and would refuse as one it has already.
     fn perform(
         &mut self,
         method: &str,
@@ -224,7 +225,8 @@ impl Http {
                 {
                     return Err(too_long())
                 }
-                curl::E_GOT_NOTHING | curl::E_SEND_ERROR | curl::E_RECV_ERROR if !fresh => {}
+                curl::E_GOT_NOTHING | curl::E_SEND_ERROR | curl::E_RECV_ERROR
+                    if !fresh && method != "PUT" => {}
                 _ => return Err(unreachable()),
             }
         }
