@@ -14,6 +14,7 @@ setup() {
   export HYPRLAND_INSTANCE_SIGNATURE=test
   mkdir -p "$HOME" "$SCRATCH/bin" "$XDG_RUNTIME_DIR" "$NOVA_PATH/default/hypr"
   ln -s "$REPO_ROOT/data/hypr/keyboard.lua" "$NOVA_PATH/default/hypr/keyboard.lua"
+  printf 'nova.swipe(3)\n' >"$NOVA_PATH/default/hypr/input.lua"
   printf '%s\n' '! layout' '  us              English (US)' '  de              German' '  fr              French' '  ru              Russian' '' \
     '! variant' '  intl            us: English (US, intl., with dead keys)' '  nodeadkeys      de: German (no dead keys)' '' \
     '! option' '  grp:alts_toggle      Both Alts together' >"$NOVA_XKB_RULES"
@@ -43,66 +44,130 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   chmod +x "$SCRATCH/bin/$1"
 }
 
-# Hyprland's settings as a P1 has them with Nova's defaults, one German.
-live_p1() {
+# Hyprland's settings as a laptop has them with Nova's defaults, one German.
+live_laptop() {
   printf '%s\t%s\n' \
     input:kb_layout '"str": "us,de"' input:kb_variant '"str": ",nodeadkeys"' \
-    input:kb_options '"str": "grp:alt_shift_toggle"' \
+    input:kb_options '"str": "grp:alt_shift_toggle,caps:escape"' \
     input:repeat_delay '"int": 250' input:repeat_rate '"int": 40' input:sensitivity '"float": -0.300000' \
-    input:natural_scroll '"bool": false' input:touchpad:natural_scroll '"bool": true' input:touchpad:tap_to_click '"bool": true' >"$LIVE"
+    input:accel_profile '"str": "flat"' input:left_handed '"bool": true' \
+    input:natural_scroll '"bool": false' input:touchpad:natural_scroll '"bool": true' \
+    input:touchpad:tap_to_click '"bool": true' input:touchpad:clickfinger_behavior '"bool": true' >"$LIVE"
 }
 
-@test "json: what Hyprland has in effect, its layouts with their variants, and the touchpad" {
-  live_p1
+shown() { cmd_json | jq -c "$1"; }
+
+@test "json: what Hyprland has in effect, its layouts with their variants" {
+  live_laptop
   run cmd_json
   [ "$status" -eq 0 ]
-  [ "$(jq -c "del(.nonLatin)" <<<"$output")" = '{"layouts":["us","de:nodeadkeys"],"switch":"alt-shift","repeat":{"delay":250,"rate":40},"speed":-0.3,"naturalScroll":{"mouse":false,"touchpad":true},"tapToClick":true,"touchpad":true}' ]
+  [ "$(jq -c "del(.nonLatin)" <<<"$output")" = '{"layouts":["us","de:nodeadkeys"],"switch":"alt-shift","caps":"escape","repeat":{"delay":250,"rate":40},"mouse":{"speed":-0.3,"acceleration":false,"natural":false,"leftHanded":true},"touchpad":{"speed":-0.3,"natural":true,"tap":true,"corner":false,"swipe":3}}' ]
 }
 
-@test "json: a switch Settings does not offer is another one; none is none" {
-  live_p1
-  sed -i 's/grp:alt_shift_toggle/grp:win_space_toggle/' "$LIVE"
-  [ "$(cmd_json | jq -r .switch)" = other ]
-  sed -i 's/grp:win_space_toggle//' "$LIVE"
-  [ "$(cmd_json | jq -r .switch)" = none ]
+@test "json: a switch or a Caps Lock that Settings does not offer is another one; none is none" {
+  live_laptop
+  sed -i 's/grp:alt_shift_toggle,caps:escape/grp:win_space_toggle,caps:super/' "$LIVE"
+  [ "$(shown '[.switch, .caps]')" = '["other","other"]' ]
+  sed -i 's/grp:win_space_toggle,caps:super//' "$LIVE"
+  [ "$(shown '[.switch, .caps]')" = '["none","caps-lock"]' ]
 }
 
-@test "json: with no Hyprland to ask, what is kept, else Nova's, and no touchpad found" {
+@test "json: with no Hyprland to ask, what is kept, else Nova's; no touchpad where there is none" {
   stub nova-hw-touchpad 'exit 1'
-  [ "$(cmd_json | jq -c "del(.nonLatin)")" = '{"layouts":[],"switch":"none","repeat":{"delay":250,"rate":40},"speed":0,"naturalScroll":{"mouse":false,"touchpad":true},"tapToClick":true,"touchpad":false}' ]
-  write_file "$saved" '{"layouts":["de"],"switch":"alts","speed":0.5,"naturalScroll":{"touchpad":false},"tapToClick":false}'
-  [ "$(cmd_json | jq -c "del(.nonLatin)")" = '{"layouts":["de"],"switch":"alts","repeat":{"delay":250,"rate":40},"speed":0.5,"naturalScroll":{"mouse":false,"touchpad":false},"tapToClick":false,"touchpad":false}' ]
+  [ "$(shown 'del(.nonLatin)')" = '{"layouts":[],"switch":"none","caps":"caps-lock","repeat":{"delay":250,"rate":40},"mouse":{"speed":0,"acceleration":true,"natural":false,"leftHanded":false},"touchpad":null}' ]
+  stub nova-hw-touchpad 'echo elan-touchpad'
+  write_file "$saved" '{"layouts":["de"],"switch":"alts","caps":"ctrl","mouse":{"speed":0.5,"acceleration":false},"touchpad":{"natural":false,"tap":false,"corner":true,"swipe":0}}'
+  [ "$(shown '[.layouts, .switch, .caps, .mouse.speed, .mouse.acceleration]')" = '[["de"],"alts","ctrl",0.5,false]' ]
+  [ "$(shown .touchpad)" = '{"speed":0.5,"natural":false,"tap":false,"corner":true,"swipe":0}' ]
+}
+
+@test "json: the swipe is not offered where Nova's Hyprland settings cannot change it" {
+  : >"$NOVA_PATH/default/hypr/input.lua"
+  [ "$(shown .touchpad.swipe)" = null ]
+  run cmd_swipe 4
+  [ "$status" -eq 1 ]
+  [ ! -e "$saved" ]
 }
 
 @test "each change is kept, written out as Lua after the user's input.lua, and applied with a reload" {
   cmd_layouts us de:nodeadkeys
   cmd_switch ctrl-shift
   cmd_repeat 300 30
-  cmd_speed -0.3
-  cmd_natural_scroll mouse on
-  cmd_natural_scroll touchpad off
-  cmd_tap_to_click off
-  [ "$(cat "$saved")" = '{"layouts":["us","de:nodeadkeys"],"switch":"ctrl-shift","repeat":{"delay":300,"rate":30},"speed":-0.3,"naturalScroll":{"mouse":true,"touchpad":false},"tapToClick":false}' ]
-  [ "$(sed 1d "$rules")" = 'hl.config({ input = { repeat_delay = 300, repeat_rate = 30 } })
-hl.config({ input = { sensitivity = -0.3 } })
-hl.config({ input = { natural_scroll = true } })
-hl.config({ input = { touchpad = { natural_scroll = false } } })
-hl.config({ input = { touchpad = { tap_to_click = false } } })
-hl.config({ input = require("default.hypr.keyboard").chosen({ "us", "de" }, { "", "nodeadkeys" }, "grp:ctrl_shift_toggle") })' ]
-  [ "$(grep -c '^hyprctl reload$' "$CALLS")" -eq 7 ]
+  main natural-scroll mouse on
+  main natural-scroll touchpad off
+  main primary-button right
+  main tap-to-click off
+  main right-click corner
+  cmd_swipe off
+  [ "$(jq -c . "$saved")" = '{"layouts":["us","de:nodeadkeys"],"switch":"ctrl-shift","repeat":{"delay":300,"rate":30},"mouse":{"natural":true,"leftHanded":true},"touchpad":{"name":"elan-touchpad","natural":false,"tap":false,"corner":true,"swipe":0}}' ]
+  [ "$(sed 1d "$rules")" = 'hl.config({ input = { repeat_delay = 300, repeat_rate = 30, natural_scroll = true, left_handed = true, touchpad = { natural_scroll = false, tap_to_click = false, clickfinger_behavior = false } } })
+hl.config({ input = require("default.hypr.keyboard").chosen({ "us", "de" }, { "", "nodeadkeys" }, "grp:ctrl_shift_toggle") })
+if nova.swipe then nova.swipe(0) end' ]
+  [ "$(grep -c '^hyprctl reload$' "$CALLS")" -eq 9 ]
   cmd_switch none
   grep -qF '{ "", "nodeadkeys" }, "")' "$rules"
 }
 
+@test "the mouse's speed and acceleration leave the touchpad's as they were" {
+  live_laptop
+  cmd_speed mouse 0.4
+  main acceleration off
+  [ "$(sed 1d "$rules")" = 'hl.config({ input = { sensitivity = 0.4, accel_profile = "flat" } })
+hl.device({ name = "elan-touchpad", sensitivity = -0.3, accel_profile = "adaptive" })' ]
+  cmd_speed touchpad 0.1
+  grep -qF 'hl.device({ name = "elan-touchpad", sensitivity = 0.1,' "$rules"
+  grep -qF 'sensitivity = 0.4' "$rules"
+  sed -i 's/-0.300000/0.400000/' "$LIVE"
+  [ "$(shown '[.mouse.speed, .touchpad.speed]')" = '[0.4,0.1]' ]
+}
+
+@test "with no touchpad, only the mouse has a speed" {
+  stub nova-hw-touchpad 'exit 1'
+  cmd_speed mouse -0.2
+  [ "$(sed 1d "$rules")" = 'hl.config({ input = { sensitivity = -0.2 } })' ]
+  run cmd_speed touchpad 0.1
+  [ "$status" -eq 1 ]
+  [[ $output == *"there is no touchpad"* ]]
+}
+
+@test "caps: what Caps Lock does is changed, and the other options stay" {
+  cmd_caps escape
+  options_after() { # options
+    lua - "$rules" "$1" <<'LUA'
+local options = arg[2]
+hl = { get_config = function() return options end, config = function(set) options = set.input.kb_options end }
+dofile(arg[1])
+print(options)
+LUA
+  }
+  [ "$(options_after 'grp:alts_toggle,ctrl:nocaps,lv3:ralt_switch')" = 'caps:escape,grp:alts_toggle,lv3:ralt_switch' ]
+  [ "$(options_after '')" = 'caps:escape' ]
+  cmd_caps caps-lock
+  [ "$(options_after 'compose:caps,grp:alts_toggle')" = 'grp:alts_toggle' ]
+}
+
 @test "from a text console, which names no Hyprland, the change reaches the first one running" {
   unset HYPRLAND_INSTANCE_SIGNATURE
-  cmd_speed 0.2
+  cmd_repeat 300 30
   [ "$(grep -c '^hyprctl -i 0 reload$' "$CALLS")" -eq 1 ]
 }
 
 @test "layouts with no switch chosen leave the switch to the config: nil" {
   cmd_layouts ru
   [ "$(sed 1d "$rules")" = 'hl.config({ input = require("default.hypr.keyboard").chosen({ "ru" }, { "" }, nil) })' ]
+}
+
+@test "preview: the keys a layout types, alone and with Shift, in the keyboard's four rows" {
+  command -v xkbcli >/dev/null || skip "no xkbcli"
+  unset NOVA_XKB_RULES
+  run "$REPO_ROOT/src/cli/bin/nova-input" preview de
+  [ "$status" -eq 0 ]
+  [ "$(jq -c 'map(length)' <<<"$output")" = '[13,12,12,11]' ]
+  [ "$(jq -c '[.[1][0], .[1][5], .[1][10], .[0][2]]' <<<"$output")" = '[["q","Q"],["z","Z"],["ü","Ü"],["2","\""]]' ]
+  run "$REPO_ROOT/src/cli/bin/nova-input" preview ru
+  [ "$(jq -c '.[1][0]' <<<"$output")" = '["й","Й"]' ]
+  run "$REPO_ROOT/src/cli/bin/nova-input" preview 'de;x'
+  [ "$status" -eq 1 ]
 }
 
 @test "layouts: only xkb's, with their own variants, one to four, none twice; nothing kept on a refusal" {
@@ -138,53 +203,46 @@ hl.config({ input = require("default.hypr.keyboard").chosen({ "us", "de" }, { ""
 
 @test "with no Hyprland to tell, a change is kept all the same, and said to wait for it" {
   stub hyprctl 'exit 1'
-  run cmd_speed 0.5
+  run cmd_repeat 300 30
   [ "$status" -eq 0 ]
   [[ $output == *"kept; Hyprland takes it as it starts"* ]]
-  [ "$(jq -c .speed "$saved")" = 0.5 ]
-  grep -qF 'sensitivity = 0.5' "$rules"
+  [ "$(jq -c .repeat.rate "$saved")" = 30 ]
+  grep -qF 'repeat_rate = 30' "$rules"
 }
 
 @test "one change at a time: each waits for another under way, and none is lost" {
   local held
   exec {held}>>"$XDG_RUNTIME_DIR/nova-input.lock"
   flock "$held"
-  "$REPO_ROOT/src/cli/bin/nova-input" speed 0.5 {held}>&- &
+  "$REPO_ROOT/src/cli/bin/nova-input" repeat 300 30 {held}>&- &
   sleep 0.5
   [ ! -e "$saved" ]
   exec {held}>&-
   wait
-  [ "$(jq -c .speed "$saved")" = 0.5 ]
-  for change in "switch none" "repeat 300 30" "speed -0.2" "natural-scroll mouse on" "natural-scroll touchpad off" "tap-to-click off"; do
+  [ "$(jq -c .repeat.delay "$saved")" = 300 ]
+  for change in "switch none" "caps ctrl" "speed mouse -0.2" "natural-scroll mouse on" "natural-scroll touchpad off" "tap-to-click off"; do
     # shellcheck disable=SC2086 # the words are the arguments
     "$REPO_ROOT/src/cli/bin/nova-input" $change &
   done
   wait
-  [ "$(jq -c '[.switch, .repeat.delay, .speed, .naturalScroll.mouse, .naturalScroll.touchpad, .tapToClick]' "$saved")" = '["none",300,-0.2,true,false,false]' ]
+  [ "$(jq -c '[.switch, .caps, .repeat.delay, .mouse.speed, .mouse.natural, .touchpad.natural, .touchpad.tap]' "$saved")" = '["none","ctrl",300,-0.2,true,false,false]' ]
 }
 
-@test "the rest refuse what is not theirs" {
+@test "the rest refuse what is not theirs, and keep nothing" {
   run cmd_switch shift
-  [[ $output == *"alts, alt-shift, ctrl-shift or none"* ]]
-  run cmd_repeat 50 30
-  [ "$status" -eq 1 ]
-  run cmd_repeat 300 0
-  [ "$status" -eq 1 ]
-  run cmd_repeat 300
-  [ "$status" -eq 1 ]
-  run cmd_speed 1.5
-  [ "$status" -eq 1 ]
-  run cmd_speed fast
-  [ "$status" -eq 1 ]
-  run cmd_natural_scroll trackball on
-  [ "$status" -eq 1 ]
-  run cmd_tap_to_click yes
-  [ "$status" -eq 1 ]
+  [[ $output == *"alts, alt-shift, ctrl-shift, or none"* ]]
+  local words
+  for words in "switch" "caps super" "repeat 50 30" "repeat 300 0" "repeat 300" "speed mouse 1.5" "speed mouse fast" "speed 0.5" \
+    "natural-scroll trackball on" "tap-to-click yes" "acceleration" "primary-button middle" "right-click three" "swipe 5"; do
+    # shellcheck disable=SC2086 # the words are the arguments
+    run main $words
+    [ "$status" -eq 1 ] || { echo "took: $words"; return 1; }
+  done
   [ ! -e "$saved" ]
 }
 
 @test "a kept file edited into other shapes writes only what is safe to run" {
-  write_file "$saved" '{"layouts":["us\") os.execute(\"x"],"repeat":{"delay":"300","rate":30},"speed":9,"naturalScroll":{"mouse":"yes"},"tapToClick":true,"switch":"grp:x\")"}'
+  write_file "$saved" '{"layouts":["us\") os.execute(\"x"],"repeat":{"delay":"300","rate":30},"mouse":{"speed":9,"natural":"yes","acceleration":"flat\""},"caps":"x\"","touchpad":{"name":"a\") os.execute(\"x","speed":0.1,"tap":true,"swipe":"x"},"switch":"grp:x\")"}'
   write_rules
   [ "$(sed 1d "$rules")" = 'hl.config({ input = { touchpad = { tap_to_click = true } } })' ]
   write_file "$saved" '{"layouts":["us"],"switch":"x\") os.execute(\"y"}'
@@ -193,12 +251,13 @@ hl.config({ input = require("default.hypr.keyboard").chosen({ "us", "de" }, { ""
 }
 
 @test "with no arguments, what is in effect, in words" {
-  live_p1
+  live_laptop
   run main
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "Layouts: us, de:nodeadkeys, switched with alt-shift" ]
-  [ "${lines[1]}" = "Key repeat: after 250 ms, 40 a second" ]
-  [ "${lines[4]}" = "Tap to click: on" ]
+  [ "${lines[2]}" = "Key repeat: after 250 ms, 40 a second" ]
+  [ "${lines[3]}" = "Mouse: speed -0.3, acceleration off, natural scrolling off, primary button right" ]
+  [ "${lines[4]}" = "Touchpad: speed -0.3, natural scrolling on, tap to click on, right click two-fingers, swipe 3" ]
   run main sideways
   [ "$status" -eq 2 ]
   [ "$output" = "nova-input: no command 'sideways'; try nova input --help" ]

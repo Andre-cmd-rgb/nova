@@ -1,14 +1,12 @@
+// warns: nova-input
 import QtQuick
 import Quickshell
 import "plugins/settings"
 
-// The Keyboard & Mouse page, as Settings has it: its state read back only
-// once every change has run. Two quick changes, the second before the state
-// is back, each build on the one before: German and then French taken out
-// leaves US alone, and the rate and then the delay sends both as set. No
-// fifth layout is offered, a US put ahead of a non-Latin first one counted;
-// and one is added from the sheet every long list is picked from
-// (PickSheet), the ones chosen already left out.
+// Settings' Keyboard & Mouse: two quick changes, the second before the state
+// is read back, each build on the one before; no fifth layout, a US put ahead
+// of a non-Latin first one counted; one added from its sheet; and what each
+// control asks of nova-input, the touchpad's only where there is one.
 ShellRoot {
   id: test
 
@@ -42,9 +40,24 @@ ShellRoot {
     KeyboardView {}
   }
 
+  // The control on the row <label> of section <title>.
+  function control(view, title, label) {
+    const section = all(view, item => item.title === title)[0]
+    const row = all(section, item => item.label === label && item.settingsRow === true && item.visible)[0]
+    return row ? [row].concat(all(row, item => item !== row && (item.options !== undefined || typeof item.letGo === "function")))
+      .find(item => item.options !== undefined || typeof item.letGo === "function" || item.checked !== undefined) : null
+  }
+
+  property var changed: null
+
   function made(input) {
-    const view = page.createObject(stage, { input: input })
-    view.command.connect(argv => test.sent.push(argv.join(" ")))
+    const view = page.createObject(stage)
+    view.overlayParent = stage
+    view.run = (argv, changes) => {
+      test.sent.push(argv.join(" "))
+      test.changed = changes
+    }
+    view.info = input
     return view
   }
 
@@ -52,7 +65,7 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    const view = made({ layouts: ["us", "de", "fr"], repeat: { delay: 250, rate: 40 }, nonLatin: ["ru"], touchpad: false })
+    const view = made({ layouts: ["us", "de", "fr"], repeat: { delay: 250, rate: 40 }, nonLatin: ["ru"], touchpad: null })
     removeOf(view, "de").clicked()
     removeOf(view, "fr").clicked()
     check("German, then French, taken out before the state is back: US alone", sent, ["nova-input layouts us fr", "nova-input layouts us"])
@@ -76,13 +89,12 @@ ShellRoot {
     const own = made({ layouts: ["ru", "de", "fr"], nonLatin: ["ru"] })
     check("three with a non-Latin first and no US, as an input.lua may have them: no fourth, for the US to come", all(own, item => item.text === "Add Layout…")[0].visible, false)
 
-    const adding = page.createObject(stage, { input: { layouts: ["us", "de"] }, overlayParent: stage })
-    adding.command.connect(argv => test.sent.push(argv.join(" ")))
+    const adding = made({ layouts: ["us", "de"] })
     adding.known = [{ value: "us", name: "English (US)" }, { value: "de", name: "German" }, { value: "de:nodeadkeys", name: "German (no dead keys)" },
       { value: "fr", name: "French" }]
     sent = []
     all(adding, item => item.text === "Add Layout…")[0].clicked()
-    const sheet = all(stage, item => item.title === "Add a Layout" && typeof item.picked === "function")[0]
+    const sheet = all(stage, item => typeof item.picked === "function" && item.opened === true)[0]
     const search = all(sheet, item => item.placeholderText === "Search")[0]
     search.text = "german"
     check("the layouts found as they are typed, the ones chosen left out", sheet.found.map(k => k.value), ["de:nodeadkeys"])
@@ -92,6 +104,30 @@ ShellRoot {
     all(adding, item => item.text === "Add Layout…")[0].clicked()
     search.text = "greek"
     check("none found says so", all(sheet, item => item.text === "No layouts found")[0].visible, true)
+
+    sent = []
+    check("no touchpad, no section for one", all(view, item => item.title === "TOUCHPAD")[0].visible, false)
+    const laptop = made({ layouts: ["us"], switch: "none", caps: "other", mouse: { speed: 0.5, acceleration: true, natural: false, leftHanded: false },
+      touchpad: { speed: 0, natural: true, tap: true, corner: false, swipe: null } })
+    check("a Caps Lock set by hand is offered as Custom", control(laptop, "KEYS", "Caps Lock key").options.slice(-1)[0], { value: "other", label: "Custom" })
+    control(laptop, "KEYS", "Caps Lock key").changed("escape")
+    check("Caps Lock", [sent, changed], [["nova-input caps escape"], { caps: "escape" }])
+    const speed = control(laptop, "MOUSE", "Speed")
+    speed._drag(-3)
+    speed._release()
+    check("the mouse's speed", [sent[1], changed], ["nova-input speed mouse -0.3", { "mouse.speed": -0.3 }])
+    control(laptop, "MOUSE", "Pointer acceleration").clicked()
+    check("its acceleration", [sent[2], changed], ["nova-input acceleration off", { "mouse.acceleration": false }])
+    control(laptop, "MOUSE", "Primary button").changed("right")
+    check("its primary button", [sent[3], changed], ["nova-input primary-button right", { "mouse.leftHanded": true }])
+    control(laptop, "TOUCHPAD", "Natural scrolling").clicked()
+    check("the touchpad's scrolling, apart from the mouse's", [sent[4], changed], ["nova-input natural-scroll touchpad off", { "touchpad.natural": false }])
+    control(laptop, "TOUCHPAD", "Right click").changed("corner")
+    check("its right click", [sent[5], changed], ["nova-input right-click corner", { "touchpad.corner": true }])
+    check("a swipe nova-input cannot change is not offered", control(laptop, "TOUCHPAD", "Swipe between workspaces"), null)
+    laptop.info = Object.assign({}, laptop.info, { touchpad: { swipe: 3 } })
+    control(laptop, "TOUCHPAD", "Swipe between workspaces").changed("off")
+    check("one it can is", [sent[6], changed], ["nova-input swipe off", { "touchpad.swipe": 0 }])
 
     console.log("DONE")
     Qt.quit()
