@@ -2206,11 +2206,11 @@ gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedeskt
   --method org.freedesktop.Secret.Service.ReadAlias default
 busctl --user get-property org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Settings version
 # busctl --user get-property org.freedesktop.secrets, in a comment
-nova-keyring-migrate --check-login
+secret-tool lookup service nova
 EOF2
   )
   run "$LINT" "$file"
   [ "$status" -eq 1 ]
-  [ "$output" = "$file:2: secrets: a one-shot D-Bus call to the Secret Service: gnome-keyring can refuse a client's first question, or abort on it, and busctl's one call always is: ask on one connection, a property of the service first (nova-keyring-migrate --check-login)
-$file:4: secrets: a one-shot D-Bus call to the Secret Service: gnome-keyring can refuse a client's first question, or abort on it, and busctl's one call always is: ask on one connection, a property of the service first (nova-keyring-migrate --check-login)" ]
+  [ "$output" = "$file:2: secrets: a one-shot D-Bus call to the Secret Service: gnome-keyring can refuse a client's first question, or abort on it, and busctl's one call always is: ask on one connection, a property of the service first
+$file:4: secrets: a one-shot D-Bus call to the Secret Service: gnome-keyring can refuse a client's first question, or abort on it, and busctl's one call always is: ask on one connection, a property of the service first" ]
 }

@@ -12,7 +12,6 @@ src/cli/bin/nova-brightness-*
 src/cli/bin/nova-nightlight-*
 src/cli/bin/nova-toggle-nightlight
 src/cli/bin/nova-weather-*
-data/audio/*
 data/hardware/*
 tests/unit/cli/audio-*.bats
 tests/unit/cli/brightness-*.bats
@@ -27,6 +26,5 @@ tests/qml/monitor-*
 tests/qml/nightlight-*
 tests/qml/panel-contrast-*
 tests/qml/panels-*
-tests/qml/power-panel-*
 tests/qml/weather-*
 tests/qml/clock-panel-*

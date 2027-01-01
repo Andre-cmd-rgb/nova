@@ -1,5 +1,0 @@
-[Unit]
-Description=First password unlock of this session
-# Started by nova-session-first-unlock, once the login keyring is open: what
-# needs a secret is WantedBy= this target.
-PartOf=nova-session.target

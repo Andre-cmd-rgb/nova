@@ -2,10 +2,7 @@
 src/shell/plugins/polkit/*
 src/shell/plugins/prompts/*
 src/account/*
-data/session/bin/nova-keyring-*
 data/session/bin/nova-session-first-unlock
-data/session/hooks/*
-data/session/systemd/nova-keyring-migrate.service
 tests/unit/session/keyring-*.bats
 tests/unit/session/first-unlock.bats
 tests/unit/session/password-change.bats

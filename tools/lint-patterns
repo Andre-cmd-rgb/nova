@@ -39,7 +39,7 @@
 #             as "not implemented", and a collection's property makes
 #             gnome-keyring abort and come back with every keyring locked.
 #             Ask on one connection, a property of the service first, as
-#             libsecret and nova-keyring-migrate (--check-login) do
+#             libsecret does
 #   patsub    a bare & in the replacement of ${var//pattern/replacement}: from
 #             bash 5.2 it stands for the text matched (patsub_replacement); a
 #             quoted or escaped one is the character
@@ -632,7 +632,7 @@ awk '
       report(file, line, "grep", "journalctl -g exits 1 when nothing matches: add || true, or test it")
 
     if (text ~ /(^|[^A-Za-z0-9_-])(busctl|gdbus|dbus-send|qdbus)[[:space:]]/ && text ~ /org\.freedesktop\.secrets([^A-Za-z0-9_.]|$)/)
-      report(file, line, "secrets", "a one-shot D-Bus call to the Secret Service: gnome-keyring can refuse a client\047s first question, or abort on it, and busctl\047s one call always is: ask on one connection, a property of the service first (nova-keyring-migrate --check-login)")
+      report(file, line, "secrets", "a one-shot D-Bus call to the Secret Service: gnome-keyring can refuse a client\047s first question, or abort on it, and busctl\047s one call always is: ask on one connection, a property of the service first")
 
     if (text ~ /\$\{[A-Za-z_][A-Za-z0-9_]*\/\/?[^}\/]*\/([^}\\]|\\.)*&/) {
       rest = text

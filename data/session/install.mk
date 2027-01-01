@@ -33,6 +33,5 @@ install-session:
 	$(call put,755,$(NOVA_BIN),$(SESSION_SRC)/bin/*)
 	$(call put-user-units,$(SESSION_SRC)/systemd/*)
 	$(call put,644,$(SYSCONFDIR)/pam.d,$(SESSION_SRC)/pam.d/*)
-	$(call put,644,$(PREFIX)/share/libalpm/hooks,$(SESSION_SRC)/hooks/*.hook)
 	$(if $(wildcard $(SESSION_SRC)/greetd/config.toml),install -Dm644 $(SESSION_SRC)/greetd/config.toml $(DESTDIR)$(NOVA_SHARE)/session/greetd.toml)
 	$(if $(wildcard $(SESSION_SRC)/greeter/greeter-hyprland.lua),install -Dm644 $(SESSION_SRC)/greeter/greeter-hyprland.lua $(DESTDIR)$(NOVA_SHARE)/greeter/hyprland.lua)

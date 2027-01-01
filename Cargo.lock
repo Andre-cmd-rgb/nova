@@ -5,13 +5,6 @@ version = 4
 [[package]]
 name = "nova-account"
 version = "1.0.0"
-dependencies = [
- "nova-sd",
-]
-
-[[package]]
-name = "nova-adblock"
-version = "1.0.0"
 
 [[package]]
 name = "nova-app-library"
@@ -50,23 +43,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "nova-latency"
-version = "1.0.0"
-
-[[package]]
 name = "nova-launch"
 version = "1.0.0"
 dependencies = [
  "nova-sd",
 ]
-
-[[package]]
-name = "nova-memory-pressure"
-version = "1.0.0"
-
-[[package]]
-name = "nova-powerd"
-version = "1.0.0"
 
 [[package]]
 name = "nova-previewer"
@@ -98,22 +79,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "nova-sleep"
-version = "1.0.0"
-dependencies = [
- "nova-sd",
-]
-
-[[package]]
 name = "nova-theme"
 version = "1.0.0"
 dependencies = [
  "nova-sd",
 ]
-
-[[package]]
-name = "nova-undervolt"
-version = "1.0.0"
 
 [[package]]
 name = "nova-xwayland"

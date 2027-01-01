@@ -8,6 +8,3 @@ license = "MIT"
 [[bin]]
 name = "nova-password-change"
 path = "src/password.rs"
-
-[dependencies]
-nova-sd = { path = "../sd" }
