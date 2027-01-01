@@ -1,9 +1,0 @@
-# Nothing: here only until data/session/install.mk stops installing hooks.
-[Trigger]
-Type = Package
-Operation = Remove
-Target = nova-no-such-package
-
-[Action]
-When = PostTransaction
-Exec = /usr/bin/true

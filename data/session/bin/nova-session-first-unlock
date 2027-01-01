@@ -14,6 +14,6 @@ runtime=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}/nova
 mkdir -p "$runtime"
 : >"$runtime/unlocked-once"
 
-# Until the account closes it (nova welcome). A shell that cannot open it
-# leaves it for the next start.
+# Once for each account. A shell that cannot open it leaves it for the next
+# start.
 nova-welcome first || true

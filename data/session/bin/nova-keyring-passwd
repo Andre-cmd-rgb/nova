@@ -1,3 +1,0 @@
-#!/bin/bash
-# nova:summary=Nothing: here only until data/session/install.mk stops naming it
-# nova:hidden=true

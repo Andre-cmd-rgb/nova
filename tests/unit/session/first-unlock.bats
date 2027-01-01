@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 
-# nova-session-first-unlock: a new account's first unlock opens the welcome,
-# until the welcome is closed; an account without the marker from Nova's
-# skel never sees it.
+# nova-session-first-unlock: says that the password was typed once since the
+# start, and opens the welcome of an account that has not seen it.
 
 load ../test_helper
 
@@ -21,38 +20,16 @@ teardown() { teardown_scratch; }
 
 unlock() { "$REPO_ROOT/data/session/bin/nova-session-first-unlock"; }
 
-@test "a new account is welcomed at each start until it closes the welcome" {
-  mkdir -p "$XDG_STATE_HOME/nova"
-  cp "$REPO_ROOT/data/skel/.local/state/nova/welcome-pending" "$XDG_STATE_HOME/nova/"
-  run unlock
-  [ "$status" -eq 0 ]
-  grep -qx 'nova-shell shell summon nova.welcome {}' "$CALLS"
-  # Not closed yet: the next start opens it again.
-  : >"$CALLS"
-  run unlock
-  grep -qx 'nova-shell shell summon nova.welcome {}' "$CALLS"
-  # Closed, on any page: never again.
-  nova-welcome done
-  [ ! -e "$XDG_STATE_HOME/nova/welcome-pending" ]
-  : >"$CALLS"
-  run unlock
-  [ "$status" -eq 0 ]
-  fails grep -q '^nova-shell' "$CALLS"
-}
-
-@test "an account made before the welcome existed is not welcomed" {
-  run unlock
-  [ "$status" -eq 0 ]
+@test "the first unlock is noted, and welcomes an account once" {
+  unlock
   [ -e "$XDG_RUNTIME_DIR/nova/unlocked-once" ]
-  [ ! -e "$CALLS" ]
+  unlock
+  [ "$(cat "$CALLS")" = 'nova-shell shell summon nova.welcome {}' ]
 }
 
-@test "a shell that cannot open the welcome leaves the unlock done, and the welcome for the next start" {
-  mkdir -p "$XDG_STATE_HOME/nova"
-  : >"$XDG_STATE_HOME/nova/welcome-pending"
+@test "a shell that cannot open the welcome leaves the unlock done" {
   printf '#!/bin/bash\necho "nova-shell: the shell is not running" >&2\nexit 1\n' >"$SCRATCH/bin/nova-shell"
   run unlock
   [ "$status" -eq 0 ]
   [ -e "$XDG_RUNTIME_DIR/nova/unlocked-once" ]
-  [ -e "$XDG_STATE_HOME/nova/welcome-pending" ]
 }
