@@ -234,11 +234,14 @@ battery() { # <name>
 }
 
 @test "state: the default apps, and the installed ones to choose from" {
-  stub firefox
   stub zeditor
   stub foot
   stub nova-cmd-default-browser 'echo firefox.desktop'
-  [ "$(state apps '[.browser, .browsers, .editor, .editors, .terminals]')" = '["firefox",["firefox"],"zeditor",["zed"],["foot"]]' ]
+  export XDG_DATA_HOME=$SCRATCH/data XDG_DATA_DIRS=$SCRATCH/share
+  write_file "$SCRATCH/share/applications/firefox.desktop" \
+    $'[Desktop Entry]\nType=Application\nName=Firefox\nExec=/usr/bin/true %u\nMimeType=x-scheme-handler/https;\n'
+  update-desktop-database "$SCRATCH/share/applications"
+  [ "$(state apps '[.browser, .browsers, .editor, .editors, .terminals]')" = '["firefox",["firefox"],"zed",["zed"],["foot"]]' ]
 }
 
 @test "state: this computer, named the way its maker names it" {
