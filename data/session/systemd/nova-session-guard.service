@@ -1,19 +1,11 @@
 [Unit]
-Description=Nova session guard (end an autologin session whose lock never engaged)
-# A person's session only: never in a system account's user manager, the
-# greeter's (tests/unit/session/system-account.bats).
+Description=Open Nova's welcome at an account's first login
+# A person's session only, never the greeter's.
 ConditionUser=!@system
+ConditionPathExists=!%S/nova/welcomed
 PartOf=nova-session.target
-# No order against graphical-session.target, either way. A target waits for
-# a unit it wants unless that unit has DefaultDependencies=no, and this one is
-# done only once the lock is secure: the target, and with it the desktop
-# portal (After=graphical-session.target), waited for the lock, and a shell
-# that asked the portal as it started never locked, so the guard ended the
-# session. Nor does the guard wait for the target, which waits for every unit
-# the session wants: it starts with the session, whatever else hangs.
-# Autostart apps do wait for it, on purpose:
-# data/systemd/user/app-.service.d/10-nova-after-lock.conf. The rest is what
-# DefaultDependencies gives a user service.
+# A target waits for what it wants: without this, graphical-session.target
+# would wait for the shell.
 DefaultDependencies=no
 Requires=basic.target
 After=basic.target graphical-session-pre.target
@@ -22,22 +14,10 @@ Before=shutdown.target
 
 [Service]
 Type=oneshot
-Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
 RemainAfterExit=yes
-# The session's XDG_SESSION_ID, which uwsm writes here before the session's
-# units start. The user manager gets it too, but only once Hyprland imports
-# its whole environment (data/hypr/autostart.lua), which can be after the
-# guard has started.
-EnvironmentFile=-%t/uwsm/env_session.conf
-# The script's test seams, never from the session: set in environment.d, with
-# systemctl --user set-environment or by Hyprland's import, they would turn
-# the guard off or put its deadline off for good.
-UnsetEnvironment=NOVA_SESSION_GUARD_CGROUP NOVA_SESSION_GUARD_ATTEMPTS
-ExecStart=/usr/lib/nova/bin/nova-session-guard
-# The guard keeps its own time: 75 asks, each cut off after two seconds. A
-# start timeout killing it first (90 s, the default, while a shell that is up
-# but not answering yet takes up to 165) left the session running unguarded.
-TimeoutStartSec=infinity
+Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
+# It waits for the shell, which starts after the session's units.
+ExecStart=/usr/lib/nova/bin/nova-welcome first
 
 [Install]
 WantedBy=nova-session.target

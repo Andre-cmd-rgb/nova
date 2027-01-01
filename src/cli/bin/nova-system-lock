@@ -4,14 +4,13 @@
 
 set -euo pipefail
 
-nova-shell lock lock >/dev/null
+if [[ $(nova-shell lock lock) != ok ]]; then
+  echo "nova-system-lock: the screen is not locked: the shell did not take the lock" >&2
+  exit 1
+fi
 
-# Unlock with the first keyboard layout, the one the password was set in.
-hyprctl switchxkblayout all 0 >/dev/null 2>&1 || true
-
-# Lock 1Password too, when it runs, in the background and one lock of it at a
-# time. The timeout matters: `1password --lock` can leave a whole Electron
-# helper tree behind.
+# 1Password too, when it runs, one lock of it at a time. A `1password --lock`
+# that hangs would leave its helpers behind.
 if nova-session-pgrep -x 1password >/dev/null; then
   flock -n "${XDG_RUNTIME_DIR:-/tmp}/nova-1password-lock.lock" \
     timeout --kill-after=1s 3s 1password --lock >/dev/null 2>&1 &

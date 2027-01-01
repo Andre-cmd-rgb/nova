@@ -1,7 +1,7 @@
 {
   "id": "nova.lock",
   "name": "Lock Screen",
-  "description": "The session lock, opened by the password or, after the first unlock of a boot, a fingerprint.",
+  "description": "Locks the session, and opens it with the password or a fingerprint.",
   "alwaysOn": true,
   "kinds": [
     "service"

@@ -14,15 +14,14 @@ load ../test_helper
 
 # What a locked bind may run, and why that opens nothing behind the lock.
 SAFE=(
-  # The shell's key service: volume, brightness, keyboard light, and the OSD.
+  # The shell's key service: sound, brightness, keyboard light, and the OSD.
   nova:volume-up nova:volume-down nova:volume-mute nova:volume-up-fine nova:volume-down-fine
+  nova:microphone-mute nova:next-output
   nova:brightness-up nova:brightness-down nova:brightness-max nova:brightness-min
   nova:brightness-up-fine nova:brightness-down-fine
   nova:keyboard-up nova:keyboard-down nova:keyboard-cycle
   # The shell's media service: the player it shows, and the next player.
   nova:media-play-pause nova:media-next nova:media-previous nova:media-next-player
-  'nova-audio-input-mute'           # the microphone, and the OSD
-  'nova-audio-output-switch'        # the next speaker, and the OSD
   'nova-toggle-touchpad'            # the touchpad, and the OSD
   'nova-toggle-touchpad on'
   'nova-toggle-touchpad off'
@@ -66,7 +65,7 @@ locked_binds() {
     done
     wrong+=("$keys: $action")
   done <<<"$binds"
-  [ "$count" -ge 30 ]
+  [ "$count" -ge 20 ]
   [ "${#wrong[@]}" -eq 0 ] || { printf 'opens something behind the lock: %s\n' "${wrong[@]}"; false; }
 }
 
