@@ -164,14 +164,15 @@ Item {
   }
 
   // To the first field not filled in, or the last; without one, to the
-  // answer Return would give.
+  // answer Return would give. A card that only waits has none: a code to
+  // type on a keyboard, "then Return", may be typed here by mistake.
   function takeKeys() {
     if (!surface || !ask) return
     const all = inputs()
     let to = surface.keys
     if (checking || leaving) to = surface.keys
     else if (all.length > 0) to = all.find(input => input.text === "") || all[all.length - 1]
-    else if (!held) to = ask.grants || ask.accept === "" ? surface.cancelButton : surface.acceptButton
+    else if (!held && ask.accept !== "") to = ask.grants ? surface.cancelButton : surface.acceptButton
     to.forceActiveFocus()
   }
 

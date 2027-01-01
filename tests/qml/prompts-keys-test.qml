@@ -206,9 +206,19 @@ ShellRoot {
       card.leave()
       waiter.when(() => card.surface === null, "the cancelled card goes", () => {
         check(Date.now() - from < 1000, "cancelled after a wrong answer, it goes at once (" + (Date.now() - from) + " ms)")
-        console.log("DONE")
-        Qt.quit()
+        waits()
       })
+    })
+  }
+
+  function waits() {
+    open({ title: "Pair", text: "Type this code on “K3”, then Return.", code: "123456" }, surface => {
+      press("1", Qt.Key_Return, Qt.Key_Space)
+      check(heard.length === 0, "a card that only waits is not cancelled by Return")
+      press(Qt.Key_Tab, Qt.Key_Return)
+      check(surface.cancelButton.activeFocus && heard.join() === "cancel", "but by Cancel, which Tab reaches")
+      console.log("DONE")
+      Qt.quit()
     })
   }
 }
