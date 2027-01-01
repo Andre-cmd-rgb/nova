@@ -177,7 +177,8 @@ as_root() {
 }
 
 main() {
-  local yes='' purge='' root='' arg list status=0 login
+  local yes='' purge='' root='' arg list status=0 login app
+  local apps=(firefox vscode zed t3code)
   for arg; do
     case $arg in
       --yes | -y) yes=yes ;;
@@ -194,15 +195,25 @@ main() {
   ((${#list[@]})) || { say 'Nova is not installed as a package on this computer.' >&2; exit 1; }
   plan
   agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
+  # It would put the entries taken out below back in.
+  systemctl --user stop nova-web-new.path nova-web-new.service 2>/dev/null || true
   # Nova's entries in the apps' own lists of themes and extensions, while there
   # is a Nova to take them out.
-  for app in firefox vscode zed t3code; do "${bin%/bin}/theme.d/$app" || true; done
+  for app in "${apps[@]}"; do "${bin%/bin}/theme.d/$app" || true; done
   login=$(readlink "$screen" || true)
   if ((EUID == 0)); then "$0" --agreed $purge || status=$?; else
     echo
     sudo -p "  Password for $(id -un): " "$0" --agreed $purge || status=$?
   fi
-  ((status == 0)) || { ((status == 3)) || printf '\n  Nothing was changed.\n\n'; exit 1; }
+  if ((status)); then
+    # Nova is still here, and so its look in the apps.
+    if [[ ${XDG_CURRENT_DESKTOP:-} == Nova* ]]; then
+      "$bin/nova-theme-apply" "${apps[@]}" || true
+      systemctl --user start nova-web-new.path 2>/dev/null || true
+    fi
+    ((status == 3)) || printf '\n  Nothing was changed.\n\n'
+    exit 1
+  fi
   echo
   if [[ ${XDG_CURRENT_DESKTOP:-} == Nova* || $login != "$(readlink "$screen" || true)" ]]; then
     say "${bold}Nova is off this computer.${off} Restart it to finish."

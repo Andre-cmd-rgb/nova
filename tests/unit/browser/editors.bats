@@ -216,3 +216,16 @@ vscode_home() {
   nova-home restore
   [ "$(tree)" = "$before" ]
 }
+
+@test "nova remove stops what would put the look back, and starts it again where Nova stays" {
+  stub() { printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1" && chmod +x "$SCRATCH/bin/$1"; }
+  stub systemctl "echo \"\$*\" >>'$SCRATCH/calls'"
+  stub sudo "echo sudo >>'$SCRATCH/calls'; exit 1"
+  stub pacman 'case $1 in -Qi) printf "Name : nova\nURL : https://github.com/Andre-cmd-rgb/nova\nDepends On : None\n" ;; -Rsu) echo nova ;; esac'
+  run "$REPO_ROOT/src/cli/bin/nova-remove" --yes
+  [ "$status" -eq 1 ]
+  [[ $output == *"Nothing was changed"* ]]
+  [ "$(cat "$SCRATCH/calls")" = '--user stop nova-web-new.path nova-web-new.service
+sudo
+--user start nova-web-new.path' ]
+}
