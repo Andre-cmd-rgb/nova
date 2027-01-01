@@ -6,7 +6,8 @@
 //!
 //! The blur is Qt's MultiEffect at its strongest, as parts of the picture's
 //! width: a flat disc, softened by a Gaussian. The file is a PPM, which Qt
-//! reads with no plugin.
+//! reads with no plugin; `# ground #rrggbb` at its head is its mean colour, which
+//! the screen has between the login screen and the desktop.
 
 use std::fs;
 use std::path::Path;
@@ -27,6 +28,9 @@ const SOFTEN: f32 = 40.0 / 3840.0;
 /// MultiEffect's contrast of -0.08: each value moved toward the middle.
 const CONTRAST: f32 = 0.92;
 
+/// What its mean colour is found by (data/hypr/login.lua, src/login/nova-greeter-list).
+const GROUND: &str = "# ground ";
+
 /// Makes `current/backdrop.ppm` of the background in use, unless it is that
 /// one's already, and has the login screen take it. One that cannot be made
 /// is removed: the lock then draws the background itself.
@@ -36,7 +40,8 @@ pub fn renew(paths: &Paths) -> Result<()> {
     let made = match fs::canonicalize(paths.background()) {
         Ok(picture) => {
             let header = format!("P6\n# {}\n", fsutil::mark(&picture));
-            if fs::read(&file).is_ok_and(|ppm| ppm.starts_with(header.as_bytes())) {
+            let whole = format!("{header}{GROUND}");
+            if fs::read(&file).is_ok_and(|ppm| ppm.starts_with(whole.as_bytes())) {
                 return Ok(());
             }
             thumbnails::sample(paths, &picture)
@@ -57,10 +62,19 @@ pub fn renew(paths: &Paths) -> Result<()> {
 
 /// `pixels` as a PPM that begins with `header`.
 pub fn save(file: &Path, header: &str, pixels: &Pixels) -> Result<()> {
-    let size = format!("{header}{} {}\n255\n", pixels.width, pixels.height);
-    let mut ppm = size.into_bytes();
+    let (width, height, ground) = (pixels.width, pixels.height, mean(pixels));
+    let mut ppm = format!("{header}{GROUND}{ground}\n{width} {height}\n255\n").into_bytes();
     ppm.extend(pixels.rgb.iter().flat_map(|p| [p.0, p.1, p.2]));
     write_atomic(file, ppm)
+}
+
+fn mean(pixels: &Pixels) -> Rgb {
+    let count = pixels.rgb.len().max(1) as u64;
+    let of = |channel: fn(&Rgb) -> u8| {
+        let sum: u64 = pixels.rgb.iter().map(|p| u64::from(channel(p))).sum();
+        (sum / count) as u8
+    };
+    Rgb(of(|p| p.0), of(|p| p.1), of(|p| p.2))
 }
 
 /// `pixels` blurred and its contrast taken down as the lock shows them.

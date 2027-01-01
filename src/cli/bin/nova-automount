@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# nova:summary=Mount removable drives as they are plugged in, or hold them
-# nova:args=on|off
+# nova:summary=Mount removable drives as they are plugged in, or hold them; eject one
+# nova:args=on|off | eject <folder>
 # nova:hidden=true
 
 # Run by the lock screen: on once somebody has unlocked, off while it is
@@ -12,15 +12,54 @@
 # session's Hyprland instance: one that an earlier session left counts for
 # nothing. The first on of a session mounts every drive there is, and after
 # that only those plugged in since: one unmounted on purpose stays so.
+#
+# eject is the notification's that says a drive came: all of the drive that is
+# mounted at <folder> is unmounted, and locked where it was encrypted.
 
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-automount on|off" >&2
+  echo "Usage: nova-automount on|off | eject <folder>" >&2
   exit 2
 }
 
-(($# == 1)) || usage
+eject() { # folder
+  local folder=$1 device disk tree part id
+  # shellcheck disable=SC1111 # the quotes are for the eye
+  local name="“${1##*/}”"
+  say() { # headline, description, more options of nova-notification-send...
+    nova-notification-send -p -u normal -g 󰋊 ${id:+-r "$id"} -- "$@" || true
+  }
+  # btrfs says which part of it is mounted, too: /dev/sdb1[/photos]
+  device=$(findmnt -nro SOURCE -M "$folder") || {
+    say "$name is not plugged in any more" "" >/dev/null
+    return 0
+  }
+  disk=$(lsblk -nspro NAME "${device%%\[*}" | tail -n 1)
+  tree=$(lsblk -Jpo NAME,TYPE,MOUNTPOINTS "$disk")
+  # What was copied last may still be on its way to a slow drive.
+  id=$(say "Ejecting $name…" "Do not pull it out yet.")
+  while read -r part; do
+    udisksctl unmount --no-user-interaction -b "$part" >/dev/null || {
+      say "$name is still in use" "Close what is open from it, then eject it again." \
+        --button Eject --exec nova-automount eject "$folder" >/dev/null
+      return 1
+    }
+  done < <(jq -r '.. | objects | select((.mountpoints? // []) | any(. != null)) | .name' <<<"$tree")
+  while read -r part; do
+    udisksctl lock --no-user-interaction -b "$part" >/dev/null || true
+  done < <(jq -r '.. | objects | select((.children? // []) | any(.type == "crypt")) | .name' <<<"$tree")
+  say "You can pull out $name now" "" >/dev/null
+}
+
+case $#:${1:-} in
+  2:eject)
+    eject "$2"
+    exit
+    ;;
+  1:*) ;;
+  *) usage ;;
+esac
 dir=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}/nova
 switch=$dir/automount
 

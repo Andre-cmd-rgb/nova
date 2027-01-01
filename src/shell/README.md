@@ -24,9 +24,10 @@ shell/
   plugins/               everything the shell shows or runs
 ```
 
-The bar comes first. Once it is there, the services are made one after the
-other, then the panels that stay loaded; any other window is loaded when it is
-opened and goes when it is closed.
+The desktop's picture comes first, then the bar with its widgets in it. Once
+they are there, the services are made one after the other, then the panels that
+stay loaded; any other window is loaded when it is opened and goes when it is
+closed.
 
 ## The look
 

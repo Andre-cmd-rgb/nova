@@ -39,7 +39,7 @@ Entries of your own go in `~/.config/nova/menu.jsonc`, laid over Nova's (`/usr/s
 
 Workspaces on the left, the clock in the middle, and sound, network, Bluetooth and battery on the right. Click one for its panel. Drag one to move it. Settings → Menu Bar shows and hides them.
 
-When an app uses your camera, your microphone or your screen, the bar says so, and names the app when you point at it.
+When an app uses your camera, your microphone or your screen, the bar says so, and names the app when you point at it. A click on the sign for your screen stops the sharing.
 
 ## Settings
 
@@ -64,6 +64,7 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 - **Pictures of the screen.** Print freezes the screen: click a window, or drag over a part of it. Alt+Print records it, and stops again; where `gpu-screen-recorder` is missing, it says how to get it.
 - **Copy and paste.** Super+C, Super+V and Super+X work in every window, in a terminal too. Super+Ctrl+V brings back what you copied before.
 - **Look at a file.** In Nautilus, the file manager of GNOME, the space bar shows a picture, a PDF or a text without opening it.
+- **USB sticks and disks.** One you plug in is ready at once, and a notification offers to open it. Eject it before you pull it out: there, or beside its name in your files.
 - **Notifications.** Super+comma sends the last one away, Super+Shift+Alt+comma lists what came, and Super+Ctrl+comma holds them all back until you press it again.
 - **Keep the screen on.** Super+Ctrl+I, for a film or a talk.
 - **A second display.** In Settings → Displays, drag each one to where it stands. **Use as** makes one the main display, or shows the same on both.

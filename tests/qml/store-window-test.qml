@@ -126,6 +126,10 @@ ShellRoot {
       ["an app nobody knows is searched for", () => store.searched === "no-such-app" && store.shownId === "", () => store.open('{"page":"create"}')],
       ["opened at a page", () => store.page === "create" && store.searched === "" && scene.listed().join() === "GIMP,Inkscape,Blender,Krita", null],
       scene.picture("create"),
+      // Blender's.
+      ["", () => true, () => scene.all(item => item.text === "Get" && item.clicked)[2].clicked()],
+      ["why an app could not be got, and what to do, is read to its end in the list", () => scene.all(item => item.text === "Update the system first: newer versions are out." && !item.truncated).length === 1, null],
+      scene.picture("create-failed"),
 
       ["", () => true, () => store.open("{}")],
       ["where there is no browser, some to choose from first", () => scene.says("Choose a web browser") && scene.listed().join().startsWith("Firefox,Google Chrome,Steam,"), null],
