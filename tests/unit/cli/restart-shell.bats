@@ -67,46 +67,20 @@ restart() { "$REPO_ROOT/src/cli/bin/nova-restart-shell"; }
   fails grep -q "^quickshell kill" "$CALLS"
 }
 
-# A shell whose lock says it is secure once it was asked to lock, and how it
-# stood before in $SCRATCH/lock-before (nothing printed when absent).
-lock_answers() {
-  stub nova-shell 'case $* in
-    "lock status")
-      if [[ -e $SCRATCH/asked ]]; then echo "{\"secure\": true}"
-      elif [[ -e $SCRATCH/lock-before ]]; then cat "$SCRATCH/lock-before"
-      else exit 1; fi ;;
-    "lock lock") : >"$SCRATCH/asked" ;;
-  esac'
-}
-
-@test "a session locked with no lock screen is restarted, and locked again" {
+# The new shell's own lock takes the session over (tests/qml/lock-restore-test.qml).
+@test "a session locked with no lock screen is restarted, whatever the shell says of it" {
+  local answer
   stub nova-hyprland-session-locked
-  lock_answers
-  echo '{"secure": false, "requested": false}' >"$SCRATCH/lock-before"
-  run restart
-  [ "$status" -eq 0 ]
-  [ "$(grep -oE '^(hyprctl dispatch|nova-shell shell ping|nova-shell lock lock)' "$CALLS" | paste -sd,)" = \
-    "hyprctl dispatch,nova-shell shell ping,nova-shell lock lock" ]
-}
-
-@test "a shell that does not answer for its lock is taken as one with none up" {
-  stub nova-hyprland-session-locked
-  lock_answers
-  run restart
-  [ "$status" -eq 0 ]
-  grep -q "^nova-shell lock lock" "$CALLS"
-  # Nor does a garbled answer stand for a lock screen.
-  rm "$SCRATCH/asked" "$SCRATCH/killed"
-  echo 'not json' >"$SCRATCH/lock-before"
-  run restart
-  [ "$status" -eq 0 ]
-  grep -q "^nova-shell lock lock" "$CALLS"
-}
-
-@test "an unlocked session is not locked after the restart" {
-  run restart
-  [ "$status" -eq 0 ]
-  fails grep -q "^nova-shell lock" "$CALLS"
+  stub nova-shell 'case $* in "lock status") cat "$SCRATCH/answer" ;; esac'
+  for answer in '{"secure": false, "requested": false}' 'not json' ''; do
+    rm -f "$SCRATCH/killed"
+    : >"$CALLS"
+    echo "$answer" >"$SCRATCH/answer"
+    run restart
+    [ "$status" -eq 0 ]
+    grep -q "^hyprctl dispatch" "$CALLS"
+    fails grep -q "^nova-shell lock lock" "$CALLS"
+  done
 }
 
 @test "the new shell waits until the old one of this config is gone, not another's" {

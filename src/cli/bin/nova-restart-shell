@@ -27,39 +27,14 @@ newest_instance() {
 instance=${HYPRLAND_INSTANCE_SIGNATURE:-$(newest_instance)}
 [[ -z $instance ]] || export HYPRLAND_INSTANCE_SIGNATURE=$instance
 
-# Whether the shell's lock is up (secure), and whether it was asked for.
-lock_now() {
-  read -r secure asked < <(NOVA_SHELL_IPC_TIMEOUT=0.5s nova-shell lock status 2>/dev/null |
-    jq -r '"\(.secure == true) \(.requested == true)"' 2>/dev/null) || true
-  [[ ${secure:-} == true ]] || secure=false
-  [[ ${asked:-} == true ]] || asked=false
-}
-
 # A lock screen up, or on its way, is never restarted: exit 75 (try again later),
 # which nova update waits out. A session locked with none (the shell died) has
-# nothing to unlock it: the restart locks it again.
-relock=false
-if nova-hyprland-session-locked; then
-  lock_now
-  if $secure || $asked; then
-    echo "nova-restart-shell: refusing to restart the shell while the session is locked" >&2
-    exit 75
-  fi
-  relock=true
+# nothing to unlock it: the new shell's lock takes it over by itself.
+if nova-hyprland-session-locked &&
+  NOVA_SHELL_IPC_TIMEOUT=0.5s nova-shell lock status 2>/dev/null | jq -e '.secure == true or .requested == true' >/dev/null 2>&1; then
+  echo "nova-restart-shell: refusing to restart the shell while the session is locked" >&2
+  exit 75
 fi
-
-# A new shell answers before its lock is ready, and may turn one down: it is asked
-# for until the shell says it is secure.
-lock_again() {
-  local until=$((SECONDS + 30))
-  while ((SECONDS < until)); do
-    lock_now
-    if $secure; then return 0; fi
-    $asked || NOVA_SHELL_IPC_TIMEOUT=0.5s nova-shell lock lock >/dev/null 2>&1 || true
-    sleep 0.1
-  done
-  return 1
-}
 
 # Each kill stops the oldest shell of this config. A new one will not start (-n)
 # beside one on its way out, so that one is waited for.
@@ -84,7 +59,3 @@ until NOVA_SHELL_IPC_TIMEOUT=0.5s nova-shell shell ping >/dev/null 2>&1; do
   fi
   sleep 0.1
 done
-if $relock && ! lock_again; then
-  echo "nova-restart-shell: the shell restarted, but the session lock was not secured again" >&2
-  exit 1
-fi
