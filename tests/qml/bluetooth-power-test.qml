@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import "lib"
 
 // Bluetooth on or off as its switches show it (BluetoothPower): what was
 // asked, at once; asked again while a call runs, the last asked for after
@@ -28,34 +29,8 @@ ShellRoot {
     Qt.quit()
   }
 
-  // Waits for <done> to hold, then calls <then>; fails <what> after 5 s.
-  function when(done, then, what) {
-    waiter.done = done
-    waiter.then = then
-    waiter.what = what
-    waiter.left = 100
-    waiter.start()
-  }
-
-  Timer {
-    id: waiter
-    property var done: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (done()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
+  function when(done, then, what) { waiter.when(done, what, then) }
 
   FileView {
     id: calls

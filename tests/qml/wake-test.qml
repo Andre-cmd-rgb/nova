@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import "lib"
 
 // Wake, the shell's word that the wall clock moved: nova-sessiond's stamp in
 // $XDG_RUNTIME_DIR/nova/clock, written whole and moved into place. What the
@@ -34,34 +35,7 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
 
   // The stamp's reads, and how many there had been as its read once more
   // (again) was asked: a WatchedFile reads once more after a load that
@@ -94,7 +68,7 @@ ShellRoot {
   }
 
   function write(line, then) {
-    steps.unshift(() => when(() => Wake.stamp.heard > writer.heard && quiet(), "\"" + line + "\" heard and read", then))
+    steps.unshift(() => waiter.when(() => Wake.stamp.heard > writer.heard && quiet(), "\"" + line + "\" heard and read", then))
     writer.heard = Wake.stamp.heard
     writer.line = line
     writer.running = true
@@ -111,7 +85,7 @@ ShellRoot {
     command: ["bash", "-c", 'mkdir -p "${1%/*}"; printf "%s\\n" "woke 1000" >"$1.new" && mv -f "$1.new" "$1"', "stamp", test.stamp]
     onExited: {
       test.armed = true
-      test.when(() => Wake.read && test.quiet(), "the stamp read as Wake starts", test.begin)
+      waiter.when(() => Wake.read && test.quiet(), "the stamp read as Wake starts", test.begin)
     }
   }
 

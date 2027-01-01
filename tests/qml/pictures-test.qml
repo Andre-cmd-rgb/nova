@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import "lib"
 import "Commons/Pictures.js" as Plan
 import "plugins/bar/widgets/tray" as Tray
 
@@ -29,34 +30,8 @@ ShellRoot {
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
   function same(one, other) { return JSON.stringify(one) === JSON.stringify(other) }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after
-  // <seconds>, 5 by default.
-  function when(ready, what, then, seconds) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = (seconds || 5) * 20
-    waiter.restart()
-  }
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        test.end()
-      }
-    }
-  }
+  Waiter { id: waiter; seconds: 5 }
+  Waiter { id: patient; seconds: 15 }
 
   // Tray icons as Quickshell hands them over.
   property string fileIcon: ""
@@ -184,7 +159,7 @@ ShellRoot {
     check(String(picture(fileGlyph).source) === "" && String(picture(folderGlyph).source) === "" && String(picture(climbingGlyph).source) === "",
       "a tray icon that is a file is not loaded before its copy is made, nor one that climbs out of the theme")
     check(!initial(fileGlyph).visible && !initial(folderGlyph).visible, "  and shows no initial while its copy is made")
-    when(() => picture(folderGlyph).status === Image.Ready && picture(drawnGlyph).status === Image.Ready, "an app's icon from its folder is shown", shown)
+    waiter.when(() => picture(folderGlyph).status === Image.Ready && picture(drawnGlyph).status === Image.Ready, "an app's icon from its folder is shown", shown)
   }
 
   function shown() {
@@ -200,7 +175,7 @@ ShellRoot {
       "  and so does one named for an icon the theme lacks, not Quickshell's purple placeholder")
     check(initial(emojiGlyph).text === "\u{1F3A7}", "  the whole of an emoji, not half of one: " + initial(emojiGlyph).text)
     counter.running = true
-    when(() => counter.count >= 0, "the copies are counted", counted)
+    waiter.when(() => counter.count >= 0, "the copies are counted", counted)
   }
 
   function counted() {
@@ -213,28 +188,28 @@ ShellRoot {
     const many = Array.from({ length: Pictures.keep + 8 }, (_, i) => i)
     asking = many.map(photo)
     // Forty SVGs drawn, in three runs: a while on a busy machine.
-    when(() => many.every(i => Pictures.made[photoKey(i)] !== undefined) && !Pictures.copier.running, "forty pictures on screen are copied", () => {
+    patient.when(() => many.every(i => Pictures.made[photoKey(i)] !== undefined) && !Pictures.copier.running, "forty pictures on screen are copied", () => {
       check(many.every(i => Pictures.made[photoKey(i)] !== "") && Pictures.order.length === Pictures.keep + 9,
         "more pictures on screen than are kept are copied, and kept while there")
       asking = [photo("one more")]
-      when(() => Pictures.made[photoKey("one more")] !== undefined && !Pictures.copier.running, "a run once they are gone", () => {
+      waiter.when(() => Pictures.made[photoKey("one more")] !== undefined && !Pictures.copier.running, "a run once they are gone", () => {
         check(Pictures.order.length === Pictures.keep && Pictures.made[photoKey(0)] === undefined && Pictures.made[photoKey(Pictures.keep + 7)] !== "",
           "once off screen, the oldest past those kept are let go, the newest kept")
         check(String(picture(folderGlyph).source) === kept && picture(folderGlyph).status === Image.Ready,
           "  but not a picture on screen, however old")
         const dropped = Pictures.dropped.length
         asking = [photo("one more"), photo("two more")]
-        when(() => Pictures.made[photoKey("two more")] !== undefined && !Pictures.copier.running, "a run after", () => {
+        waiter.when(() => Pictures.made[photoKey("two more")] !== undefined && !Pictures.copier.running, "a run after", () => {
           counter.count = -1
           counter.running = true
-          when(() => counter.count >= 0, "the copies are counted again", () => {
+          waiter.when(() => counter.count >= 0, "the copies are counted again", () => {
             check(dropped > 0 && Pictures.dropped.length === 1 && counter.count === Pictures.keep + 1, "  and their copies removed at the next run")
             asking = []
             lanes()
           })
         })
       })
-    }, 15)
+    })
   }
 
   // A file asked for while a slow server is being asked: copied before the
@@ -242,12 +217,12 @@ ShellRoot {
   function lanes() {
     const address = "https://1.1.1.1/slow.png"
     asking = [{ source: address, version: 0, options: { web: true } }]
-    when(() => Pictures.fetcher.running, "the address is being fetched", () => {
+    waiter.when(() => Pictures.fetcher.running, "the address is being fetched", () => {
       asking = asking.concat([photo("during")])
-      when(() => Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "during")] !== undefined, "a file asked for meanwhile is copied", () => {
+      waiter.when(() => Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "during")] !== undefined, "a file asked for meanwhile is copied", () => {
         check(Pictures.fetcher.running && Pictures.made[Plan.key(Plan.plan(sent + "/photo.svg"), "during")] !== "",
           "a file asked for while an address is fetched is copied before the fetch ends")
-        when(() => !Pictures.fetcher.running, "the fetch ends", () => {
+        waiter.when(() => !Pictures.fetcher.running, "the fetch ends", () => {
           check(String(Pictures.safe(address, 1, { web: true })).startsWith("file://" + folder), "  and the address's picture is a copy")
           asking = []
           newest()
@@ -266,11 +241,11 @@ ShellRoot {
     const at = name => "https://1.1.1.1/" + name
     const key = Plan.key(Plan.plan(at("missing.png"), { web: true }))
     asking = [cover(at("slow-first.png"))]
-    when(() => Pictures.fetcher.running, "a slow address is being fetched", () => {
+    waiter.when(() => Pictures.fetcher.running, "a slow address is being fetched", () => {
       asking = [cover(at("skipped-1.png"))]
       asking = [cover(at("skipped-2.png"))]
       asking = [cover(at("missing.png"))]
-      when(() => Pictures.made[key] !== undefined && !Pictures.fetcher.running, "the newest address is answered", refetched)
+      waiter.when(() => Pictures.made[key] !== undefined && !Pictures.fetcher.running, "the newest address is answered", refetched)
     })
   }
 
@@ -288,7 +263,7 @@ ShellRoot {
     Pictures.safe(at("missing.png"), 2, { web: true })
     Pictures.retryAfter = 120000
     check(Pictures.waiting(at("missing.png"), 2, { web: true }), "  but once its failure is old enough")
-    when(() => !Pictures.waiting(at("missing.png"), 2, { web: true }) && !Pictures.fetcher.running, "the address is fetched again", () => {
+    waiter.when(() => !Pictures.waiting(at("missing.png"), 2, { web: true }) && !Pictures.fetcher.running, "the address is fetched again", () => {
       asking = []
       unstarted()
     })
@@ -299,7 +274,7 @@ ShellRoot {
     const key = photoKey("unstarted")
     Pictures.program = "/nonexistent/bash"
     asking = [photo("unstarted")]
-    when(() => Pictures.made[key] !== undefined, "a run that cannot start is answered", () => {
+    waiter.when(() => Pictures.made[key] !== undefined, "a run that cannot start is answered", () => {
       Pictures.program = "bash"
       check(Pictures.made[key] === "", "a run that cannot start has no picture")
       asking = []
@@ -324,11 +299,11 @@ ShellRoot {
     copied = false
     const key = Plan.key(Plan.plan(sent + "/photo.svg", { thumb: 24 }), "thumb")
     asking = [{ source: sent + "/photo.svg", version: "thumb", options: { thumb: 24 } }]
-    when(() => Pictures.made[key] !== undefined && !Pictures.thumbnailer.running, "the thumbnail is drawn", () => {
+    waiter.when(() => Pictures.made[key] !== undefined && !Pictures.thumbnailer.running, "the thumbnail is drawn", () => {
       const made = Pictures.files[key]
       check(thumbnailed && !copied && Pictures.made[key] === "file://" + made, "a thumbnail is drawn into a copy in a run of its own")
       asking = [photo("after the thumbnail")]
-      when(() => Pictures.made[photoKey("after the thumbnail")] !== undefined, "a run after", () => {
+      waiter.when(() => Pictures.made[photoKey("after the thumbnail")] !== undefined, "a run after", () => {
         check(Pictures.made[key] === undefined && Pictures.dropped.indexOf(made) >= 0, "  and let go once no picture on screen shows it")
         asking = []
         rooms()
@@ -348,9 +323,9 @@ ShellRoot {
     const options = { room: 16 }
     const key = Plan.key(Plan.plan(sent + "/big.png", options), "room")
     asking = [{ source: sent + "/big.png", version: "room", options: options }]
-    when(() => Pictures.made[key] !== undefined && !Pictures.copier.running, "the picture for a room is copied", () => {
+    waiter.when(() => Pictures.made[key] !== undefined && !Pictures.copier.running, "the picture for a room is copied", () => {
       probe.source = Pictures.made[key]
-      when(() => probe.status === Image.Ready, "the copy for a room is loaded", () => {
+      waiter.when(() => probe.status === Image.Ready, "the copy for a room is loaded", () => {
         check(probe.implicitWidth === 16 && probe.implicitHeight === 16,
           "a picture past twice its room is copied drawn no larger than the room (" + probe.implicitWidth + " by " + probe.implicitHeight + ")")
         probe.source = ""
@@ -364,9 +339,9 @@ ShellRoot {
   // larger than its pixels.
   function trayRoom() {
     bigIcon = "image://icon/" + sent + "/big.png"
-    when(() => picture(bigGlyph).status === Image.Ready, "the big tray icon is shown", () => {
+    waiter.when(() => picture(bigGlyph).status === Image.Ready, "the big tray icon is shown", () => {
       probe.source = picture(bigGlyph).source
-      when(() => probe.status === Image.Ready, "the big tray icon's copy is loaded", () => {
+      waiter.when(() => probe.status === Image.Ready, "the big tray icon's copy is loaded", () => {
         check(String(picture(bigGlyph).source).startsWith("file://" + folder) && probe.implicitWidth === 16 && probe.implicitHeight === 16,
           "a tray icon whose file is past twice its pixels is shown from a copy drawn no larger (" + probe.implicitWidth + " by " + probe.implicitHeight + ")")
         probe.source = ""
@@ -385,7 +360,7 @@ ShellRoot {
   function tooLong() {
     tooLongIcon = "image://icon/evilapp?path=" + Array(16).fill("/" + "a".repeat(4095)).join(":")
     innocent.source = Qt.binding(() => Pictures.safe(sent + "/photo.svg", "beside a long one"))
-    when(() => innocent.status === Image.Ready, "a file asked for with a tray icon of the longest folders is copied", () => {
+    waiter.when(() => innocent.status === Image.Ready, "a file asked for with a tray icon of the longest folders is copied", () => {
       check(true, "a file asked for with a tray icon of the longest folders is copied")
       flood()
     })
@@ -406,12 +381,12 @@ ShellRoot {
         stop()
         test.countAtAsk = Pictures.count
         test.asking = test.asking.concat([test.photo("the other app's")])
-        test.when(() => Pictures.made[test.photoKey("the other app's")] !== undefined, "another app's icon after a flood is copied", () => {
+        patient.when(() => Pictures.made[test.photoKey("the other app's")] !== undefined, "another app's icon after a flood is copied", () => {
           const runs = Pictures.count - test.countAtAsk
           test.check(Pictures.made[test.photoKey("the other app's")] !== "" && runs <= 2 * Pictures.batch,
             "another app's icon is copied after a flood of icons no longer shown, within two runs (" + runs + " copies)")
           test.end()
-        }, 15)
+        })
       }
     }
   }
