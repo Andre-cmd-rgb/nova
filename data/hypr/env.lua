@@ -1,37 +1,10 @@
--- The environment of everything the session starts.
+-- What Hyprland adds to the session's environment (/usr/share/uwsm/env-nova),
+-- for all that it starts.
 
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 -- Nova's cursor theme, or the one you chose.
 require("default.hypr.cursor")
-
--- Wayland for every toolkit that can draw on it, X11 for the rest. Not
--- GTK_USE_PORTAL: the shell would wait for the portal before it can lock the
--- screen, so nova-launch gives it to apps alone.
-hl.env("GDK_BACKEND", "wayland,x11,*")
-hl.env("QT_QPA_PLATFORM", "wayland;xcb")
-hl.env("QT_QPA_PLATFORMTHEME", "gtk3")
-hl.env("MOZ_ENABLE_WAYLAND", "1")
-hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
-hl.env("OZONE_PLATFORM", "wayland")
-hl.env("XDG_SESSION_TYPE", "wayland")
-
--- The desktop portals pick Hyprland's, which shares the screen, by these.
-hl.env("XDG_CURRENT_DESKTOP", "Nova:Hyprland")
-hl.env("XDG_SESSION_DESKTOP", "Nova")
--- xdg-utils knows no Hyprland, and would ask the X server which desktop this
--- is, starting XWayland for every link opened. "generic" is what it ends on.
-hl.env("DE", "generic")
-
-hl.env("NOVA_PATH", nova.path)
-
--- Nova's commands first on the PATH, and there once.
-local bin = nova.lib .. "/bin"
-local path = { bin }
-for entry in (os.getenv("PATH") or "/usr/local/bin:/usr/bin"):gmatch("[^:]+") do
-  if entry ~= bin then path[#path + 1] = entry end
-end
-hl.env("PATH", table.concat(path, ":"))
 
 -- Video decoding and GLX go to NVIDIA only where its card drives the display:
 -- on a laptop with two, Chromium would show black video.

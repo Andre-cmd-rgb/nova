@@ -19,7 +19,6 @@ local home = os.getenv("HOME")
 nova = {
   home = home,
   path = setting("NOVA_PATH", "/usr/share/nova"),
-  lib = setting("NOVA_LIB", "/usr/lib/nova"),
   state = setting("XDG_STATE_HOME", home .. "/.local/state") .. "/nova",
   -- SUPER + K runs one as `hyprctl dispatch nova.actions.<name>`.
   actions = {},

@@ -341,7 +341,9 @@ rules() { hypr 'require("default.hypr.rules")'; }
 
 @test "the shell's windows float in the middle of the screen at the size they ask for" {
   rule=$(rules | grep -F 'org\.quickshell')
-  [ "$rule" = 'window_rule {center=true,float=true,match={class=org\.quickshell}}' ]
+  # The welcome on every workspace too.
+  [ "$rule" = 'window_rule {center=true,float=true,match={class=org\.quickshell}}
+window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
 }
 
 # Chrome's first windows, its terms of service and its welcome, come before
@@ -506,18 +508,17 @@ session_start() { # display...
 # X server's, which nova-hyprland-x11-scale tells. GDK_SCALE is not set: GTK
 # would take it over the X server's, and draw its text twice as large.
 @test "start: Java gets the built-in panel's scale before anything is started with the environment, and GTK no GDK_SCALE" {
-  unset GDK_SCALE J2D_UISCALE NOVA_X11_SCALE
+  unset GDK_SCALE J2D_UISCALE
   run session_start eDP-1:2 DP-1:1
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "env J2D_UISCALE=2" ]
-  [[ ${lines[1]} == "exec systemctl --user import-environment "* ]]
-  [ "${lines[3]}" = "exec systemctl --user start --no-block nova-session.target" ]
-  [ "${lines[4]}" = "exec timeout -k 2 15 nova-theme refresh; exec nova-launch-shell" ]
+  [ "${lines[1]}" = "exec nova-session-ready" ]
+  [ "${lines[2]}" = "exec timeout -k 2 15 nova-theme refresh; exec nova-launch-shell" ]
   [[ $output != *GDK_SCALE* ]]
 }
 
 @test "start: the scale is rounded, set only from 2, and the largest display's without a panel on" {
-  unset GDK_SCALE J2D_UISCALE NOVA_X11_SCALE
+  unset GDK_SCALE J2D_UISCALE
   run session_start eDP-1:1.6
   [ "${lines[0]}" = "env J2D_UISCALE=2" ]
   run session_start eDP-1:1.5 DP-1:3
@@ -534,16 +535,8 @@ session_start() { # display...
   [[ $output != *J2D_UISCALE* ]]
 }
 
-@test "start: NOVA_X11_SCALE is the scale, a J2D_UISCALE or GDK_SCALE of yours is kept, and a failure finding the scale costs nothing else" {
+@test "start: a J2D_UISCALE or GDK_SCALE of yours is kept, and a failure finding the scale costs nothing else" {
   unset GDK_SCALE J2D_UISCALE
-  NOVA_X11_SCALE=3 run session_start eDP-1:2
-  [ "${lines[0]}" = "env J2D_UISCALE=3" ]
-  NOVA_X11_SCALE=1 run session_start eDP-1:2
-  [[ $output != *J2D_UISCALE* ]]
-  # Not a whole number from 1 to 9: the displays' then.
-  NOVA_X11_SCALE=1.5 run session_start eDP-1:2
-  [ "${lines[0]}" = "env J2D_UISCALE=2" ]
-  unset NOVA_X11_SCALE
   J2D_UISCALE=1 run session_start eDP-1:2
   [[ $output != *"env J2D_UISCALE"* ]]
   GDK_SCALE=1 run session_start eDP-1:2
@@ -580,15 +573,17 @@ cards() { # card...
   [ -z "$(cards)" ]
 }
 
-# With GTK_USE_PORTAL, GTK 3 (Qt's GTK theme starts it in the shell) waits on
-# the portal with no time limit, and the lock screen with it.
-@test "the session's environment has no GTK_USE_PORTAL, and Nova's commands first on the PATH once" {
-  PATH="/usr/lib/nova/bin:$PATH" run hypr 'require("default.hypr.env")'
+# The session's environment is uwsm's (data/session/uwsm/env-nova). A DE here
+# has xdg-open open JSON and source files in nothing, and with GTK_USE_PORTAL
+# GTK in the shell waits on the portal with no time limit, and the lock screen
+# with it.
+@test "Hyprland adds the cursor and the card's video to the environment, and nothing else" {
+  write_file "$SCRATCH/drm/card0/device/vendor" $'0x10de\n'
+  NOVA_DRM=$SCRATCH/drm run hypr 'require("default.hypr.env")'
   [ "$status" -eq 0 ]
-  fails grep -q '^env GTK_USE_PORTAL' <<<"$output"
-  path=$(sed -n 's/^env PATH //p' <<<"$output")
-  [[ $path == /usr/lib/nova/bin:* ]]
-  [ "$(tr : '\n' <<<"$path" | grep -cx /usr/lib/nova/bin)" -eq 1 ]
+  grep -q '^env XCURSOR_SIZE 24$' <<<"$output"
+  fails grep -vE '^env (XCURSOR_(SIZE|THEME)|HYPRCURSOR_(SIZE|THEME)|NOVA_CURSOR|__GLX_VENDOR_LIBRARY_NAME|LIBVA_DRIVER_NAME) ' \
+    <(grep '^env ' <<<"$output")
 }
 
 # A display plugged in while the screen is locked shows the lock, never the

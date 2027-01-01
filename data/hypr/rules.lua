@@ -38,6 +38,8 @@ nova.window({ class = "^$", xwayland = false }, { float = true, center = true })
 -- The shell's own (Settings, the Calendar, Quick Look, the file picker...), at
 -- the size they ask for.
 nova.window("org\\.quickshell", { float = true, center = true })
+-- The welcome stays in sight while the keys it teaches are tried.
+nova.window({ class = "org\\.quickshell", title = "Welcome to Nova" }, { pin = true })
 
 -- Small tools and viewers, in the middle at 876x600, or most of a small screen.
 nova.window({ tag = "floating-window" }, {
