@@ -262,9 +262,10 @@ Scope {
     const fault = password === "" ? "" : Model.passwordFault(password, false)
     if (!radio || fault !== "") {
       failure = { ssid: "", why: fault }
+      refused()
       return
     }
-    _begin("", "connect", { typed: true, script: true })
+    _begin("", "connect", { typed: true, script: true, name: ssid })
     _run("join-hidden", [ssid, radio.name], password + "\n")
   }
 
@@ -306,11 +307,12 @@ Scope {
     if (!doing || doing.job !== job) return
     if (code === 0) return _joined()
     const was = doing
+    const more = Model.scriptNote(code, was.saved === true)
     _end()
     failure = { ssid: was.ssid, why: Model.scriptFailure(code, _reasons) }
-    _tell()
+    _tell(was.name || was.ssid, more)
     if (asking !== was.ssid) return
-    note = Model.scriptNote(code, was.saved === true)
+    note = more
     if (code === Model.UNCONFIRMED && !was.saved) {
       asksDomain = true
       offersUnchecked = true
@@ -373,7 +375,7 @@ Scope {
     const secret = !!network && asks(network.security)
     _end()
     failure = { ssid: was.ssid, why: Model.failure(reason, secret, was.typed, _reasons) }
-    _tell()
+    _tell(was.ssid, "")
     if (secret && _fault(network.security) === "" && looking && asking === null && !elsewhere && Wifi.asksAgain(reason, true, _reasons)) ask(was.ssid)
     if (asking === was.ssid) refused()
     else _discard()
@@ -415,6 +417,7 @@ Scope {
       const was = wifi.doing
       wifi._end()
       wifi.failure = { ssid: was.ssid, why: Wifi.TIMED_OUT[was.verb] }
+      if (was.verb === "connect") wifi._tell(was.ssid, "")
       if (wifi.asking === was.ssid) wifi.refused()
       else wifi._discard()
     }
@@ -433,6 +436,7 @@ Scope {
     held = false
     if (!on) {
       cancel()
+      _discard()
       asking = null
       failure = null
     }
@@ -449,8 +453,8 @@ Scope {
     }
   }
 
-  function _tell() {
-    if (looking || !failure || failure.ssid === "") return
-    Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-g", "󰖪", "--", "Could not join " + Rows.line(failure.ssid), failure.why + "."])
+  function _tell(name, more) {
+    if (looking) return
+    Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-g", "󰖪", "--", "Could not join " + Rows.line(name), more || failure.why + "."])
   }
 }

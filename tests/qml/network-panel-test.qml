@@ -1,6 +1,7 @@
 // platform: wayland
 // stub: bin/nmcli ../network-stubs/nmcli
 // stub: bin/nova-launch-browser record
+// stub: bin/nova-notification-send record
 import QtQuick
 import QtTest
 import Quickshell
@@ -451,8 +452,20 @@ ShellRoot {
       press(Qt.Key_Return)
       check("Return goes on to the password", field("Password, if it has one").activeFocus, true)
       picture("hidden", () => {
-        press(Qt.Key_Escape)
-        when(() => field("Network name") === null, "and is put away", go)
+        type("short")
+        press(Qt.Key_Return)
+        check("a password that cannot be is not tried, and is there to type over", [row("Other Network…").status, field("Password, if it has one").selectedText.length], ["At least 8 characters", 5])
+        type("not the one")
+        press(Qt.Key_Return)
+        check("one that can is", row("Other Network…").status, "Connecting…")
+        panel.close()
+        when(() => {
+          calls.reload()
+          return calls.text().includes("-- Could not join attic Wrong password.")
+        }, "failed with the menu shut, a notification says which network and why", () => {
+          panel.open()
+          when(() => row("eduroam") !== null, "the menu is back", go)
+        })
       })
     })
   }

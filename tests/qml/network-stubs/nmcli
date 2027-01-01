@@ -20,6 +20,11 @@ case "$*" in
     echo "Error: Connection activation failed: No valid secrets" >&2
     exit 4
     ;;
+  # bin/join-hidden's, which no password is right for.
+  *"connection up uuid "*" ifname wlan0 passwd-file /dev/stdin")
+    echo "Error: Connection activation failed: Secrets were required, but not provided" >&2
+    exit 4
+    ;;
   "connection up uuid u-lab")
     echo "Error: Connection activation failed: The connection attempt timed out" >&2
     echo "Hint: use 'journalctl -xe NM_CONNECTION=u-lab' to get more details." >&2
