@@ -322,7 +322,7 @@ def at_the_projector(vm):
     vm.shot("mirror in the menu")
     vm.key("enter", 2.5)
     vm.shot("where mirroring is")
-    vm.click_on("Virtual-2")
+    vm.click(1156, 503)  # the projector, in the arrangement
     time.sleep(1)
     vm.click_on("Extended Display")
     time.sleep(1)
@@ -374,7 +374,7 @@ def music(vm):
     vm.check("the media keys reach the player", "" if players.strip() else "no player is on the bus")
     vm.key("audioplay", 1.2)
     vm.shot("paused by the key", still=False)
-    state = vm.me("busctl --user get-property org.mpris.MediaPlayer2.mpv /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus", check=False)
+    state = vm.me(f"busctl --user get-property {players.split()[0] if players.split() else 'none'} /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus", check=False)
     vm.check("the play key pauses the song", "" if "Paused" in state else state or "no answer")
     vm.key("volumeup", 0.6)
     vm.shot("louder", still=False)
@@ -473,17 +473,19 @@ def hung(vm):
     vm.press("Close window", 1)
     time.sleep(10)
     vm.shot("closing what hangs")
-    vm.check("what hangs can be ended", "" if vm.find("Terminate") or vm.find("Force Quit") or not vm.ok(f"kill -0 {pid}") else "nothing offers it")
-    if vm.find("Terminate"):
-        vm.click_on("Terminate")
-        time.sleep(3)
-        vm.shot("what hung is gone")
-    vm.run(f"kill -KILL {pid}", check=False)  # not CONT: it would take in what was typed
+    # Hyprland's own question is not drawn here, where no graphics card is.
+    menu(vm, "force quit")
+    time.sleep(1)
+    vm.shot("which app to end")
+    vm.key("enter", 2)
+    vm.shot("what hung is gone")
+    vm.check("what hangs can be ended", "" if not vm.ok(f"kill -0 {pid}") else "it is still there")
+    vm.run(f"kill -KILL {pid}", check=False)
 
 
 def low_battery(vm):
     sys = "/sys/module/test_power/parameters"
-    vm.run(f"modprobe test_power battery_capacity=40 ac_online=off battery_status=discharging; echo off >{sys}/ac_online")
+    vm.run(f"modprobe test_power battery_capacity=40 ac_online=off usb_online=off battery_status=discharging; echo off >{sys}/ac_online; echo off >{sys}/usb_online")
     time.sleep(4)
     vm.shot("on battery")
     vm.run(f"echo 9 >{sys}/battery_capacity")
