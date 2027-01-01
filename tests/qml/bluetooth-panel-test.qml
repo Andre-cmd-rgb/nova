@@ -167,7 +167,7 @@ ShellRoot {
     camera.running = true
   }
 
-  property var steps: [none, finds, opens, stays, refused, connects, forgets, names, closes, off, blocked, light, large]
+  property var steps: [none, finds, opens, stays, refused, connects, forgets, names, closes, off, blocked, missed, light, large]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -360,6 +360,19 @@ ShellRoot {
     when(() => says("Bluetooth is turned off by a switch or a key on this computer."), "held off by the computer, it says so", () => {
       check("with no switch that would do nothing", switches().length, 0)
       picture("blocked", go)
+    })
+  }
+
+  // An adapter plugged in after the login, which Quickshell does not see.
+  function missed() {
+    events.setText("idx 0 type 2 op 0 soft 0 hard 0\n")
+    stack.defaultAdapter = null
+    when(() => says("Bluetooth started after Nova did. Log in again to use it."), "one that came after the login is said to", () => {
+      check("with no switch that would do nothing", switches().length, 0)
+      picture("missed", () => {
+        stack.defaultAdapter = radio
+        go()
+      })
     })
   }
 }
