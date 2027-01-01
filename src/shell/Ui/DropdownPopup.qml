@@ -37,7 +37,7 @@ Popup {
   readonly property real _wanted: Math.min(owner.options.length, 8.5) * owner.popupRowHeight + 2 * padding
 
   implicitHeight: Math.min(_wanted, _room)
-  y: _above ? -implicitHeight - Style.spacing.xs : parent.height + Style.spacing.xs
+  y: _above ? -implicitHeight - Style.spacing.xs : (parent ? parent.height : 0) + Style.spacing.xs // none as its window goes
   padding: Style.spacing.xs
   focus: true
   // A press on the field is the field's, which closes it.

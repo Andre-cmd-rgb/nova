@@ -11,7 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use nova_sd::poll::{poll, sooner};
-use nova_sd::Bus;
+use nova_sd::{Bus, Handler, Interface, Message, Slot, Value};
 
 use crate::common::Context;
 
@@ -78,6 +78,37 @@ impl Drop for Service {
             let _ = thread.join();
         }
     }
+}
+
+/// logind's path for this user's session.
+pub const SESSION_PATH: &str = "/org/freedesktop/login1/session/_32";
+
+struct Hint(Arc<AtomicBool>);
+
+impl Handler for Hint {
+    fn call(&mut self, _call: &Message, _args: Vec<Value>) -> nova_sd::Result<Vec<Value>> {
+        Ok(vec![])
+    }
+
+    fn get(&mut self, _interface: &str, _property: &str) -> Option<Value> {
+        Some(Value::Bool(self.0.load(Ordering::Relaxed)))
+    }
+}
+
+/// A stand-in logind's object for that session, locked as <locked> says.
+pub fn locked_session(bus: &Bus, locked: Arc<AtomicBool>) -> Slot {
+    let is = Interface::new(crate::sleep::SESSION).property("LockedHint", "b");
+    bus.export(SESSION_PATH, vec![is], Hint(locked)).unwrap()
+}
+
+/// Locks or opens it, as the shell tells logind.
+pub fn lock_session(logind: &Service, locked: &AtomicBool, now: bool) {
+    locked.store(now, Ordering::Relaxed);
+    logind.send(move |bus, _| {
+        let said = vec![("LockedHint", Value::Bool(now))];
+        bus.emit_properties_changed(SESSION_PATH, crate::sleep::SESSION, said)
+            .unwrap()
+    });
 }
 
 /// A duty's serve() on its own connection to the private bus, on a thread.

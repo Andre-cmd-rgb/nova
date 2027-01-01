@@ -43,10 +43,6 @@ HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) c
 # What does not hold yet, and whose it is to mend: told, but no failure. A line
 # goes when its area has landed.
 KNOWN = [(re.compile(pattern), whose) for pattern, whose in [
-    (r"^monospace is Noto", "cli or session: Nova installs JetBrains Mono, and nothing makes it the session's monospace until nova-font-set is run"),
-    (r"^The bar and the menus may crash: ", "doctor: said of CachyOS's newest Quickshell and Qt, where no update can bring the two together"),
-    (r"^Display panel: its key changes nothing", "bar: Super+Ctrl+D does nothing, and says nothing, where no screen's brightness can be changed"),
-    (r"/\.(config|local/state)/nova-batterylife(/|$)", "shell-core: src/shell/Commons/Charge.qml still makes it, beside Nova's own folders, where nova remove leaves it"),
 ]]
 
 # Files that change on a computer without Nova's doing, each with why.
@@ -72,9 +68,17 @@ HOME_LIVES = [(re.compile(rf"^/home/{USER}/" + pattern), why) for pattern, why i
     (r"\.local/share/(hyprland|sddm)(/|$)", "Hyprland's and the login screen's own"),
     (r"\.config/cachyos(/|$|-hello\.json$)", "CachyOS's welcome, which starts in every desktop"),
     (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc)$", "Plasma's memory"),
+    (r"\.config/dolphinrc$|\.local/share/(dolphin|baloo|user-places\.xbel.*)(/|$)|\.local/state/dolphinstaterc$", "KDE's file manager's own, opened in Nova"),
+    (r"\.config/konsolesshconfig(\.lock)?$", "Konsole's own, made by Plasma when it looks for its profiles"),
     (r"\.config/ibus(/|$)|\.local/share/(gnome-shell|icc)(/|$)", "GNOME's memory"),
     (r"\.local/share/(keyrings|recently-used\.xbel|gvfs-metadata)(/|$)", "programs' own"),
 ]]
+
+
+def differ(one, other):
+    """How many pixels of two pictures are not alike."""
+    told = subprocess.run(["compare", "-metric", "AE", "-fuzz", "5%", one, other, "null:"], capture_output=True, text=True).stderr
+    return float(re.match(r"[\d.e+]+", told)[0])
 
 
 class Computer(VM):
@@ -194,13 +198,49 @@ class Computer(VM):
         elif manager == "gdm":
             self.run(f"mkdir -p /var/lib/AccountsService/users; printf '[User]\\nSession={session}\\nSystemAccount=false\\n' >/var/lib/AccountsService/users/{USER}; systemctl try-restart accounts-daemon")
 
-    def log_in(self, session="nova", picture=None):
-        """Types the password on the login screen that is up."""
-        # One that stays: Nova's makes room for a text login when it cannot start.
+    def at_login(self):
+        """A login screen that stays: Nova's makes room for a text login when it cannot start."""
         self.wait("systemctl is-active display-manager && ps -eo etimes=,comm= | awk '$1 >= 3 && $2 ~ /^(quickshell|sddm-greeter|plasma-login-gr|gnome-shell)/ || $2 == \"agreety\" { up = 1 } END { exit !up }'", 90, "a login screen")
         self.still(20)
         if self.ok("pgrep -x agreety"):
             raise Failed("Nova's login screen made room for a text login (texts/quickshell.txt)")
+
+    def read(self, word, besides=None):
+        """Where a word stands on the screen, for who has no other way to know: its middle, or None."""
+        file, text = self.work / "read.png", self.work / "read-text.png"
+        self.look(file)
+        for way in ([], ["-negate"]):  # dark on light, and light on dark
+            subprocess.run(["convert", file, "-resize", "200%", "-colorspace", "Gray", *way, "-level", "35%,85%", text], check=True)
+            found = [line.split("\t") for line in subprocess.run(["tesseract", text, "-", "--psm", "11", "tsv"], capture_output=True, text=True, check=True).stdout.splitlines()[1:]]
+            words = [(row[11].strip(), (int(row[6]) + int(row[8]) // 2) // 2, (int(row[7]) + int(row[9]) // 2) // 2) for row in found if len(row) > 11 and row[11].strip()]
+            for said, x, y in words:
+                if re.fullmatch(word, said) and not (besides and abs(y - besides[1]) < 12):
+                    return x, y
+        return None
+
+    def pick(self, desktop, picture):
+        """A desktop from the list on KDE's login screen, by hand: the line below the password, then its name."""
+        self.at_login()
+        self.key("x")  # only a clock until somebody types
+        self.key("backspace")
+        time.sleep(1)
+        self.shot("KDE's login screen")
+        line = self.read(r"Session:?")
+        if not line:
+            say("the line for the desktop was not read: where it was on the last picture")
+            line = (889, 713)
+        self.click(*line)
+        self.shot(picture)
+        there = self.read(desktop, besides=line)
+        if not there:
+            raise Failed(f"{desktop} is not in the login screen's list")
+        self.click(*there)
+        self.shot(f"{desktop} chosen")
+        self.click(line[0], line[1] - 34)  # the password again
+
+    def log_in(self, session="nova", picture=None):
+        """Types the password on the login screen that is up."""
+        self.at_login()
         if picture:
             self.shot(picture, still=False)
         if self.login_screen() == "gdm":
@@ -224,9 +264,8 @@ class Computer(VM):
 
     def shows(self, what, without):
         """A picture of something, and that it is on the screen at all: what the picture `without` does not have."""
-        told = subprocess.run(["compare", "-metric", "AE", "-fuzz", "5%", without, self.shot(what), "null:"], capture_output=True, text=True).stderr
         # The clock and the pointer are some hundred pixels.
-        self.check(f"{what}: it opens", "" if float(re.match(r"[\d.e+]+", told)[0]) > 5000 else f"{what}: its key changes nothing on the screen")
+        self.check(f"{what}: it opens", "" if differ(without, self.shot(what)) > 5000 else f"{what}: its key changes nothing on the screen")
 
     # Is all well?
 
@@ -259,7 +298,7 @@ class Computer(VM):
         """Two states of the whole computer. includes: a line that names a file
         which is there only while Nova runs may have come to a file."""
         lives = LIVES + HOME_LIVES + [(re.compile(pattern), "Nova's to keep") for pattern in kept]
-        changed, details = [], []
+        changed, details, fine = {}, [], []
         old, new = before["files"], after["files"]
         for path in sorted(old.keys() | new.keys()):
             if old.get(path) == new.get(path) or any(rule.search(path) for rule, _ in lives):
@@ -270,9 +309,14 @@ class Computer(VM):
             about = f"{'new    ' if path not in old else 'gone   ' if path not in new else 'changed'} {path}"
             said = [state["texts"].get(path, "").splitlines() for state in (before, after)]
             lines = [line for line in difflib.unified_diff(*said, lineterm="", n=0) if not re.match(r"---|\+\+\+|@@", line)]
-            if not (includes and lines and all(re.match(r"\+(.*/run/user/\d+/nova/look/.*)?$", line) for line in lines)):
-                changed.append(about)
+            live = [bool(re.match(r"\+.*/run/user/\d+/nova/look/", line)) for line in lines]
+            if includes and any(live) and (all(live) or path not in old and "nova" in path.rsplit("/", 1)[1]):
+                fine.append(path)
+            else:
+                changed[path] = about
             details.append(about + (f"   {old[path]} => {new[path]}" if path in old and path in new else "") + "".join("\n        " + line for line in lines[:60]))
+        # A folder made for such a file.
+        changed = [about for path, about in changed.items() if path in old or not any(file.startswith(path + "/") for file in fine)]
         self.text(f"files {what}.txt".replace(" ", "-"), "\n".join(details))
         self.check(f"{what}: every file as it was", "\n".join(changed))
         for part in ("packages", "asked for", "keys"):

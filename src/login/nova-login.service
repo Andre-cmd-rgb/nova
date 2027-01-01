@@ -19,6 +19,9 @@ ExecStartPre=-/usr/lib/nova/bin/nova-login prepare
 ExecStart=/usr/bin/greetd --config /usr/share/nova/session/greetd.toml
 Restart=always
 RestartSec=1
+# The text login comes once it is given up, not between two tries: the next one
+# would take it away from under somebody's hands.
+RestartMode=direct
 IgnoreSIGPIPE=no
 SendSIGHUP=yes
 TimeoutStopSec=30

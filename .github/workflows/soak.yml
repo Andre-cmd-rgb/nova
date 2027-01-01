@@ -1,0 +1,48 @@
+# Nova under stress (ci/soak): things taken away, killed, repeated and raced,
+# in a login of its own on a computer made up in the container. The container
+# is privileged for that: for a display card of the kernel's own (vkms), and
+# for a systemd.
+name: soak
+
+on:
+  push:
+    branches: [nova2-check, n2/soak, n2/all/soak]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/andre-cmd-rgb/nova-ci:latest
+      options: --init --privileged -v /lib/modules:/lib/modules:ro
+      credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        group: [lock, screens, floods, failures, desk]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/ready
+      - name: The computer
+        run: ci/soak/machine up /tmp/nova-root
+      - name: ${{ matrix.group }}
+        env:
+          GROUP: ${{ matrix.group }}
+        run: ci/soak/machine in "$PWD/ci/soak/run" "$GROUP"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'soak-${{ matrix.group }}', path: /tmp/nova-shots, if-no-files-found: ignore, retention-days: 5 }
