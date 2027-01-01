@@ -1,0 +1,8 @@
+# What Nova's session talks to on a laptop, besides what ci/image has.
+iproute2
+seatd
+networkmanager bluez upower power-profiles-daemon rtkit udisks2
+xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
+xsettingsd xorg-xrdb hyprsunset brightnessctl wl-clipboard wtype slurp foot
+# To see what a program waits for.
+strace
