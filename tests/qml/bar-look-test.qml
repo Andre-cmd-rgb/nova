@@ -143,7 +143,12 @@ ShellRoot {
     if (centred && Math.abs(off) > 1) return "the clock is " + off + " px off the middle"
     const shown = bar.copiesOf("nova.tray")[0]
     if (shown.onBar.length * shown.slot > shown.width + 0.5) return "the tray's icons are over its room"
-    if (glyphs(shown).some(glyph => !glyph.missing && glyph.children[0].status !== Image.Ready)) return "the apps' icons are not drawn"
+    const pictures = glyphs(shown).filter(glyph => !glyph.missing).map(glyph => glyph.children[0])
+    if (pictures.some(picture => picture.status !== Image.Ready)) return "the apps' icons are not drawn"
+    const scale = sizes[at][1]
+    const blurred = pictures.map(picture => picture.mapToItem(null, 0, 0)).concat(pictures.map(picture => Qt.point(picture.width, picture.height)))
+      .find(spot => [spot.x, spot.y].some(v => Math.abs(v * scale - Math.round(v * scale)) > 0.01))
+    if (blurred) return "an app's icon lies between the screen's pixels: " + blurred
     return ""
   }
 
