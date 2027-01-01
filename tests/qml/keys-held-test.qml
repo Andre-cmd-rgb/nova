@@ -11,7 +11,8 @@ import "plugins/services/keys" as Keys
 
 // The volume keys' service with outputs of its own: one step is one step and
 // unmutes, and a key still held as the headphones are pulled out goes on from
-// the speakers' own volume, not from how loud the headphones were.
+// the speakers' own volume, not from how loud the headphones were. The mute key
+// takes a bounce for one press, but works on once the clock is set back.
 ShellRoot {
   id: test
 
@@ -69,6 +70,13 @@ ShellRoot {
       speakers.ready = true
       waiter.when(() => speakers.heard.length > 0, "the key goes on with the speakers", () => {
         check(speakers.heard[0] === 25, "from their own volume: " + speakers.heard)
+        keys.stepVolume(-5)
+        keys.toggleMute()
+        keys.toggleMute()
+        check(speakers.audio.muted, "two presses of mute at once are one")
+        keys.lastPress = { mute: Date.now() + 3600000 }
+        keys.toggleMute()
+        check(!speakers.audio.muted, "the clock set back an hour: the key still works")
         console.log("DONE")
         Qt.quit()
       })

@@ -87,12 +87,12 @@ Item {
   }
 
   // A key that bounces sends two presses, which are one: <within> ms of the
-  // last.
+  // last, and not before it, as where the clock was set back since.
   property var lastPress: ({})
 
   function again(key, within) {
     const now = Date.now()
-    const soon = now - (lastPress[key] || 0) < within
+    const soon = Math.abs(now - (lastPress[key] || 0)) < within
     if (!soon) lastPress[key] = now
     return soon
   }
