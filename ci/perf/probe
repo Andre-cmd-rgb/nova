@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+import pathlib, subprocess, sys, time, traceback
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from computer import Computer, host
+sh = lambda c: print(f"$ {c}\n" + subprocess.run(c, shell=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout, flush=True)
+def attempt(what, *a, **k):
+    print(f"\n== {getattr(what, '__name__', what)} {a}", flush=True)
+    try:
+        out = what(*a, **k); print(out, flush=True); return out
+    except Exception: traceback.print_exc(file=sys.stdout)
+a = Computer("a")
+attempt(a.start)
+try:
+    attempt(lambda: a.wait("openlayer>>nova-bar", timeout=40) - a.started)
+    time.sleep(8)
+    for event in a.events: print(round(event[0] - a.started, 3), event[1])
+    for p in a.processes(): print(*p)
+    attempt(a.root, "systemctl", "--failed", "--no-pager", check=False)
+    attempt(a.user, "systemctl --user --failed --no-pager; hyprctl monitors; hyprctl layers; env", check=False)
+    for _ in range(3):
+        at = a.keyboard.press("super+space")
+        attempt(lambda: a.wait("openlayer>>nova-menu", at) - at)
+        time.sleep(1)
+        at = a.keyboard.press("escape")
+        attempt(lambda: a.wait("closelayer>>nova-menu", at) - at)
+        time.sleep(1)
+    attempt(a.user, "grim /tmp/shot.png", check=False)
+    sh("mkdir -p /tmp/nova-shots; cp /perf/a/changes/tmp/*.png /tmp/nova-shots/; ls -l /tmp/nova-shots")
+finally:
+    sh("cat /tmp/perf-a.log | tail -40")
+    attempt(a.root, "journalctl", "--no-pager", "-b", "-o", "short-monotonic", check=False)
+    sh("cat /perf/a/run/user/*/hypr/*/hyprland.log | tail -80")
+sh("cd /sys/kernel/tracing; cat available_events | grep -E 'sched_wak|process_exec|hrtimer_exp|timerfd'; ls events/sched/sched_waking; cat events/sched/sched_waking/format; cat available_filter_functions | grep -E '^inotify_(read|handle)'; cat options/event-fork; cat buffer_size_kb")
+sh("nproc; free -m; cat /proc/cpuinfo | grep 'model name' | head -1; df -h /")
