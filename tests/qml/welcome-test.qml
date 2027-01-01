@@ -142,6 +142,7 @@ ShellRoot {
     same(Model.tried("workspace", "2"), "", "nor is anything else that happens")
     same([Model.listed([]), Model.listed(["KDE Plasma"]), Model.listed(["GNOME", "KDE Plasma", "Sway"])],
       ["", "KDE Plasma", "GNOME, KDE Plasma and Sway"], "other desktops, as a sentence names them")
+    same(["catppuccin-latte", "rose-pine"].map(Model.title), ["Catppuccin Latte", "Rosé Pine"], "a look's name, as people write it")
     same(Model.caps("not json"), Model.usual, "no answer: the keys as they come")
     same([616, 500, 300, 100].map(width => Model.across(width, 120, 16, 12)), [4, 3, 2, 1], "the looks fill their rows at any width")
     same(Model.picture([{ nova: true, path: "/w/nord+wave.jpg", tile: "wave" }, { nova: false, path: "/home/x/nord.jpg", tile: "mine" },

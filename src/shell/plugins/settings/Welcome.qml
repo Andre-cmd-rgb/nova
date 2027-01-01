@@ -401,7 +401,7 @@ Item {
     id: keysPage
     Page {
       title: "Five keys to know"
-      words: root.nextKey === "" ? "You know them all." : "Try them now. They work here as everywhere."
+      words: root.nextKey === "" ? "You know them all." : "Try them now. They work everywhere."
       Section {
         width: parent.width
         Repeater {
@@ -422,16 +422,14 @@ Item {
                 shortcut: row.modelData.id
                 lit: root.nextKey === row.modelData.id
               }
-              // Its room is there before it is, so that nothing moves.
               CentredGlyph {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Style.space(16)
                 height: width
-                text: "󰄬"
+                text: row.tried ? "󰗠" : "󰄰"
                 fontSize: Style.font.iconLarge
-                color: Commons.Color.accent
-                opacity: row.tried ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Style.motion.quick } }
+                color: row.tried ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.25)
+                Behavior on color { ColorAnimation { duration: Style.motion.quick } }
               }
             }
           }

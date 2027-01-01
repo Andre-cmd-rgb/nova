@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova, a desktop for CachyOS</title>
+<meta name="description" content="Windows that tile by themselves, one key that finds anything, one look for every app. Installs on CachyOS with one command, and comes off with one.">
+<meta property="og:title" content="Nova, a desktop for CachyOS">
+<meta property="og:description" content="Windows that tile by themselves, one key that finds anything, one look for every app.">
+<meta property="og:image" content="https://andre-cmd-rgb.github.io/nova/images/desktop.jpg">
+<meta name="theme-color" content="#191821">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+
+<header>
+  <a class="brand" href="#main" aria-label="Nova">
+    <svg viewBox="0 0 49 22" aria-hidden="true"><path id="letters" d="M0 6h7v1h-7zM13 6h5v1h-5zM22 6h3v9h-3zM28 6h3v9h-3zM35 6h5v1h-5zM0 7h8v1h-8zM12 7h7v1h-7zM34 7h7v1h-7zM0 8h4v1h-4zM5 8h4v1h-4zM11 8h4v1h-4zM16 8h4v1h-4zM33 8h4v1h-4zM38 8h4v1h-4zM0 9h3v13h-3zM6 9h3v13h-3zM11 9h3v10h-3zM17 9h3v10h-3zM33 9h3v4h-3zM39 9h3v4h-3zM33 13h9v2h-9zM23 15h3v2h-3zM27 15h3v2h-3zM33 15h3v7h-3zM39 15h3v7h-3zM24 17h5v2h-5zM11 19h4v1h-4zM16 19h4v1h-4zM25 19h3v3h-3zM12 20h7v1h-7zM13 21h5v1h-5z"/><path class="spark" d="M45 0h1v2h-1zM44 2h3v1h-3zM42 3h7v1h-7zM44 4h3v1h-3zM45 5h1v2h-1z"/></svg>
+  </a>
+  <nav aria-label="Site">
+    <a href="https://github.com/Andre-cmd-rgb/nova/blob/main/docs/using.md">Guide</a>
+    <a href="https://github.com/Andre-cmd-rgb/nova/blob/main/docs/faq.md">Questions</a>
+    <a href="https://github.com/Andre-cmd-rgb/nova">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <h1>A desktop that keeps itself in order</h1>
+    <p class="lede">Nova is a desktop for <a href="https://cachyos.org">CachyOS</a>. Windows tile by themselves, one key finds anything, and every app wears the same look.</p>
+    <div class="command">
+      <code>curl -fsSL https://andre-cmd-rgb.github.io/nova/install | bash</code>
+      <button type="button" class="copy" hidden>Copy</button>
+    </div>
+    <p class="small">It asks before it starts. <code>nova remove</code> takes it all off again.</p>
+    <img class="shot" src="images/desktop.jpg" width="1920" height="1200" alt="The Nova desktop: three terminals tiled side by side over a wallpaper of glowing glass, with a thin bar along the top" fetchpriority="high">
+  </section>
+
+  <section class="beside">
+    <div>
+      <h2>One key finds it</h2>
+      <p>Press <kbd>Super</kbd> <kbd>Space</kbd> and type: an app, a setting, a sum. <kbd>Return</kbd> opens the first thing it found. If you remember one key, make it this one.</p>
+    </div>
+    <img class="shot" src="images/menu.jpg" width="1920" height="1200" loading="lazy" alt="The Nova menu in the middle of the screen: a search field over Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System">
+  </section>
+
+  <section class="beside turned">
+    <div>
+      <h2>Windows make room</h2>
+      <p>Each new window takes its share of the screen, and the others move over. Close one, and they fill the gap. When you want a window on top, let it float.</p>
+      <p class="keys" hidden>
+        <button type="button" data-do="open">Open <kbd>Super</kbd> <kbd>Return</kbd></button>
+        <button type="button" data-do="float">Float <kbd>Super</kbd> <kbd>T</kbd></button>
+        <button type="button" data-do="close">Close <kbd>Super</kbd> <kbd>W</kbd></button>
+      </p>
+    </div>
+    <div class="screen" role="img" aria-label="A small screen with windows tiled on it">
+      <i style="left:0;top:0;width:50%;height:100%"></i>
+      <i style="left:50%;top:0;width:50%;height:50%"></i>
+      <i class="on" style="left:50%;top:50%;width:50%;height:50%"></i>
+    </div>
+  </section>
+
+  <section>
+    <div class="head">
+      <h2>One look for everything</h2>
+      <p>Pick a theme, and the bar, the terminal, your apps, your browser and your editor change together. Or let the colours come from your wallpaper.</p>
+    </div>
+    <!-- themes -->
+    <img class="shot" src="images/themes.jpg" width="1913" height="1200" loading="lazy" alt="Settings at Appearance in four themes: Adaptive, Tokyo Night, Catppuccin Latte and Gruvbox">
+  </section>
+
+  <section>
+    <div class="head">
+      <h2>Apps that belong</h2>
+      <p>Everything else you use works here too, and looks the part.</p>
+    </div>
+    <div class="pair">
+      <figure>
+        <img class="shot" src="images/calendar.jpg" width="1920" height="1200" loading="lazy" alt="The Calendar at a week, with events on its days and the tasks beside it">
+        <figcaption><b>Calendar.</b> Your days and your tasks, in step with iCloud or your own server.</figcaption>
+      </figure>
+      <figure>
+        <img class="shot" src="images/store.jpg" width="1920" height="1200" loading="lazy" alt="The App Center: popular apps, each with a Get button, and the kinds of apps at the left">
+        <figcaption><b>App Center.</b> Find an app, see where it comes from and how big it is, and get it.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="head">
+      <h2>It leaves the rest alone</h2>
+    </div>
+    <ul class="cards">
+      <li><h3>KDE stays KDE</h3><p>Nova runs when you choose it on the login screen. The other desktops on the computer keep their look, their keys and their apps.</p></li>
+      <li><h3>CachyOS stays in charge</h3><p>The kernel, the drivers, the network and the updates are its own. Nova is one more package, and updates with the rest.</p></li>
+      <li><h3>Every file goes back</h3><p>Where Nova has to change a file of yours, it keeps the original, and <code>nova remove</code> puts it back.</p></li>
+    </ul>
+  </section>
+
+  <section id="install">
+    <div class="head">
+      <h2>Try it</h2>
+      <p>You need a computer that runs <a href="https://cachyos.org">CachyOS</a>.</p>
+    </div>
+    <ol class="steps">
+      <li>
+        <p>Run this in a terminal. It says what it will do, and asks once.</p>
+        <div class="command">
+          <code>curl -fsSL https://andre-cmd-rgb.github.io/nova/install | bash</code>
+          <button type="button" class="copy" hidden>Copy</button>
+        </div>
+      </li>
+      <li><p>Log out, and choose Nova on the login screen.</p></li>
+      <li>
+        <p>Not for you? This takes it off, and puts back what it changed.</p>
+        <div class="command">
+          <code>nova remove</code>
+          <button type="button" class="copy" hidden>Copy</button>
+        </div>
+      </li>
+    </ol>
+    <p class="small">You can <a href="https://github.com/Andre-cmd-rgb/nova/blob/main/install.sh">read the script</a> before you run it.</p>
+  </section>
+</main>
+
+<footer>
+  <p>
+    <a href="https://github.com/Andre-cmd-rgb/nova/blob/main/docs/using.md">Guide</a>
+    <a href="https://github.com/Andre-cmd-rgb/nova/blob/main/docs/keys.md">Keys</a>
+    <a href="https://github.com/Andre-cmd-rgb/nova/blob/main/docs/themes.md">Themes</a>
+    <a href="https://github.com/Andre-cmd-rgb/nova/blob/main/docs/faq.md">Questions</a>
+    <a href="https://github.com/Andre-cmd-rgb/nova">GitHub</a>
+  </p>
+  <p class="small">Free software, MIT license. This page sets no cookies and counts nobody.</p>
+</footer>
+</body>
+</html>

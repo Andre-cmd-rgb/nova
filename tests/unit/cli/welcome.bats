@@ -56,3 +56,62 @@ welcome() { "$REPO_ROOT/src/cli/bin/nova-welcome" "$@"; }
   run welcome others
   [ "$output" = $'COSMIC\nHyprland\nKDE Plasma' ]
 }
+
+@test "docs/keys.md lists the keys Nova binds" {
+  "$REPO_ROOT/docs/keys.sh" >"$SCRATCH/keys.md"
+  [ "$(grep -c '^| ' "$SCRATCH/keys.md")" -gt 40 ]
+  diff "$REPO_ROOT/docs/keys.md" "$SCRATCH/keys.md" || {
+    echo "Run docs/keys.sh --write, or take the lines above."
+    return 1
+  }
+}
+
+# Super+Shift+B, whichever way round.
+sorted_keys() {
+  local keys
+  while read -r keys; do tr + '\n' <<<"$keys" | sort | paste -sd+; done
+}
+
+@test "every key the docs and the website name is one that Nova binds" {
+  "$REPO_ROOT/docs/keys.sh" --list | sorted_keys | sort -u >"$SCRATCH/bound"
+  {
+    cat "$REPO_ROOT"/README.md "$REPO_ROOT"/docs/{using,themes,apps,faq}.md
+    sed '/^<!-- keys -->$/q' "$REPO_ROOT/docs/keys.md"
+    sed 's|</kbd> *<kbd>|+|g' "$REPO_ROOT/site/index.html"
+  } | grep -oE '\b(Super(\+[A-Za-z0-9]+)+|Alt\+Print)\b' | sort -u |
+    sed 's/comma$/,/; s/arrows$/←/' | sorted_keys | sort -u >"$SCRATCH/named"
+  [ "$(wc -l <"$SCRATCH/named")" -gt 20 ]
+  run comm -13 "$SCRATCH/bound" "$SCRATCH/named"
+  [ "$output" = "" ] || { echo "no key of Nova's: $output"; return 1; }
+}
+
+@test "the links and pictures of the docs and the website lead somewhere" {
+  local file link bad=0
+  "$REPO_ROOT/site/build" "$SCRATCH/site"
+  while IFS=$'\t' read -r file link; do
+    [[ -e $(dirname "$file")/${link%%#*} ]] || { echo "${file#"$REPO_ROOT/"}: $link"; bad=1; }
+  done < <(
+    for file in "$REPO_ROOT"/README.md "$REPO_ROOT"/docs/*.md "$SCRATCH/site/index.html"; do
+      grep -oP '(\]\(|(src|href)=")\K[^)"#][^)"]*' "$file" | grep -v '^https:' | sed "s|^|$file\t|"
+    done
+  )
+  # Those to the repository's own files. install.sh comes with the installer.
+  while IFS= read -r link; do
+    [[ -e $REPO_ROOT/$link || $link == install.sh ]] || { echo "site/index.html: $link"; bad=1; }
+  done < <(grep -oP 'nova/blob/main/\K[^"#]+' "$REPO_ROOT/site/index.html")
+  [ "$bad" -eq 0 ]
+}
+
+@test "the website loads nothing from elsewhere, and has the README's command and every theme" {
+  LC_ALL=C "$REPO_ROOT/site/build" "$SCRATCH/site"
+  run grep -nE '<(script|link|img|iframe|source)[^>]*(src|href)="(https?:)?//|@import|url\(' "$SCRATCH"/site/{index.html,style.css}
+  [ "$status" -eq 1 ]
+  local command
+  command=$(grep '^curl ' "$REPO_ROOT/README.md")
+  [ "$(grep -cF "<code>$command</code>" "$SCRATCH/site/index.html")" -eq 2 ]
+  local palettes
+  mapfile -t palettes < <(find "$REPO_ROOT/theme/palettes" -mindepth 1 -maxdepth 1 ! -name 'adaptive*')
+  [ "$(grep -c 'data-mode=' "$SCRATCH/site/index.html")" -eq $((${#palettes[@]} + 1)) ] # and Adaptive
+  grep -q '>Rosé Pine<' "$SCRATCH/site/index.html"
+  ! grep -q 'its-[a-z]*:[;"]' "$SCRATCH/site/index.html"
+}

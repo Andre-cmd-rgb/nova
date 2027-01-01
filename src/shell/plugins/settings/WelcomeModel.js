@@ -48,9 +48,9 @@ function tried(event, data) {
   return ""
 }
 
-// A theme's name as people write it: "Catppuccin Latte".
+// A theme's name as people write it: "Catppuccin Latte", "Rosé Pine".
 function title(name) {
-  return String(name).split("-").map(function (word) { return word.charAt(0).toUpperCase() + word.slice(1) }).join(" ")
+  return String(name).replace("rose-pine", "rosé-pine").split("-").map(function (word) { return word.charAt(0).toUpperCase() + word.slice(1) }).join(" ")
 }
 
 // The picture of a theme's own wallpaper, <theme>.jpg, among the backgrounds

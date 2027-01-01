@@ -1,0 +1,44 @@
+#!/bin/bash
+# The website as GitHub Pages serves it: this folder, the docs' pictures, a
+# button for each of Nova's themes, and install.sh as `install`.
+#
+#   site/build <folder>      a new one, or one it may replace
+set -euo pipefail
+export LC_ALL=C.UTF-8 # Rosé Pine
+
+out=${1:?usage: site/build <folder>}
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+mkdir -p "$out"
+cp "$here"/{index.html,style.css,site.js,favicon.svg} "$out"
+cp -rL "$here/images" "$out"
+
+# Until the installer is there, the page's command leads nowhere.
+if [[ -f $here/../install.sh ]]; then
+  cp "$here/../install.sh" "$out/install"
+else
+  echo "site/build: there is no install.sh" >&2
+fi
+
+# The adaptive theme is the page's own colours: what it takes from the
+# wallpaper in the pictures.
+colour() { sed -n "s/^$2 *= *\"\([^\"]*\)\".*/\1/p" "$1" | sed -n 1p; }
+button() { # name mode bg fg accent pressed
+  printf '      <button type="button" aria-pressed="%s" data-mode="%s" style="--its-bg:%s;--its-fg:%s;--its-accent:%s">%s</button>\n' \
+    "$6" "$2" "$3" "$4" "$5" "$1"
+}
+{
+  echo '    <fieldset class="themes" hidden>'
+  echo '      <legend>Try them on this page:</legend>'
+  button Adaptive dark "$(sed -n 's/^  --bg: \(.*\);/\1/p' "$here/style.css")" \
+    "$(sed -n 's/^  --fg: \(.*\);/\1/p' "$here/style.css")" "$(sed -n 's/^  --accent: \(.*\);/\1/p' "$here/style.css")" true
+  for palette in "$here"/../theme/palettes/*; do
+    name=$(basename "$palette") palette+=/colors.toml
+    [[ $name != adaptive* ]] || continue
+    title=$(sed 's/rose-pine/rosé-pine/; s/-/ /g; s/\b./\U&/g' <<<"$name")
+    button "$title" "$(colour "$palette" mode)" "$(colour "$palette" background)" \
+      "$(colour "$palette" foreground)" "$(colour "$palette" accent)" false
+  done
+  echo '    </fieldset>'
+} >"$out/.themes"
+sed -i -e "/<!-- themes -->/{r $out/.themes" -e 'd}' "$out/index.html"
+rm "$out/.themes"
