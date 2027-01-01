@@ -32,4 +32,6 @@ if [[ $text != *$'\n'* ]]; then
 fi
 (umask 077 && mkdir -p "${2%/*}")
 [[ -e $2 ]] || printf '%s\n' "$text" >"$2"
-exec nova-launch-editor "$2"
+# On its own: the clipboard pastes nothing more until this ends, and the shell
+# may restart while the text is open.
+setsid -f nova-launch-editor "$2" </dev/null &>/dev/null

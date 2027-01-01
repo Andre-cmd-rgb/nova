@@ -25,6 +25,15 @@ stub() { # name body
   chmod +x "$SCRATCH/bin/$1"
 }
 
+# The editor is not waited for.
+edited() { # times
+  for ((i = 0; i < 100; i++)); do
+    [[ $(grep -c '^editor' "$CALLS" 2>/dev/null) != "$1" ]] || return 0
+    sleep 0.05
+  done
+  return 1
+}
+
 @test "paste: the text is copied as it is, last newline and all, then pasted" {
   nova-clipboard-paste < <(printf 'two\n lines\n')
   [ "$(<"$CALLS")" = $'wl-copy <two\n lines\n.>\nwtype -M shift -k Insert -m shift' ]
@@ -53,10 +62,19 @@ stub() { # name body
 
 @test "open: any other text is edited, in the file named, where what was made of it before stays" {
   nova-clipboard-open text "$file" <<<$'a note\nwith https://example.com in it'
+  edited 1
   echo changed >>"$file"
   nova-clipboard-open text "$file" <<<$'a note\nwith https://example.com in it'
+  edited 2
   [ "$(<"$CALLS")" = $'editor <a note\nwith https://example.com in it>\neditor <a note\nwith https://example.com in it\nchanged>' ]
   [ "$(stat -c %a "${file%/*}")" = 700 ]
+}
+
+@test "open: it ends while the text is still open, or nothing could be pasted until then" {
+  stub nova-launch-editor 'echo "editor $$" >>"$CALLS"; exec sleep 60'
+  timeout 10 nova-clipboard-open text "$file" <<<"a note" 3>&-
+  edited 1
+  kill "$(sed -n 's/^editor //p' "$CALLS")"
 }
 
 # The picture is the history's, and goes with its entry.
