@@ -29,8 +29,10 @@ hyprland=''
 text_login() { # what happened
   printf '\e[?25h\e[H\e[2J%s\n%s\n\n' "Nova's login screen $1. 'journalctl -b -t nova-greeter' says why." \
     "Log in here. 'nova login off' goes back to the login screen this computer had."
+  # It asks on stderr. What it makes of /etc/issue on stdout has the
+  # "{PRETTY_NAME}" of CachyOS's left in it.
   # shellcheck disable=SC2016 # the shell of whoever logs in
-  exec agreety --cmd '"$SHELL" -l'
+  exec agreety --cmd '"$SHELL" -l' >/dev/null
 }
 
 # The next word from the pipe: "pid <n>", "up" and "ended" of Hyprland, "ready"
