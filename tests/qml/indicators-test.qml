@@ -85,7 +85,7 @@ ShellRoot {
     light("Night light").click(Qt.LeftButton)
     light("Do not disturb").click(Qt.LeftButton)
     light("Screen recording").click(Qt.LeftButton)
-    same([fakeBar.ran, nightLight.enabled, notifications.doNotDisturb], [["nova-caffeine toggle", "nova-menu toggle capture.screenrecord"], true, true],
+    same([fakeBar.ran, nightLight.enabled, notifications.doNotDisturb], [["nova-caffeine toggle", "nova-capture-screenrecording"], true, true],
       "a click turns each on")
     notifications.setDoNotDisturb(false)
     idle.caffeine = true
@@ -97,7 +97,7 @@ ShellRoot {
     same(light("Caffeine").Accessible.checked, true, "and say so to a screen reader")
     light("Night light").click(Qt.LeftButton)
     light("Screen recording").click(Qt.LeftButton)
-    same([nightLight.enabled, fakeBar.ran[2]], [false, "nova-capture-screenrecording --stop-recording"], "a click on a lit one turns it off")
+    same([nightLight.enabled, fakeBar.ran[2]], [false, "nova-capture-screenrecording"], "a click on a lit one turns it off")
     finish()
   }
 }

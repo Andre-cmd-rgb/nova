@@ -62,7 +62,8 @@ BarWidget {
     name: "Screen recording"
     glyph: "\u{F0EC2}"
     tip: on ? "Stop recording" : "Record the screen"
-    onClicked: widget.bar.run(on ? "nova-capture-screenrecording --stop-recording" : "nova-menu toggle capture.screenrecord")
+    // It stops the one that runs, else asks what to record.
+    onClicked: widget.bar.run("nova-capture-screenrecording")
   }
 
   Switch {

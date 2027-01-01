@@ -150,73 +150,45 @@ ShellRoot {
        Files.dateLabel(new Date(2026, 10, 19, 9, 10).getTime(), now, false)],
       ["Today 14:02", "Today 2:02 PM", "Yesterday 9:10 AM"])
 
-    // The page's switches write the hours and the format; the bar clock shows it.
-    const view = page.createObject(stage, { time: { zone: "Europe/Rome", ntp: true, canNtp: true }, clock: { format: "dddd HH:mm", formatAlt: "d MMMM 'W'ww yyyy", hours: 24 } })
-    view.command.connect((argv, changes) => test.sent.push({ argv: argv, changes: changes }))
-    const formatOf = () => sent.map(s => s.changes["clock.format"]).filter(f => f !== undefined)[0]
-    check("on 24 hours, the bar clock reads 22:40", Clock.label("dddd HH:mm", evening), "Thursday 22:40")
-    check("and the page's switch is on", toggle(view, "24-hour time").checked, true)
+    // The page's switches (datetime-page-test has the rest of it) write the
+    // hours and the format; the bar clock shows them.
+    const view = page.createObject(stage)
+    view.run = (argv, changes) => test.sent.push({ argv: argv.join(" "), changes: changes })
+    const clockIs = clock => { view.sections = { clock: clock, bar: { shown: ["nova.menu", "nova.clock"] } } }
+    const clicked = function (label) {
+      sent = []
+      toggle(view, label).clicked()
+      return sent.map(one => one.argv)
+    }
+    const shown = () => Clock.label(sent.map(one => one.changes["/clock.format"]).filter(format => format !== undefined)[0], evening)
 
-    toggle(view, "24-hour time").clicked()
+    clockIs({ format: "dddd HH:mm", formatAlt: "d MMMM 'W'ww yyyy", hours: 24 })
+    check("on 24 hours the bar clock reads 22:40, and the page's switch is on",
+      [Clock.label("dddd HH:mm", evening), toggle(view, "24-hour time").checked], ["Thursday 22:40", true])
     check("the switch off writes the hours and the 12-hour twin, and not the alternate, which shows no time",
-      sent.map(s => s.argv.join(" ")), ["nova bar set nova.clock hours 12 --json", "nova bar set nova.clock format dddd h:mm AP"])
-    check("which the bar clock follows", Clock.label(formatOf(), evening), "Thursday 10:40 PM")
+      clicked("24-hour time"), ["nova-bar set nova.clock hours 12 --json", "nova-bar set nova.clock format dddd h:mm AP"])
+    check("which the bar clock follows", shown(), "Thursday 10:40 PM")
 
-    sent = []
-    view.clock = { format: "dddd h:mm AP", formatAlt: "yyyy-MM-dd HH:mm" }
+    clockIs({ format: "dddd h:mm AP", formatAlt: "yyyy-MM-dd HH:mm" })
     check("read back: the switch is off", toggle(view, "24-hour time").checked, false)
-    toggle(view, "24-hour time").clicked()
-    check("on again: the hours, the format, and an alternate with a time, all on 24 hours",
-      sent.map(s => s.argv.join(" ")),
-      ["nova bar set nova.clock hours 24 --json", "nova bar set nova.clock format dddd HH:mm", "nova bar set nova.clock formatAlt yyyy-MM-dd HH:mm"])
+    check("on again: the hours, the format, and an alternate with a time, all on 24 hours", clicked("24-hour time"),
+      ["nova-bar set nova.clock hours 24 --json", "nova-bar set nova.clock format dddd HH:mm", "nova-bar set nova.clock formatAlt yyyy-MM-dd HH:mm"])
 
-    sent = []
-    view.clock = { format: "d MMMM 'W'ww yyyy", hours: 12 }
+    clockIs({ format: "d MMMM 'W'ww yyyy", hours: 12 })
     check("a format without hours: the switch shows the hours kept", toggle(view, "24-hour time").checked, false)
-    toggle(view, "24-hour time").clicked()
-    check("and turned on, writes them alone", sent.map(s => s.argv.join(" ")), ["nova bar set nova.clock hours 24 --json"])
+    check("and turned on, writes them alone", clicked("24-hour time"), ["nova-bar set nova.clock hours 24 --json"])
 
-    sent = []
-    view.clock = { format: "dddd h:mm AP" }
-    toggle(view, "Show the date").clicked()
-    check("the date shown: written into the format, on the hours it has", sent.map(s => s.argv.join(" ")), ["nova bar set nova.clock format ddd d MMM h:mm AP"])
-    check("and the bar clock shows it", Clock.label(formatOf(), evening), "Thu 3 Dec 10:40 PM")
+    clockIs({ format: "dddd h:mm AP" })
+    check("the date shown: written into the format, on the hours it has", clicked("Show the date"), ["nova-bar set nova.clock format ddd d MMM h:mm AP"])
+    check("and the bar clock shows it", shown(), "Thu 3 Dec 10:40 PM")
 
-    // Off the bar, its entry keeps its switches, and the sheet that sets the
-    // clock its hours.
-    view.clock = { format: "dddd h:mm AP", formatAlt: "", hours: 24 }
-    view.barShown = ["nova.menu"]
-    view.time = { zone: "Europe/Rome", ntp: false, canNtp: true }
+    view.sections = { clock: { format: "dddd h:mm AP", hours: 24 }, bar: { shown: ["nova.menu"] } }
     check("with the clock off the bar, its hours still show, and can be changed",
       [toggle(view, "Show in the menu bar").checked, toggle(view, "24-hour time").visible, toggle(view, "24-hour time").checked], [false, true, false])
-    view.overlayParent = stage
-    all(view, item => item.text === "Set…" && typeof item.clicked === "function")[0].clicked()
-    const sheet = all(stage, item => item.problem !== undefined && item.opened === true)[0]
-    check("and the clock set by hand is on 12 hours", all(sheet, item => item.placeholderText !== undefined && item.echoMode !== undefined).map(f => f.text)[1],
-      F.timeOf(view.now, false))
-    sheet.opened = false
-
-    view.clock = {}
+    check("and its own switch puts it back", [clicked("Show in the menu bar"), sent[0].changes],
+      [["nova-bar put nova.clock"], { "/bar.shown": ["nova.menu", "nova.clock"] }])
+    view.sections = {}
     check("with no clock in shell.json at all, no switches for its hours", [toggle(view, "24-hour time").visible, toggle(view, "Show the date").visible], [false, false])
-    sent = []
-    view.barShown = ["nova.menu", "nova.weather"]
-    check("but its own, off", toggle(view, "Show in the menu bar").checked, false)
-    toggle(view, "Show in the menu bar").clicked()
-    check("which puts it back, where it was", sent, [{ argv: ["nova", "bar", "put", "nova.clock"], changes: { "bar.shown": ["nova.menu", "nova.weather", "nova.clock"] } }])
-    sent = []
-    view.barShown = ["nova.menu", "nova.clock"]
-    toggle(view, "Show in the menu bar").clicked()
-    check("and takes it off", sent, [{ argv: ["nova", "bar", "remove", "nova.clock"], changes: { "bar.shown": ["nova.menu"] } }])
-
-    // The automatic time zone follows the weather's place.
-    const automatic = toggle(view, "Set time zone automatically")
-    check("with no weather in the menu bar it cannot be turned on, and says why",
-      [automatic.enabled, automatic.detail], [false, "Needs the weather in the menu bar: Settings → Menu Bar"])
-    view.time = { zone: "Europe/Rome", automaticZone: true }
-    check("but turned on already, it can be turned off", [automatic.enabled, automatic.detail], [true, "Does nothing while the weather is not in the menu bar"])
-    view.weatherShown = true
-    view.time = { zone: "Europe/Rome", automaticZone: false }
-    check("with the weather, it can", [automatic.enabled, automatic.detail], [true, "Follows the weather's place"])
 
     console.log("DONE")
     Qt.quit()
