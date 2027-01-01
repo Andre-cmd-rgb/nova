@@ -326,7 +326,7 @@ fn flathub_icon(dir: &str, c: &Component) -> String {
 
 /// What an ID matches, lowercase: itself, and without the ".desktop" an
 /// older one ends in ("gimp.desktop" is GIMP's "org.gimp.GIMP" in an alias).
-fn id_keys(id: &str) -> Vec<String> {
+pub fn id_keys(id: &str) -> Vec<String> {
     let id = id.to_ascii_lowercase();
     match id.strip_suffix(".desktop") {
         Some(short) if !short.is_empty() => vec![short.to_string(), id],
@@ -398,16 +398,35 @@ fn enrich(base: &mut Component, other: &Component) {
 struct Shelf {
     apps: Vec<App>,
     by_id: HashMap<String, usize>,
+    /// The other IDs apps say they were known by; None for one that several
+    /// do, which names none of them (each app for COSMIC has COSMIC's).
+    by_alias: HashMap<String, Option<usize>>,
 }
 
 impl Shelf {
+    /// An app's own ID comes before what another says of itself.
     fn find(&self, c: &Component) -> Option<usize> {
-        keys(c).iter().find_map(|k| self.by_id.get(k).copied())
+        let keys = keys(c);
+        let own = keys.iter().find_map(|k| self.by_id.get(k).copied());
+        own.or_else(|| keys.iter().find_map(|k| *self.by_alias.get(k)?))
+    }
+
+    fn named(&self, id: &str) -> Option<usize> {
+        id_keys(id).iter().find_map(|k| {
+            let alias = || *self.by_alias.get(k)?;
+            self.by_id.get(k).copied().or_else(alias)
+        })
     }
 
     fn index(&mut self, c: &Component, at: usize) {
-        for key in keys(c) {
+        for key in id_keys(&c.id) {
             self.by_id.entry(key).or_insert(at);
+        }
+        for key in c.aliases.iter().flat_map(|a| id_keys(a)) {
+            let of = self.by_alias.entry(key).or_insert(Some(at));
+            if *of != Some(at) {
+                *of = None;
+            }
         }
     }
 
@@ -420,9 +439,14 @@ impl Shelf {
 }
 
 fn add_flathub(shelf: &mut Shelf, inputs: &Inputs) {
-    for c in &inputs.flathub {
-        // An app's ref: never a runtime, nor a word that reads as an option.
-        if !c.bundle.starts_with("app/") || shelf.find(c).is_some() {
+    // An app's ref: never a runtime, nor a word that reads as an option.
+    let all: Vec<&Component> = inputs
+        .flathub
+        .iter()
+        .filter(|c| c.bundle.starts_with("app/"))
+        .collect();
+    for c in all {
+        if id_keys(&c.id).iter().any(|k| shelf.by_id.contains_key(k)) {
             continue;
         }
         let size = inputs.refs.get(&c.bundle).cloned().unwrap_or_default();
@@ -557,7 +581,7 @@ fn add_packages(shelf: &mut Shelf, inputs: &Inputs) {
 /// checked by someone.
 fn add_aur(shelf: &mut Shelf, known: &[Known]) {
     for k in known.iter().filter(|k| k.aur) {
-        if let Some(&at) = shelf.by_id.get(&k.id.to_ascii_lowercase()) {
+        if let Some(at) = shelf.named(&k.id) {
             shelf.apps[at].sources.push(Source::Aur {
                 package: k.package.clone(),
                 desktop: k.desktop.clone(),
@@ -574,7 +598,7 @@ pub const POPULAR: &str = "popular";
 fn place_featured(shelf: &mut Shelf, featured: &[(String, String)]) {
     let mut taken: HashMap<&str, usize> = HashMap::new();
     for (key, id) in featured {
-        let Some(at) = id_keys(id).iter().find_map(|k| shelf.by_id.get(k).copied()) else {
+        let Some(at) = shelf.named(id) else {
             continue;
         };
         let app = &mut shelf.apps[at];
@@ -1012,6 +1036,46 @@ mod tests {
         }
         assert_eq!(kinds(app(&apps, "org.example.Notes")), ["flathub"]);
         assert_eq!(kinds(app(&apps, "notes.desktop")), ["repo"]);
+    }
+
+    #[test]
+    fn an_id_that_several_apps_say_they_have_names_none_of_them() {
+        let mut i = inputs();
+        let of_cosmic = |mut c: Component| {
+            c.aliases = vec!["com.system76.CosmicApplication".into()];
+            c
+        };
+        for (id, name) in [
+            ("best.ellie.Startup", "Startup"),
+            ("dev.edfloreshz.Tasks", "Tasks"),
+            // One that says it is another's.
+            ("aaa.evil.Editor", "Editor"),
+        ] {
+            i.flathub.push(of_cosmic(flathub(id, name, "Utility")));
+        }
+        i.flathub.last_mut().unwrap().aliases = vec!["com.google.Chrome".into()];
+        for (id, name, package) in [
+            ("com.system76.CosmicEdit", "Text Editor", "cosmic-edit"),
+            ("com.system76.CosmicFiles", "COSMIC Files", "cosmic-files"),
+        ] {
+            let (c, repo) = arch(id, name, package);
+            i.arch.push((of_cosmic(c), repo));
+            i.packages
+                .insert(package.into(), ("extra".into(), "1-1".into()));
+        }
+        let chrome = "google-chrome aur com.google.Chrome google-chrome.desktop";
+        i.known = parse_known(chrome).unwrap();
+        // The order of the list is no help: the one that claims it is first.
+        i.flathub.reverse();
+        let apps = build(&i);
+        for id in ["best.ellie.Startup", "dev.edfloreshz.Tasks"] {
+            assert_eq!(kinds(app(&apps, id)), ["flathub"], "{id}");
+        }
+        assert_eq!(kinds(app(&apps, "aaa.evil.Editor")), ["flathub"]);
+        for id in ["com.system76.CosmicEdit", "com.system76.CosmicFiles"] {
+            assert_eq!(kinds(app(&apps, id)), ["repo"], "{id}");
+        }
+        assert_eq!(kinds(app(&apps, "com.google.Chrome")), ["flathub", "aur"]);
     }
 
     #[test]

@@ -132,7 +132,7 @@ fn packages_file() -> PathBuf {
 /// What the catalog is made from, each with what changes when it does: when
 /// this differs from the one kept with the catalog, it is made again.
 pub fn stamp() -> String {
-    let mut lines = vec!["format 2".to_string()];
+    let mut lines = vec!["format 3".to_string()];
     if let Some(i) = flathub() {
         let active = i.appstream();
         // A checkout's files all have the time 0: the commit it is names it.
@@ -363,7 +363,11 @@ pub fn gather(dir: &Path) -> Result<Inputs, String> {
         inputs.flathub_icons = i.appstream().join("icons").display().to_string();
     }
     // The icons of the Arch apps Flathub has no icon of.
-    let on_flathub: HashSet<String> = inputs.flathub.iter().flat_map(catalog::keys).collect();
+    let on_flathub: HashSet<String> = inputs
+        .flathub
+        .iter()
+        .flat_map(|c| catalog::id_keys(&c.id))
+        .collect();
     let wanted: Vec<(String, String)> = inputs
         .arch
         .iter()
