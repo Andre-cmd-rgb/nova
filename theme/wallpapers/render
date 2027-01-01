@@ -3,7 +3,9 @@
 # colours of each of its themes (theme/palettes/* by default), as
 # <out-dir>/<theme>+<design>.jpg, and <theme>.jpg for the one a theme starts
 # with. The row of glass is `nova-theme wallpaper`'s, the rest draw.rs's.
-# Run as the nova-wallpapers package is built; the pictures are never in git.
+# <out-dir>/small has the thumbnail and the tile of each, which every account
+# would make for itself otherwise (src/theme/src/thumbnails.rs). Run as the
+# nova-wallpapers package is built; the pictures are never in git.
 #
 # 3840x2400 crops to 16:9 and 21:9 with nothing lost, and the shell scales it
 # down to a screen's own pixels. The JPEG keeps its colours at half the size
@@ -23,7 +25,7 @@ done
 DESIGNS='stepped folds horizon reeds' # stepped: the row of glass
 WORK=$(mktemp -d)
 trap 'rm -rf -- "$WORK"' EXIT
-mkdir -p "$OUT"
+mkdir -p "$OUT/small" "$WORK/small"
 rustc --edition 2021 -O -o "$WORK/draw" "$here/draw.rs"
 
 picture() { # <theme-dir> <design>
@@ -41,7 +43,12 @@ picture() { # <theme-dir> <design>
   fi
   # lint-patterns: decoder drawn above
   vips copy "$WORK/$name.ppm" "$WORK/$name.jpg[Q=$quality,optimize-coding,keep=none]"
+  # lint-patterns: decoder drawn above
+  vipsthumbnail "$WORK/$name.ppm" --size 1536x864 --smartcrop centre --path "$WORK/small/$name.jpg[Q=82,keep=none]"
+  # lint-patterns: decoder drawn above
+  vipsthumbnail "$WORK/$name.ppm" --size 640x360 --smartcrop centre --path "$WORK/small/$name.tile.jpg[Q=82,keep=none]"
   rm -- "$WORK/$name.ppm"
+  install -m644 "$WORK/small/$name.jpg" "$WORK/small/$name.tile.jpg" "$OUT/small/"
   install -m644 "$WORK/$name.jpg" "$OUT/$name.jpg"
 }
 export -f picture

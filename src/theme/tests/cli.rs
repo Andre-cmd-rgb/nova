@@ -685,6 +685,27 @@ fn thumbnails_are_made_once_and_old_ones_go() {
     assert_eq!(fs::read(&again[1]).unwrap(), ppm(DUSK_PINK, DEEP_BLUE)[8..]);
 }
 
+// Nova's wallpapers, the same on every computer, bring theirs with them: every
+// account made them all, a full processor for seconds after its first login.
+#[test]
+fn what_came_with_novas_wallpapers_is_not_made_again() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let brought = s.nova_wallpaper("nord+folds");
+    let small = ["jpg", "tile.jpg"]
+        .map(|end| s.file(&format!("share/wallpapers/small/nord+folds.{end}"), "small"));
+    let bare = s.nova_wallpaper("nord+reeds");
+    let row = s.row_of(&brought);
+    assert_eq!([&row[1], &row[4]], [text(&small[0]), text(&small[1])]);
+    let drawn = s.log("vipsthumbnail");
+    assert!(!drawn.contains("nord+folds"), "{drawn}");
+    // One that came without is made, as with wallpapers older than Nova.
+    assert!(drawn.contains(text(&bare)), "{drawn}");
+    // Picked, its colors are read from it all the same.
+    s.set_background(&brought);
+    assert!(s.log("vipsthumbnail").contains("nord+folds"));
+}
+
 // Some pictures (an SVG whose filter is huge) never finish.
 #[test]
 fn a_picture_that_never_decodes_is_listed_in_time_without_a_thumbnail() {
