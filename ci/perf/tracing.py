@@ -1,7 +1,7 @@
 """What a computer does while nobody touches it, from the kernel's own
 tracing: every time one of its threads is woken and by whom, every program it
-starts, every file event it reads. Nothing runs meanwhile to take it down; the
-kernel keeps it until the end.
+starts, every file event it reads, every picture it gives the display. Nothing
+runs meanwhile to take it down; the kernel keeps it until the end.
 """
 import collections
 import os
@@ -11,6 +11,8 @@ import time
 
 TRACING = pathlib.Path("/sys/kernel/tracing")
 LINE = re.compile(r"^\s*(.+)-(\d+)\s+\[\d+\]\s+(\S+)\s+([\d.]+): (\w+)[:(] ?(.*)$")
+
+ATOMIC = 0xC03864BC  # DRM_IOCTL_MODE_ATOMIC, which hands a picture to the display
 
 Wake = collections.namedtuple("Wake", "at thread name by")
 Start = collections.namedtuple("Start", "at pid by file")
@@ -33,6 +35,9 @@ class Trace:
         (self.dir / "tracing_on").write_text("0")
         for event in ("sched/sched_waking", "sched/sched_process_exec"):
             (self.dir / "events" / event / "enable").write_text("1")
+        ioctls = self.dir / "events/syscalls/sys_enter_ioctl"
+        (ioctls / "filter").write_text(f"cmd == {ATOMIC}")
+        (ioctls / "enable").write_text("1")
 
     def start(self):
         threads = [str(thread) for thread in self.computer.names()]
@@ -51,7 +56,7 @@ class Trace:
     def stop(self):
         (self.dir / "tracing_on").write_text("0")
         self.seconds = time.monotonic() - self.began
-        self.wakes, self.starts, self.file_events = [], [], collections.Counter()
+        self.wakes, self.starts, self.file_events, self.pictures = [], [], collections.Counter(), []
         first = None
         for line in (self.dir / "trace").read_text(errors="replace").splitlines():
             if line.startswith("#"):
@@ -75,4 +80,6 @@ class Trace:
                 self.starts.append(Start(at - first, int(file[2]), who, file[1]))
             elif event == "sys_read" and (by, int(rest.split(",")[0].removeprefix("fd: "), 16)) in self.inotify:
                 self.file_events[by] += 1
+            elif event == "sys_ioctl":
+                self.pictures.append(at - first)
         return self
