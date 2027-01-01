@@ -648,6 +648,26 @@ below 38' ] || { echo "$output"; false; }
   [ "$output" = done ] || { echo "$output"; false; }
 }
 
+@test "no key of the shell's menus and panels is without that, a new one neither" {
+  run typing '
+    local say, found = print, 0
+    for keys in pairs(bound) do
+      local said = ""
+      print = function(line) said = said .. line .. "\n" end
+      pcall(press, keys)
+      if late then late() late = nil end
+      print = say
+      for _, opens in ipairs({ "nova:menu%-", "nova:panel%-", "nova:bar%-keys", "nova:notification%-history" }) do
+        if said:match(opens) then
+          found = found + 1
+          if not said:match("^submap nova:typing\n") then print(keys .. " has no field (nova.bind, data/hypr/lib.lua)") end
+        end
+      end
+    end
+    print(found > 25 and "done" or "only " .. found)' desktop
+  [ "$output" = done ] || { echo "$output"; false; }
+}
+
 # ------------------------------------------------------------------ the rules
 
 rules() { hypr 'require("default.hypr.rules")'; }
