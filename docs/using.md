@@ -27,7 +27,7 @@ Windows tile: a new one takes its share of the screen beside the others, and the
 
 ## The menu
 
-<img src="images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field over Apps, Capture, Toggle, Style, Power Mode, Settings, App Center, Update and System" width="720">
+<img src="images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field over Apps, Capture, Toggle, Style, Power Mode, Settings, App Center and System" width="720">
 
 Super+Space opens it, and the star at the left of the bar does too. Type to search, or go through the list with the arrows. It works out sums and conversions as you type them: `15% of 80`, `5 km in miles`. Return copies the answer.
 
