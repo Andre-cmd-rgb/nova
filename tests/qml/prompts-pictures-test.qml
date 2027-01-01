@@ -20,11 +20,11 @@ ShellRoot {
   readonly property var questions: kinds.concat(kinds.filter(kind => ["keyring", "printer", "share", "windows"].includes(kind.name))
     .map(kind => Object.assign({}, kind, { name: kind.name + "-200", large: true })))
   readonly property var kinds: [
-    { name: "administrator", from: "foot", title: "Authentication needed", accept: "Allow",
+    { name: "administrator", from: "foot", title: "Password needed", accept: "Allow",
       text: "“/usr/bin/pacman -S --needed krita” wants to run as root, with full control of this computer.",
       fields: [{ id: "answer", label: "Password for anna", secret: true }] },
-    { name: "wrong", says: "Asked through The systemd Project", title: "Authentication needed", accept: "Allow",
-      text: "Authentication is required to manage system services or other units.",
+    { name: "wrong", says: "Asked through The systemd Project", title: "Password needed", accept: "Allow",
+      text: "To manage system services or other units.",
       fields: [{ id: "answer", label: "Password for anna", secret: true }],
       wrong: "Wrong password", note: "The account is locked due to 3 failed logins." },
     { name: "drive", glyph: "drive", title: "“Backup” is encrypted", accept: "Unlock", typed: "correct horse",

@@ -95,13 +95,13 @@ last() { tail -n 1 "$JOBS" | jq -r "$1"; }
     [[ $(last .error) == *"$3"* ]] || { last .; return 1; }
   }
   try 1 "error: failed retrieving file 'x' from y : Could not resolve host: y" "Check the connection"
-  try 1 "error: not enough free disk space" "not enough room"
+  try 1 "error: not enough free disk space" "not enough space"
   try 1 "nova-apps-apply: kiosk needs it" "Kiosk needs it."
   try 1 "error: failed to init transaction (unable to lock database)" "Something else is installing"
   try 1 "error: failed to commit transaction (invalid or corrupted package (PGP signature))" "damaged, or not signed"
   try 1 "error: failed to prepare transaction (could not satisfy dependencies)" "Update the system"
   try 1 "error: Flatpak system operation Deploy not allowed for user" "administrator"
-  try 1 "error: failed to commit transaction (conflicting files)" "together with something that is installed"
+  try 1 "error: failed to commit transaction (conflicting files)" "together with something that is there already"
   try 1 $':: jack2-1.9-1 and pipewire-jack-1:1.4-1 are in conflict (jack). Remove pipewire-jack? [y/N]\nerror: failed to prepare transaction (conflicting dependencies)' "together with pipewire-jack."
   try 1 "" "Try again"
   try 75 "" "Something else is installing"

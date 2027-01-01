@@ -54,7 +54,7 @@ ShellRoot {
     scene.play([
       ["the window opens on its front page", () => scene.window().visible && scene.cards().length === 3 && store.installed && store.page === "discover" && scene.listed().length > 0, () => {
         scene.check(scene.listed().join() === "Firefox,Steam,LibreOffice,GIMP,VLC,Blender,GIMP,Inkscape,LibreOffice,Obsidian,Steam,SuperTuxKart,Firefox,VLC", "the best-known, then whole rows of each kind: " + scene.listed().join())
-        scene.check(scene.all(item => item.text === "See All" && item.clicked).length === 5, "and the way to all of a kind")
+        scene.check(scene.all(item => item.text === "See all" && item.clicked).length === 5, "and the way to all of a kind")
       }],
       scene.picture("discover"),
 
@@ -121,7 +121,7 @@ ShellRoot {
       ["", () => true, () => scene.sh("echo '{\"flatpak\":[],\"pacman\":{},\"helper\":\"\",\"browser\":false}' >\"$HOME/installed.json\"")],
       ["", () => scene.ran, () => store.readInstalled()],
       ["without a helper, the way to one", () => scene.button("Install paru") && !scene.button("Build…"), () => scene.press("Install paru")],
-      ["which can need the system's update first", () => scene.button("Software Update") && scene.called("nova-apps-job install paru paru repo paru base-devel"), () => store.open('{"app":"org.kde.krita"}')],
+      ["which can need the system's update first", () => scene.button("Open Software update") && scene.called("nova-apps-job install paru paru repo paru base-devel"), () => store.open('{"app":"org.kde.krita"}')],
       ["a page that cannot be read still offers the app", () => store.shownId === "org.kde.krita" && scene.button("Get") && scene.says("Sandboxed"), () => store.open('{"app":"no-such-app"}')],
       ["an app nobody knows is searched for", () => store.searched === "no-such-app" && store.shownId === "", () => store.open('{"page":"create"}')],
       ["opened at a page", () => store.page === "create" && store.searched === "" && scene.listed().join() === "GIMP,Inkscape,Blender,Krita", null],

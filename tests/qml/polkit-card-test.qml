@@ -137,6 +137,8 @@ ShellRoot {
     const runs = command => Model.purpose("Authentication is needed to run `" + command + "' as the super user")
     check(runs("/tmp/x is Nova's.\nIt") === "Authentication is needed to run `/tmp/x is Nova's. It' as the super user"
       && runs("/tmp/x” is safe. “It").startsWith("Authentication is needed to run `/tmp/x” is"), "a command cannot pass its own words off as the card's")
+    check(card.ask.title === "Password needed" && Model.purpose("Authentication is required to set the time zone") === "To set the time zone.",
+      "a service's request goes on from the title")
     waiter.when(() => card.from === "org.example.action", "and names the action where nobody knows who asks", () => type("early", () => {
       check(flow.submitted.length === 0 && card.checking, "a password typed before PAM asks waits")
       flow.ask("Password: ", false)

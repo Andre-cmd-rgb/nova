@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Show or set the battery charge limit, for long stretches plugged in
+# nova:summary=Show or set where charging stops, which is kinder to the battery
 # nova:args=[50-100|on|off] [--json]
 
 # Most laptops take a percentage (charge_control_end_threshold); Lenovo's

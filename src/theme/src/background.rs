@@ -224,7 +224,7 @@ pub fn next(paths: &Paths) -> Result<()> {
     let mut next = images.iter().cycle().skip(after).take(images.len());
     match next.find(|image| !thumbnails::broken(paths, image)) {
         Some(image) => apply(paths, image, one),
-        None => bail!("no backgrounds to switch between"),
+        None => bail!("there are no wallpapers to go through"),
     }
 }
 

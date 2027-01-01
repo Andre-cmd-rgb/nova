@@ -41,7 +41,7 @@ Column {
       anchors.rightMargin: -Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       tabStop: true
-      text: "See All"
+      text: "See all"
       onClicked: shelf.store.choose(shelf.all)
     }
   }
