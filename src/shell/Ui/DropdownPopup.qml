@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import "Options.js" as Options
@@ -51,7 +52,8 @@ Popup {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     highlightMoveDuration: 0
-    model: popup.owner.options
+    // By their values: the lit option stays lit as others come and go.
+    model: ScriptModel { objectProp: "value"; values: popup.owner.options }
     currentIndex: -1
 
     Accessible.role: Accessible.List
