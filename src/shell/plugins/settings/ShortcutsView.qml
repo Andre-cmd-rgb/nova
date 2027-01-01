@@ -230,7 +230,9 @@ Column {
             spacing: Style.space(8)
             Keys.onEscapePressed: event => {
               event.accepted = row.clash !== null
-              if (row.clash) root.clash = null
+              if (!row.clash) return
+              keysButton.forceActiveFocus()
+              root.clash = null
             }
 
             // The keys; those of one done with the mouse are not recorded.
@@ -313,7 +315,11 @@ Column {
               tabStop: enabled
               enabled: (row.shortcut.state || "default") !== "default"
               opacity: enabled ? 1 : 0
-              onClicked: root.change(row.modelData, [["reset", row.modelData]])
+              onClicked: {
+                // It is off once it is done.
+                if (_ringed) keysButton.forceActiveFocus()
+                root.change(row.modelData, [["reset", row.modelData]])
+              }
             }
 
             // Its ring reaches past the end of the row, where the switch is.
@@ -326,17 +332,7 @@ Column {
                 id: onOff
                 checked: row.on
                 busy: changer.running
-                hasCursor: activeFocus
-                activeFocusOnTab: true
-                Accessible.role: Accessible.CheckBox
-                Accessible.name: row.label
-                Accessible.checkable: true
-                Accessible.checked: checked
-                Keys.onPressed: event => {
-                  if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter && event.key !== Qt.Key_Space) return
-                  event.accepted = true
-                  if (!busy) toggled()
-                }
+                name: row.label
                 onToggled: root.change(row.modelData, [[row.on ? "off" : "reset", row.modelData]])
               }
             }
