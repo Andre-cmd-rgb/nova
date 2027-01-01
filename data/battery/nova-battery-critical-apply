@@ -2,7 +2,8 @@
 # The root half of `nova-battery-critical now`, run through pkexec. Root,
 # because a program holding sleep off (a download, an agent at work) holds it
 # off for the person too, and their work would be lost with the battery's end.
-# So it reads the battery itself, and acts only on one that is nearly empty.
+# So it asks UPower itself, by which the shell goes too, and acts only on a
+# battery that is nearly empty.
 
 set -euo pipefail
 export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
@@ -10,17 +11,14 @@ if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam";
 umask 022
 
 CAP=5
+DISCHARGING=2
 
-state='' percentage=''
-while IFS=$'\t' read -r name value; do
-  case $name in
-    state) state=$value ;;
-    percentage) percentage=${value%\%} ;;
-  esac
-done < <(nova-battery info --shell)
-
-if [[ $state != discharging || ! $percentage =~ ^[0-9]+$ ]] || ((percentage > CAP)); then
-  echo "The battery is at ${percentage:-?}%, ${state:-unknown}: nothing to do."
+{ read -r _ state && read -r _ percentage; } < <(busctl --system get-property org.freedesktop.UPower \
+  /org/freedesktop/UPower/devices/DisplayDevice org.freedesktop.UPower.Device State Percentage) || true
+percentage=${percentage:-}
+percentage=${percentage%.*}
+if [[ ${state:-} != "$DISCHARGING" || ! $percentage =~ ^[0-9]+$ ]] || ((percentage > CAP)); then
+  echo "The battery is at ${percentage:-?}%, in UPower's state ${state:-unknown}: nothing to do."
   exit 0
 fi
 echo "The battery is at $percentage%: saving what is open."

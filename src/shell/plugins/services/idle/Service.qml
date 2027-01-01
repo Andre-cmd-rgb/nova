@@ -41,8 +41,7 @@ Item {
 
   // Caffeine on battery lasts until the battery is low, so that a laptop left
   // with its lid shut does not run flat: then nova caffeine ends it. Low is
-  // Charge's, as the warning has it, on the scale from where the battery runs
-  // out.
+  // Charge's, as the warning has it.
   readonly property bool batteryLow: Charge.low
   onBatteryLowChanged: if (batteryLow && caffeine) caffeineEnds.go()
 

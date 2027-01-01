@@ -10,10 +10,13 @@ import "ChargeRule.js" as ChargeRule
 QtObject {
   id: charge
 
-  readonly property var device: UPower.displayDevice
+  // A test gives one of its own: UPower cannot be faked.
+  property var device: UPower.displayDevice
   readonly property bool present: !!(device && device.isPresent)
   readonly property bool plugged: present && !UPower.onBattery
-  readonly property bool draining: present && UPower.onBattery && device.state === UPowerDeviceState.Discharging
+  // With a charger too weak for the computer's work it drains plugged in, and
+  // runs out all the same.
+  readonly property bool draining: present && device.state === UPowerDeviceState.Discharging
   property bool limited: false
 
   // 0 with no battery.
