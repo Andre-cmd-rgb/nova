@@ -41,7 +41,8 @@ Scope {
 
   readonly property alias layouts: keyboards
 
-  function pick(chosen) {
+  function pick(id) {
+    const chosen = people.find(known => known.id === id)
     if (!chosen || checking || leaving) return
     // Color read the first one's as it was made (NOVA_THEME_DIR).
     if (person && person !== chosen) {
@@ -191,7 +192,7 @@ Scope {
 
   Component.onCompleted: {
     found = json(folder + "/greeter.json") || {}
-    pick(people.find(known => known.id === found.last) || people[0])
+    pick(found.last)
     // Nobody to log in, or nothing to start: a text login can do more.
     if (!person || !desktop) say("failed")
     // No display yet: nothing will be drawn, and nothing is wrong.

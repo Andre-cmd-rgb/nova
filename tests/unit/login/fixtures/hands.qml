@@ -12,6 +12,7 @@ import "plugins/greeter"
 //   type:<letters>  presses these keys
 //   key:<name>      presses Return, Left, Right, Tab, Down, Escape...
 //   click:<words>   clicks what has these words on it
+//   chosen:<name>   waits for this person to be the one lit
 //   failed          waits for a login refused
 //   still           waits for what moves to have come to rest
 //   picture:<name>  takes one of the whole display, to $PICTURES/<name>.png
@@ -85,6 +86,7 @@ ShellRoot {
       if (!words) return say("FAIL nothing says " + rest)
       return hands.mouseClick(words, words.width / 2, words.height / 2)
     }
+    case "chosen": return waitFor(() => !!find(hands.parent, item => item.name === rest && item.current === true))
     case "failed": return waitFor(() => !greeter.checking && greeter.failure !== "")
     case "still": {
       let frames = 10
@@ -100,27 +102,43 @@ ShellRoot {
 
   function say(words) {
     console.log("hands: " + words)
-    if (words.startsWith("FAIL")) Qt.exit(3)
+    if (!words.startsWith("FAIL")) return
+    moves = []
+    Qt.exit(3)
   }
 
   Process { id: grim }
 
+  // One move at a time: pressing a key may run what is due meanwhile.
   Timer {
+    id: turn
     interval: 50
     running: true
-    repeat: true
     onTriggered: {
-      if (root.wait) {
-        if (!root.wait()) {
-          if (--root.left <= 0) root.say("FAIL waited in vain: " + root.moves[0] + "\n" + root.tree(root.window()?.contentItem, "  "))
-          return
-        }
-        root.wait = null
-      } else if (root.moves.length > 0) {
-        root.move(root.moves[0])
-        if (root.wait) return
-      } else return
-      root.say("did " + root.moves.shift())
+      root.go()
+      if (root.moves.length > 0) turn.restart()
+      else letIn.start()
     }
+  }
+
+  // By the last move the person is in, and this is ended.
+  Timer {
+    id: letIn
+    interval: 5000
+    onTriggered: root.say("FAIL nobody was let in: " + greeter.failure)
+  }
+
+  function go() {
+    const word = moves[0]
+    if (!wait) {
+      move(word)
+    } else if (wait()) {
+      wait = null
+    } else if (--left <= 0) {
+      say("FAIL waited in vain: " + word + "\n" + tree(window()?.contentItem, "  "))
+    }
+    if (wait || moves.length === 0) return
+    moves.shift()
+    say("did " + word.replace(/^type:.*/, "type"))
   }
 }

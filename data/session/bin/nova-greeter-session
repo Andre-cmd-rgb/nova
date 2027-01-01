@@ -95,9 +95,9 @@ server() {
   trap '[[ -z $hyprland ]] || kill -TERM "$hyprland"; exit 143' TERM HUP INT
   [[ -w $home ]] || { home=$runtime/home; mkdir -- "$home"; }
   export HOME="$home"
-  "$library/nova-greeter-list" "$runtime/looks" >"$runtime/greeter.json" || true
-
   deadline=$((SECONDS + patience))
+  timeout 5 "$library/nova-greeter-list" "$runtime/looks" >"$runtime/greeter.json" || true
+
   while true; do
     since=$SECONDS
     show "$deadline"

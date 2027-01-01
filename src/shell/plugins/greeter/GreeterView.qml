@@ -31,7 +31,7 @@ Item {
 
   function step(by) {
     const people = greeter.people
-    if (several) greeter.pick(people[(people.indexOf(greeter.person) + by + people.length) % people.length])
+    if (several) greeter.pick(people[(people.indexOf(greeter.person) + by + people.length) % people.length].id)
   }
 
   Keys.onPressed: event => {
@@ -110,9 +110,9 @@ Item {
             required property var modelData
             name: modelData.name
             face: modelData.face
-            current: modelData === view.greeter.person
+            current: modelData.id === view.greeter.person.id
             onPicked: {
-              view.greeter.pick(modelData)
+              view.greeter.pick(modelData.id)
               view.focusField()
             }
           }

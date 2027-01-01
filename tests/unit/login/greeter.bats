@@ -45,7 +45,7 @@ exec sway -c "$SCRATCH/sway.conf"'
 
 teardown() {
   kill "$greetd" 2>/dev/null || true
-  [[ -n ${BATS_TEST_COMPLETED:-} ]] || cat "$SCRATCH/log" 2>/dev/null || true
+  [[ -n ${BATS_TEST_COMPLETED:-} ]] || cat "$REQUESTS" "$SCRATCH/log" 2>/dev/null || true
   teardown_scratch
 }
 
@@ -105,8 +105,9 @@ hands() { HANDS=$* run timeout 60 "$greeter_session"; }
   look bob gruvbox
   printf 'eve\twayland-sessions/gnome\t0\nada\twayland-sessions/nova\t1\n' >"$NOVA_LOGIN_STATE/greeter/last"
   export NOVA_GREETER_LAYOUTS=us,de
-  hands shown still picture:several key:Right still picture:several-next key:Left still \
-    click:Nova still picture:several-desktops click:Plasma type:secret key:Return
+  hands shown still chosen:Ada_Lovelace picture:several key:Right chosen:Bob still picture:several-next \
+    key:Right chosen:Evelyn_Boyd_Granville-Hopper click:Ada_Lovelace chosen:Ada_Lovelace key:Right chosen:Bob key:Left \
+    click:Nova still picture:several-desktops click:Plasma type:secret still picture:several-typed key:Return
   [ "$status" -eq 0 ]
   [ "$(jq -rs 'last | .cmd[1]' "$REQUESTS")" = wayland-sessions/plasma ]
   [ "$(tail -n 1 "$NOVA_LOGIN_STATE/greeter/last")" = "ada	wayland-sessions/plasma	1" ]
