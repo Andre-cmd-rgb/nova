@@ -68,7 +68,7 @@ def picture(vm, name):
 
 def scenes(vm, opens, close_all):
     def theme(name):
-        vm.me(f"nova-theme set {name}", check=False)
+        vm.me(f"nova theme set {name}", check=False)
         time.sleep(1)
 
     def terminal(count, command):
@@ -89,7 +89,7 @@ def scenes(vm, opens, close_all):
     close_all(vm)
 
     for name, open_it in {
-        "calendar": "nova-calendar week", "calculator": "nova-shell shell summon nova.calculator '{\"expression\":\"1920/1.25\"}'",
+        "calendar": "nova-calendar week", "calculator": "nova-calculator 1920/1.25",
         "settings": "nova-settings appearance", "store": "nova-shell shell summon nova.store '{}'",
         "quicklook": f"gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer"
                      f" --method org.gnome.NautilusPreviewer2.ShowFile file://{HOME}/Documents/Exhibition.md '' false",
