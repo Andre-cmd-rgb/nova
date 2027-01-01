@@ -150,8 +150,8 @@ systemctl enable greetd""")
         manager = self.login_screen()
         if manager == "sddm":
             self.run(f"printf '[Last]\\nSession={file}\\nUser={USER}\\n' >/var/lib/sddm/state.conf; chown sddm: /var/lib/sddm/state.conf")
-        elif manager == "plasmalogin":
-            self.run(f"printf '[Last]\\nSession={file}\\nUser={USER}\\n' >/var/lib/plasmalogin/state.conf; chown plasmalogin: /var/lib/plasmalogin/state.conf")
+        elif manager == "plasmalogin":  # has a memory of it from the first login on
+            self.run(f"grep -rl LastLoggedInSession /var/lib/plasmalogin | xargs -r sed -i '/LastLoggedInSession/s/[a-z-]*\\.desktop/{session}.desktop/g'")
 
     def log_in(self, session="nova", picture=None):
         """Types the password on the login screen that is up."""
