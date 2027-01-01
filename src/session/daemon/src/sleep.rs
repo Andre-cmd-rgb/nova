@@ -254,6 +254,8 @@ impl Watch<'_> {
                 if self.session.as_ref().is_some_and(|(own, _)| *own == path) {
                     say!(DUTY, "logind asked for the lock");
                     self.ctx.spawn(&["nova-system-lock"], true);
+                    // And again until it is up: the shell may be starting.
+                    self.ctx.spawn(&["nova-system-sleep-lock", "30"], true);
                 }
             }
             Event::Sleep(true) => {
@@ -673,6 +675,7 @@ if [[ -e '{0}/unsecured' ]]; then : >\"$marker\"; exit 1; fi",
             let mut ctx = context(&dir);
             ctx.login = login.into();
             stub(&dir, "nova-system-lock", "exit 0");
+            stub(&dir, "nova-system-sleep-lock", "exit 0");
             // Not known at the first asking: asked again at a Lock.
             let machine = Shared::default();
             machine.lock().unwrap().refusals = 1;
@@ -682,9 +685,14 @@ if [[ -e '{0}/unsecured' ]]; then : >\"$marker\"; exit 1; fi",
             session_signal(&logind, other, "Lock");
             session_signal(&logind, own, "Unlock");
             session_signal(&logind, own, "Lock");
-            wait_until("the screen", || calls(&dir) == vec!["nova-system-lock"]);
+            let asked = || {
+                let mut asked = calls(&dir);
+                asked.sort();
+                asked == ["nova-system-lock", "nova-system-sleep-lock 30"]
+            };
+            wait_until("the screen", asked);
             thread::sleep(Duration::from_millis(200));
-            assert_eq!(calls(&dir), vec!["nova-system-lock"]);
+            assert!(asked(), "{:?}", calls(&dir));
         }
     }
 
