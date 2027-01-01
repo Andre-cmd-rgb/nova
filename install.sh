@@ -216,6 +216,8 @@ main() {
     has pipewire-jack jack2 || extra+=(pipewire-jack)
     has power-profiles-daemon tuned tlp auto-cpufreq || extra+=(power-profiles-daemon)
     extra+=(gpu-screen-recorder tesseract-data-eng)
+    # Files' "Format…" for a USB stick.
+    has gnome-disk-utility partitionmanager gparted || extra+=(gnome-disk-utility)
     # An iPhone and a camera; the computer's firmware; docks on Thunderbolt.
     extra+=(gvfs-afc gvfs-gphoto2 fwupd bolt)
     mapfile -t -O "${#extra[@]}" extra < <(dictionaries)

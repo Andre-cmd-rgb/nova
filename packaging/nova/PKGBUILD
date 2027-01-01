@@ -109,6 +109,7 @@ optdepends=(
   'gvfs-smb: Windows shares in Nautilus'
   'gvfs-afc: an iPhone in Nautilus'
   'gvfs-gphoto2: cameras in Nautilus'
+  'gnome-disk-utility: formatting a USB stick'
   'loupe: pictures'
   'mpv: video and music'
   'mpv-mpris: the media keys in mpv'
