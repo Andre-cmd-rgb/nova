@@ -63,7 +63,9 @@ Mark {
       font.bold: true
       lineHeight: box.lineHeight
       lineHeightMode: Text.FixedHeight
-      wrapMode: maximumLineCount > 1 ? Text.Wrap : Text.NoWrap
+      // A word is never cut in two: with one that does not fit, the title is
+      // one line, and ends in an ellipsis.
+      wrapMode: maximumLineCount > 1 && longest.advanceWidth <= width ? Text.WordWrap : Text.NoWrap
       maximumLineCount: box.timed ? box.lines - 1 : box.lines
     }
     // The whole time, or its start, or none: never a part of it.
@@ -90,6 +92,11 @@ Mark {
 
   TextMetrics { id: long; font: clock.font; text: box.time }
   TextMetrics { id: short; font: clock.font; text: box.from }
+  TextMetrics {
+    id: longest
+    font: words.font
+    text: box.title.split(/\s+/).reduce(function (a, b) { return b.length > a.length ? b : a }, "")
+  }
 
   MouseArea {
     id: edge
