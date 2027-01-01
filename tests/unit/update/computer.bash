@@ -14,7 +14,7 @@ package() {
     for line in "${@:4}"; do echo "$line"; done
   } >"$work/.PKGINFO"
   mkdir -p "$folder"
-  (cd "$work" && bsdtar -czf "$folder/$name-$version-any.pkg.tar.gz" .PKGINFO $(ls))
+  (cd "$work" && bsdtar -czf "$folder/$name-$version-any.pkg.tar.gz" $(ls -A))
 }
 
 # file <package> <path> [content]: what the next `package` of it has in it.
