@@ -15,8 +15,11 @@ mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracin
 pacman -Sy --noconfirm --needed --noprogressbar $(sed 's/#.*//' ci/perf/packages) | tail -3
 
 cp -a --no-preserve=ownership "$root"/. /
-useradd -m -k /usr/share/nova/skel -G video,input sam
+useradd -m -G video,input sam
 echo sam:lantern | chpasswd
+# An account that has been used: its files made (nova-session-start), its welcome long closed.
+runuser -u sam -- mkdir -p /home/sam/.config/nova /home/sam/.local/state/nova
+runuser -u sam -- cp -r /usr/share/nova/first-login/hypr /home/sam/.config/nova/
 echo 'hl.monitor({ output = "", mode = "1920x1200@60", position = "0x0", scale = 1.25 })' >/home/sam/.config/nova/hypr/monitors.lua
 glib-compile-schemas /usr/share/glib-2.0/schemas
 
