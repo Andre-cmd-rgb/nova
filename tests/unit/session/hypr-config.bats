@@ -814,6 +814,8 @@ session_start() { # display...
   [ "${lines[0]}" = "env J2D_UISCALE=2" ]
   [ "${lines[1]}" = "exec nova-session-ready" ]
   [ "${lines[2]}" = "exec timeout -k 2 15 nova-theme refresh; exec nova-launch-shell" ]
+  # The apps' part of the theme only once the bar is up, which it would slow.
+  [ "${lines[4]}" = "exec sleep 2 && nova-theme-apply" ]
   [[ $output != *GDK_SCALE* ]]
 }
 

@@ -70,6 +70,14 @@ ShellRoot {
       ""].map(p => ThemeThumbnails.isTile(p, state)).concat([ThemeThumbnails.isTile(tile, ""), ThemeThumbnails.isTile(tile, "relative")]),
       [false, false, false, false, false, false, false, false, false, false]), "and no other path is a tile")
 
+    // Those that came with Nova's wallpapers, in its own folder alone.
+    const share = "/usr/share/nova", small = share + "/wallpapers/small/catppuccin-latte+reeds"
+    check(same([small + ".jpg", small + ".tile.jpg"].map(p => [ThemeThumbnails.isThumbnail(p, state, share), ThemeThumbnails.isTile(p, state, share)]),
+      [[true, false], [false, true]]), "the thumbnail and the tile of Nova's own wallpaper are shown as they are")
+    check(![share + "/wallpapers/catppuccin.jpg", share + "/wallpapers/small/../catppuccin.jpg", share + "/wallpapers/small/a/b.jpg",
+      "/tmp" + small + ".jpg", small + ".svg"].some(p => ThemeThumbnails.isThumbnail(p, state, share))
+      && !ThemeThumbnails.isThumbnail("/wallpapers/small/a.jpg", state, "") && !ThemeThumbnails.isThumbnail(small + ".jpg", state), "and nothing else beside them")
+
     console.log("DONE")
     Qt.quit()
   }
