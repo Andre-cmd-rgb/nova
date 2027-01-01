@@ -1,0 +1,14 @@
+[Unit]
+Description=Nova's look for the apps of this session
+PartOf=nova-session.target
+Before=nova-session.target
+
+# The link that the lines Nova adds to somebody's own files point through: with
+# it gone, those lines do nothing (look.bash).
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=10
+ExecStart=/usr/bin/mkdir -p %t/nova %S/nova/look
+ExecStart=/usr/bin/ln -sfnT %S/nova/look %t/nova/look
+ExecStop=/usr/bin/rm -f %t/nova/look

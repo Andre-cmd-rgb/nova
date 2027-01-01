@@ -1,24 +1,23 @@
-/* Nova palette for GTK 3 apps, and for Qt apps through the gtk3 platform theme.
-   Copied to ~/.config/gtk-3.0/nova.css by nova-theme-apply, which links
-   gtk.css to it. adw-gtk3, the GTK 3 theme Nova sets, draws with these
-   names, libadwaita's, and derives GTK's older ones from them
-   (theme_bg_color and the rest), which Qt reads. */
+
+/* The palette, at the end of Nova's copy of adw-gtk3, which draws with
+   libadwaita's names and derives GTK's older ones from them (theme_bg_color
+   and the rest, which Qt reads). */
 @define-color accent_bg_color {{ accent }};
-@define-color accent_fg_color {{ background }};
-@define-color accent_color {{ accent }};
+@define-color accent_fg_color {{ on accent }};
+@define-color accent_color {{ legible accent background 4.5 }};
 
 @define-color destructive_bg_color {{ red }};
-@define-color destructive_fg_color {{ background }};
-@define-color destructive_color {{ red }};
+@define-color destructive_fg_color {{ on red }};
+@define-color destructive_color {{ legible red background 4.5 }};
 @define-color success_bg_color {{ green }};
-@define-color success_fg_color {{ background }};
-@define-color success_color {{ green }};
+@define-color success_fg_color {{ on green }};
+@define-color success_color {{ legible green background 4.5 }};
 @define-color warning_bg_color {{ yellow }};
-@define-color warning_fg_color {{ background }};
-@define-color warning_color {{ yellow }};
+@define-color warning_fg_color {{ on yellow }};
+@define-color warning_color {{ legible yellow background 4.5 }};
 @define-color error_bg_color {{ red }};
-@define-color error_fg_color {{ background }};
-@define-color error_color {{ red }};
+@define-color error_fg_color {{ on red }};
+@define-color error_color {{ legible red background 4.5 }};
 
 @define-color window_bg_color {{ background }};
 @define-color window_fg_color {{ foreground }};
@@ -40,14 +39,20 @@
 
 @define-color card_bg_color {{ mix background foreground 4% }};
 @define-color card_fg_color {{ foreground }};
-@define-color card_shade_color rgba({{ darker_background_rgb }}, 0.4);
+@define-color card_shade_color {{ mix background foreground 10% }};
 @define-color thumbnail_bg_color {{ mix background foreground 4% }};
 @define-color thumbnail_fg_color {{ foreground }};
 @define-color dialog_bg_color {{ background }};
 @define-color dialog_fg_color {{ foreground }};
-@define-color popover_bg_color {{ background }};
+@define-color popover_bg_color {{ mix background foreground 4% }};
 @define-color popover_fg_color {{ foreground }};
-@define-color popover_shade_color rgba({{ darker_background_rgb }}, 0.4);
+@define-color popover_shade_color {{ mix background foreground 10% }};
 
 @define-color shade_color rgba({{ darker_background_rgb }}, 0.4);
 @define-color scrollbar_outline_color {{ background }};
+
+/* White whatever the accent, in adw-gtk3. */
+button.suggested-action,
+button.suggested-action:hover,
+button.suggested-action:active,
+button.suggested-action:checked { color: @accent_fg_color; }

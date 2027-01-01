@@ -1,0 +1,70 @@
+#!/bin/bash
+
+# GTK 3, GTK 4 and libadwaita, and with them the system's dialogs, X11 apps, and
+# Qt apps where KDE is not installed. All of it changes in open windows, but for
+# libadwaita's palette from one dark theme to another (templates/gtk4.css.tpl).
+
+# shellcheck source=theme/apps/desktop/look.bash
+. "${0%/*}/look.bash"
+
+# libadwaita takes a palette from ~/.config/gtk-4.0/gtk.css alone.
+put "$look/gtk-4.0.css" <"$theme/gtk4.css"
+include "$config/gtk-4.0/gtk.css" "@import url(\"file://$live/gtk-4.0.css\"); /* Nova's colours, in Nova's session only */"
+
+# Without Nova's own settings database (apps.env), what follows would change
+# the GTK apps of every desktop.
+[[ ${DCONF_PROFILE:-} == */nova/* ]] || exit 0
+
+# adw-gtk3 is libadwaita's look made for GTK 3, with the palette at its end. Its
+# name has a checksum, as GTK reads a theme again only when the name changes. No
+# gtk-dark.css: KDE asks for that in ~/.config/gtk-3.0/settings.ini.
+dark=-dark
+[[ $mode == dark ]] || dark=
+base=${NOVA_GTK_THEMES:-/usr/share/themes}/adw-gtk3$dark
+themes=$look/share/themes
+gtk=Adwaita$dark
+if [[ -d $base ]]; then
+  gtk=Nova-$(cat "$base/gtk-3.0/gtk.css" "$theme/gtk3.css" | cksum | cut -d' ' -f1)$dark
+  if [[ ! -d $themes/$gtk ]]; then
+    mkdir -p "$themes"
+    new=$(mktemp -d "$themes/.new.XXXXXX")
+    cp -R "$base/gtk-3.0" "$base/gtk-4.0" "$new"
+    rm -f "$new"/gtk-*/gtk-dark.css
+    cat "$theme/gtk3.css" >>"$new/gtk-3.0/gtk.css"
+    chmod 755 "$new"
+    mv "$new" "$themes/$gtk"
+  fi
+fi
+icons=$(icon_theme)
+
+# The nearest of the nine accents GNOME knows, for apps in a sandbox: by hue,
+# or none where the accent is nearly grey.
+hex=${color[accent]#\#}
+r=$((16#${hex:0:2})) g=$((16#${hex:2:2})) b=$((16#${hex:4:2}))
+max=$((r > g ? r : g)) min=$((r < g ? r : g))
+max=$((max > b ? max : b)) min=$((min < b ? min : b))
+accent=slate
+if (((max - min) * 100 > max * 15)); then
+  case $max in
+    "$r") hue=$((60 * (g - b) / (max - min))) ;;
+    "$g") hue=$((60 * (b - r) / (max - min) + 120)) ;;
+    *) hue=$((60 * (r - g) / (max - min) + 240)) ;;
+  esac
+  for accent in 12:red 38:orange 65:yellow 150:green 198:teal 250:blue 295:purple 345:pink 360:red; do
+    (((hue + 360) % 360 >= ${accent%:*})) || break
+  done
+  accent=${accent#*:}
+fi
+
+# All at once, so that no window is drawn half changed.
+[[ -e $config/dconf/nova ]] || nova-home adopt "$config/dconf/nova" || true
+dconf load /org/gnome/desktop/interface/ <<EOF
+[/]
+color-scheme='prefer-$mode'
+gtk-theme='$gtk'
+icon-theme='${icons:-Adwaita}'
+accent-color='$accent'
+EOF
+
+[[ ! -d $themes ]] || find "$themes" -mindepth 1 -maxdepth 1 ! -name "$gtk" -exec rm -rf {} +
+[[ -z ${DISPLAY:-} ]] || nova-hyprland-x11-scale >/dev/null 2>&1 &

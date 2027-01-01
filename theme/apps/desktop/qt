@@ -1,0 +1,25 @@
+#!/bin/bash
+
+# KDE's apps, and with KDE installed every Qt app: kdeglobals, where KDE keeps
+# its colours, fonts, icons and controls. The keys are locked ([$i]), so that
+# what Plasma wrote to ~/.config/kdeglobals does not count here, and nothing an
+# app sets here reaches Plasma. Without KDE, Qt draws with GTK's colours (gtk).
+
+# shellcheck source=theme/apps/desktop/look.bash
+. "${0%/*}/look.bash"
+
+icons=$(icon_theme)
+sed -e "s/@font@/Inter,$(points 10)/; s/@small@/Inter,$(points 8)/; s/@fixed@/monospace,$(points 10)/" \
+  -e "s/@icons@/${icons:-breeze$([[ $mode == light ]] || echo -dark)}/" "$theme/kdeglobals" | put "$look/etc/kdeglobals"
+# The same as a scheme, which an app's own list of schemes shows as Nova.
+sed -n 's/\[\$i\]//; /^# Nova only/q; p' "$theme/kdeglobals" | put "$look/share/color-schemes/Nova.colors"
+# A helper of KDE's would write Plasma's look into GTK's settings.
+put "$look/etc/kded6rc" <<<$'[Module-gtkconfig][$i]\nautoload=false'
+
+# Open windows: the icon theme's name, each group of icons, fonts, and colours
+# last, as those alone have a window drawn again.
+tell() { busctl --user emit "$@" 2>/dev/null || true; }
+tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 4 0
+for group in {0..5}; do tell /KIconLoader org.kde.KIconLoader iconChanged i "$group"; done
+tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 1 0
+tell /KGlobalSettings org.kde.KGlobalSettings notifyChange ii 0 0
