@@ -23,7 +23,8 @@ Grid {
   // What the whole pixels of the tiles leave over goes between them.
   columnSpacing: columns > 1 ? Math.floor((width - columns * cell) / (columns - 1)) : 0
 
-  activeFocusOnTab: all.length > 0
+  // Not taken back while it has the focus, which Qt refuses.
+  activeFocusOnTab: all.length > 0 || activeFocus
   onActiveFocusChanged: {
     keyed = activeFocus
     at = activeFocus ? all.find(tile => tile.chosen) || all[0] || null : null

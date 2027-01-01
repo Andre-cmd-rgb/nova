@@ -75,7 +75,7 @@ Column {
       label: "Light or dark"
       detail: ({ auto: "As the background is", daylight: "Light by day, dark by night" })[root.info.adaptive] || ""
       ButtonGroup {
-        options: [{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "daylight", label: "Day and Night" }]
+        options: [{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "daylight", label: "Day & Night" }]
         value: root.info.adaptive || "auto"
         onChanged: value => root.run(["nova-theme", "adaptive", value], { adaptive: value })
       }
