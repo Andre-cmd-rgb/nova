@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::error::{bail, Context, Result};
 use crate::fsutil;
@@ -28,6 +28,10 @@ use crate::paths::Paths;
 
 /// What nothing used for this long is removed.
 const UNUSED: Duration = Duration::from_secs(60 * 24 * 60 * 60);
+
+/// How long a listing makes what is missing: a folder of thousands of photos
+/// is listed with what there is by then, and the rest is made the next times.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// vipsthumbnail's words for each: how large, and how it is cut.
 const THUMBNAIL: [&str; 4] = ["--size", "1536x864", "--smartcrop", "centre"];
@@ -61,13 +65,20 @@ pub fn made(paths: &Paths, image: &Path) -> Option<PathBuf> {
     used(&thumbnail).then_some(thumbnail)
 }
 
-/// A thumbnail for each of `images`, made side by side where missing; with
-/// `all`, a tile and a sample too, so that whichever is picked comes in at
-/// once.
+/// A thumbnail for each of `images`, made side by side where missing, as far
+/// as PATIENCE goes; with `all`, a tile and a sample too, so that whichever is
+/// picked comes in at once.
 pub fn of(paths: &Paths, images: &[PathBuf], all: bool) -> Vec<Shown> {
     let folder = folder(paths);
     let todo = Mutex::new(images.iter());
-    let next = || todo.lock().ok()?.next();
+    let started = Instant::now();
+    let next = || {
+        let mut todo = todo.lock().ok()?;
+        if started.elapsed() > PATIENCE {
+            return None;
+        }
+        todo.next()
+    };
     let workers = thread::available_parallelism().map_or(4, |n| n.get());
     thread::scope(|scope| {
         for _ in 0..workers.min(images.len()) {

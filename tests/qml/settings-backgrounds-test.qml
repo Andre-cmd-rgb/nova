@@ -11,7 +11,8 @@ import "lib"
 // Appearance's tiles: themes and backgrounds in full rows at any width, the
 // one in use ringed, chosen by the pointer and by the keys; the theme's own
 // backgrounds, all of Nova's when asked for, and the user's, to which Add
-// Pictures… adds; and no picture shown but a thumbnail nova-theme made.
+// Pictures… adds; no picture shown but a thumbnail nova-theme made; and of
+// thousands, a few at a time.
 ShellRoot {
   id: test
 
@@ -178,9 +179,20 @@ ShellRoot {
       view.info = look("white", "/p/sea.jpg")
       waiter.when(() => Commons.Backgrounds.answers > answers, "the list is read with the state", () => {
         same(tile("yours", "/p/sea.jpg") === before, true, "and the tiles stay where nothing changed")
-        console.log("DONE")
-        Qt.quit()
+        thousands()
       })
+    })
+  }
+
+  function thousands() {
+    listed.setText(Array.from({ length: 2000 }, (_, i) => ["/p/" + i + ".jpg", "", "user", "/p/" + i + ".jpg"].join("\t")).join("\n") + "\n")
+    Commons.Backgrounds.read()
+    waiter.when(() => Commons.Backgrounds.rows.length === 2000, "2000 pictures are listed", () => {
+      same(files("yours").length, 24, "of 2000 pictures, the first rows alone are made")
+      button("Show More").clicked()
+      same(files("yours").length, 48, "and more when asked for")
+      console.log("DONE")
+      Qt.quit()
     })
   }
 }

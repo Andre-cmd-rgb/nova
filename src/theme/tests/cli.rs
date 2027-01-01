@@ -582,6 +582,25 @@ fn a_picture_that_never_decodes_is_listed_in_time_without_a_thumbnail() {
     );
 }
 
+// A thousand photos of 20 MB would take minutes.
+#[test]
+fn a_folder_of_photos_is_listed_in_seconds_with_the_thumbnails_made_by_then() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    for n in 0..1000 {
+        s.photo(&format!("{n}.png"), ppm(PAPER, DEEP_BLUE));
+    }
+    s.stub(
+        "vipsthumbnail",
+        "image=$1\nwhile [ $# -gt 1 ]; do shift; done\nsleep 1\ncp \"$image\" \"${1%%\\[*}\"",
+    );
+    let started = Instant::now();
+    let rows = s.ok(&["bg", "list", "--thumbnails"]);
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert_eq!(rows.matches("\tuser\t").count(), 1000);
+    assert!(rows.contains(".tile.jpg\n"), "{rows}");
+}
+
 /// A JPEG's width and height, from its frame's header.
 fn jpeg_size(file: &Path) -> (u32, u32) {
     let bytes = fs::read(file).unwrap();
