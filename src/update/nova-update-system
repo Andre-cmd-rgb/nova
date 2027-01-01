@@ -41,6 +41,8 @@ fi
 uid=$2
 # A system unit has none, and a package's script may count on root's.
 export HOME=/root
+# boot_written and settled.
+source nova-written-out
 
 exec 3>>"$run/progress"
 
@@ -164,28 +166,6 @@ downloading() {
   got=$(du -scb "$cache"/download-* 2>/dev/null | tail -n 1 | cut -f 1)
   got=$((got < want ? got : want))
   say download $((3 + 42 * got / want)) "Downloading $(size "$got") of $(size "$want")"
-}
-
-# The boot menu, on the disk at once. Around each pacman run a service writes
-# it anew, with the snapshots in it, to the boot partition, a FAT: if the power
-# goes before that has reached the disk, the computer does not start again.
-boot_written() {
-  local folder
-  for folder in /boot /efi /boot/efi; do
-    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || sync -f "$folder" || true
-  done
-}
-
-# And everything else, once that service is done, which goes on after pacman.
-# A plain sync would wait for every stick and network drive too.
-settled() {
-  local i
-  for ((i = 0; i < 60; i++)); do
-    pgrep -f '/limine-snapper-syn[c]' >/dev/null || break
-    sleep 1
-  done
-  sync -f / /var || true
-  boot_written
 }
 
 # A laptop closed or shut down half way through would be left with half an update.

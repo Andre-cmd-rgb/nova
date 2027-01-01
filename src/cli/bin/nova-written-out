@@ -1,0 +1,44 @@
+#!/bin/bash
+
+# nova:summary=Run a command that installs or removes, with what it changes on the disk by its end
+# nova:args=<command> [<argument>...]
+# nova:hidden=true
+
+# For what Nova runs as root. A script can also read this in, for its
+# functions. install.sh, which comes alone, has its own.
+
+# The boot menu, on the disk at once. Around each pacman run a service writes
+# it anew, with the snapshots in it, to the boot partition, a FAT: if the power
+# goes before that has reached the disk, the computer does not start again.
+boot_written() {
+  local folder
+  for folder in /boot /efi /boot/efi; do
+    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || sync -f "$folder" || true
+  done
+}
+
+# And everything else, once that service is done, which goes on after pacman.
+# A plain sync would wait for every stick and network drive too.
+settled() { # [folder...], besides the system's own
+  local i
+  for ((i = 0; i < 60; i++)); do
+    pgrep -f '/limine-snapper-syn[c]' >/dev/null || break
+    sleep 1
+  done
+  sync -f / /var "$@" || true
+  boot_written
+}
+
+written_out() { # command...
+  local status=0
+  "$@" &
+  while kill -0 "$!" 2>/dev/null; do
+    boot_written
+    sleep 0.3
+  done
+  wait "$!" || status=$?
+  settled
+  return "$status"
+}
+
+[[ ${BASH_SOURCE[0]} != "$0" ]] || written_out "$@"

@@ -2,6 +2,8 @@
 install.sh
 src/install/*
 src/cli/bin/nova-remove
+src/cli/bin/nova-written-out
+tests/unit/cli/written-out.bats
 packaging/nova/*
 packaging/nova-keyring/*
 tools/build-package

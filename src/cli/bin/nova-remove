@@ -82,28 +82,6 @@ alone() {
   rm -f -- "$lock"
 }
 
-# The boot menu, on the disk at once. Around each pacman run a service writes
-# it anew, with the snapshots in it, to the boot partition, a FAT: if the power
-# goes before that has reached the disk, the computer does not start again.
-boot_written() {
-  local folder
-  for folder in /boot /efi /boot/efi; do
-    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || sync -f "$folder" || true
-  done
-}
-
-# And everything else, once that service is done, which goes on after pacman.
-# A plain sync would wait for every stick and network drive too.
-settled() {
-  local i
-  for ((i = 0; i < 60; i++)); do
-    pgrep -f '/limine-snapper-syn[c]' >/dev/null || break
-    sleep 1
-  done
-  sync -f / /var /home || true
-  boot_written
-}
-
 packages() {
   local mine guarded=() failed='' whole=()
   # What was here before Nova stays, also where nothing asks for it any more:
@@ -118,13 +96,7 @@ packages() {
   [[ ! -e /var/lib/nova/battery-limit ]] || "$bin/nova-battery-limit" off || true
   [[ ! -d /run/systemd/system ]] || whole=(systemd-inhibit --what=shutdown:sleep:handle-lid-switch
     --who=Nova --why='Removing packages')
-  setsid -w "${whole[@]}" pacman -Rnsu --noconfirm "${list[@]}" &
-  while kill -0 "$!" 2>/dev/null; do
-    boot_written
-    sleep 0.3
-  done
-  wait "$!" || failed=yes
-  settled
+  written_out setsid -w "${whole[@]}" pacman -Rnsu --noconfirm "${list[@]}" || failed=yes
   ((${#guarded[@]} == 0)) || pacman -D --asdeps "${guarded[@]}"
   [[ -z $failed ]]
 }
@@ -250,6 +222,8 @@ as_root() {
   local log list tools files accounts groups folders watched
   cd /
   alone || exit 1
+  # Read in now: it goes with Nova.
+  source "$bin/nova-written-out"
   log=$(mktemp /tmp/nova-remove.XXXXXX)
   tools=$(mktemp -d /run/nova-remove.XXXXXX)
   chmod 755 "$tools"
@@ -282,7 +256,7 @@ as_root() {
   make_room
   rm -rf "$tools" /var/lib/nova /var/log/nova-install.log
   rm -f "$log"
-  settled
+  settled /home
 }
 
 main() {
