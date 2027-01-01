@@ -4,7 +4,8 @@ import qs.Commons as Commons
 
 // A level set by hand, from <from> to <to>: a volume, a brightness. Pressing
 // on the line or dragging sends dragged(), letting go letGo(); a notch of the
-// wheel, an arrow key, Page Up and Down, Home and End send both at once.
+// wheel, or as much of a swipe, an arrow key, Page Up and Down, Home and End
+// send both at once.
 // <whole> rounds to whole numbers. <notches> above 1 marks that many places.
 //
 // The knob shows <knobAt>: <value>, or where the hand left it, until <value>
@@ -30,6 +31,7 @@ Item {
 
   property var _placed: null
   property bool _byPointer: false
+  property real _wheelLeft: 0
 
   // On a bar's panel, the card's colours; in a window, the window's, or those
   // of the Section it is in, as the knob is ringed in what it is drawn on.
@@ -59,6 +61,12 @@ Item {
   function _step(by) {
     _drag(knobAt + by)
     _release()
+  }
+
+  function _turn(delta) {
+    const turn = Util.wheelSteps(_wheelLeft, delta)
+    _wheelLeft = turn.remainder
+    if (turn.steps !== 0) _step(turn.steps * wheelStep)
   }
 
   function _under(x) {
@@ -181,6 +189,6 @@ Item {
     onPositionChanged: mouse => { if (pressed) level._drag(level._under(mouse.x)) }
     onReleased: level._release()
     onCanceled: level._release()
-    onWheel: wheel => level._step(wheel.angleDelta.y > 0 ? level.wheelStep : -level.wheelStep)
+    onWheel: wheel => level._turn(wheel.angleDelta.y)
   }
 }
