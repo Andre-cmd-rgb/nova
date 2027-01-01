@@ -360,7 +360,10 @@ mod tests {
         let wifi = |flags| question(&asked(home(), WIFI, "psk", flags));
         let asks = wifi(MAY_ASK).unwrap();
         assert_eq!((asks.network.as_str(), asks.key), ("Home 5G", "psk"));
-        assert_eq!(asks.card().text, "Its password is not saved on this computer.");
+        assert_eq!(
+            asks.card().text,
+            "Its password is not saved on this computer."
+        );
         assert!(wifi(MAY_ASK | REFUSED).unwrap().refused);
         // By hand, in the menu, which asks itself; and by nobody.
         assert_eq!(wifi(MAY_ASK | REFUSED | BY_HAND), None);
