@@ -126,21 +126,22 @@ pub fn read(supply: &Path) -> Option<Battery> {
     if full <= 0 {
         return None;
     }
+    let plugged = supplies.iter().any(|dir| {
+        text(dir, "type").is_some_and(|t| t != "Battery")
+            && text(dir, "scope").as_deref() != Some("Device")
+            && number(dir, "online") == Some(1)
+    });
     let any = |word: &str| words.iter().any(|w| w == word);
     let state = if any("Charging") {
         State::Charging
-    } else if any("Discharging") {
+    } else if any("Discharging") || any("Unknown") && !plugged {
+        // Some firmware has no word for a battery nearly empty.
         State::Discharging
     } else if words.iter().all(|w| w == "Full") {
         State::Full
     } else {
         State::Waiting
     };
-    let plugged = supplies.iter().any(|dir| {
-        text(dir, "type").is_some_and(|t| t != "Battery")
-            && text(dir, "scope").as_deref() != Some("Device")
-            && number(dir, "online") == Some(1)
-    });
     // The one of them that fills the most says where charging stops.
     let limit = own
         .iter()
@@ -287,6 +288,20 @@ pub mod tests {
         supply(&root, "BAT1", "voltage_now=15100000");
         assert_eq!(read(&root).unwrap(), before);
         assert_eq!(before.energy, 30_800_000);
+    }
+
+    #[test]
+    fn a_battery_of_which_nothing_is_known_drains_without_a_charger() {
+        let root = scratch("battery");
+        supply(&root, "AC", "type=Mains,online=0");
+        supply(
+            &root,
+            "BAT0",
+            "type=Battery,status=Unknown,energy_now=1000000,energy_full=40000000,capacity=3",
+        );
+        assert_eq!(read(&root).unwrap().state, State::Discharging);
+        supply(&root, "AC", "online=1");
+        assert_eq!(read(&root).unwrap().state, State::Waiting);
     }
 
     #[test]
