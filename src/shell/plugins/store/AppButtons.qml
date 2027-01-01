@@ -55,17 +55,6 @@ Flow {
     text: buttons.confirming ? Model.removalText(buttons.store.apps, buttons.app, buttons.from) : ""
   }
   Button {
-    visible: buttons.confirming
-    tabStop: true
-    bordered: true
-    danger: true
-    text: "Remove"
-    onClicked: {
-      buttons.confirming = false
-      buttons.store.remove(buttons.app)
-    }
-  }
-  Button {
     id: cancel
     visible: buttons.confirming
     tabStop: true
@@ -74,6 +63,17 @@ Flow {
     onClicked: {
       buttons.confirming = false
       ask.forceActiveFocus()
+    }
+  }
+  Button {
+    visible: buttons.confirming
+    tabStop: true
+    bordered: true
+    danger: true
+    text: "Remove"
+    onClicked: {
+      buttons.confirming = false
+      buttons.store.remove(buttons.app)
     }
   }
   Button {

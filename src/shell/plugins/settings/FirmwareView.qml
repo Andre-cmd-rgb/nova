@@ -78,7 +78,7 @@ Section {
       values: root.devices
       objectProp: "id"
     }
-    Block {
+    Rows {
       id: row
       required property var modelData
       readonly property bool installing: modelData.status === "installing"
@@ -103,10 +103,13 @@ Section {
           text: row.modelData.progress + "%"
         }
       }
-      ProgressLine {
+      Block {
+        joined: true
         visible: row.installing
-        width: parent.width
-        fraction: row.modelData.progress > 0 ? row.modelData.progress / 100 : -1
+        ProgressLine {
+          width: parent.width
+          fraction: row.modelData.progress > 0 ? row.modelData.progress / 100 : -1
+        }
       }
     }
   }

@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # The login screen's copy of this person's look: their theme's colours, their
-# clock, their wallpaper as the lock screen shows it, their picture and their
-# keyboard layouts. The login screen runs as a user of its own, who cannot look
-# into a home, and reads them from the person's folder in
+# clock, their wallpaper as the lock screen shows it, their picture, their
+# keyboard layouts and their displays. The login screen runs as a user of its
+# own, who cannot look into a home, and reads them from the person's folder in
 # /var/lib/nova/login/people, which `nova login on` and nova-login.service make;
 # without one there is nothing to do.
 #
@@ -41,6 +41,8 @@ put clock.json jq -c '{bar: {layout: {center: [.bar.layout[]?[]? | if type == "s
 # what Nova's last said stays.
 layouts=$(hyprctl -j --batch 'getoption input:kb_layout;getoption input:kb_variant;getoption input:kb_options' 2>/dev/null |
   jq -sce 'map({(.option | ltrimstr("input:kb_")): .str}) | add' 2>/dev/null) && put keyboard.json echo "$layouts"
+# What they chose for a display in Settings (nova-monitor).
+put displays.json jq -c 'map_values({mode, scale, transform})' "${state%/*}/monitors.json"
 put backdrop.ppm plain "$state/backdrop.ppm"
 face=$HOME/.face
 [[ -f $face && ! -L $face ]] || face=$HOME/.face.icon

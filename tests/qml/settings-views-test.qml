@@ -121,7 +121,7 @@ ShellRoot {
     same([battery.value, battery.name], ["1", "Turn off the screen after, on battery"], "the one on battery as it is set, and told apart by a screen reader")
     battery.changed("never")
     same(test.ran, ["nova-idle-screen-off battery never", { screenOffOnBattery: 0 }], "which is set apart")
-    const sleep = () => all(lock, item => item.options !== undefined && item.visible && String(item.name).toLowerCase() === "when locked on battery, sleep after")[0]
+    const sleep = () => all(lock, item => item.label === "Sleep after" && item.settingsRow === true && item.visible).map(one => all(one, item => item.options !== undefined)[0])[0]
     same([sleep().value, sleep().options.map(one => one.label)], ["15", ["5 min", "15 min", "30 min", "60 min", "Never"]], "the computer then sleeps after a quarter of an hour")
     sleep().changed("30")
     same(test.ran, ["nova-idle-sleep 30", { sleepOnBattery: 1800 }], "or the time chosen")
