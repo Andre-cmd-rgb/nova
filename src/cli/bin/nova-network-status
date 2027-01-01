@@ -5,7 +5,8 @@
 # nova:hidden=true
 
 # For Settings' Wi-Fi page, a reading a line, a tab between its name and its
-# value: iface, type (wifi or ethernet), ip and gateway. Nothing offline.
+# value: iface, type (wifi or ethernet), ip, gateway, and dns, the servers
+# asked for names, as NetworkManager has them. Nothing offline.
 #
 # NOVA_SYS points it at a test's /sys.
 
@@ -26,6 +27,13 @@ kind() { # device
   fi
 }
 
+# The DNS servers of a link, without the names they have for TLS.
+servers() { # device
+  local -a all=()
+  read -r -d '' -a all < <(LC_ALL=C nmcli -e no -g IP4.DNS,IP6.DNS device show "$1" 2>/dev/null | tr '|' ' ') || true
+  echo "${all[*]%%#*}"
+}
+
 for family in -4 -6; do
   while read -r -a words; do
     iface="" gateway=""
@@ -38,7 +46,7 @@ for family in -4 -6; do
     type=$(kind "$iface")
     [[ -n $iface && -n $type ]] || continue
     read -r _ _ _ address _ < <(ip "$family" -o address show dev "$iface" scope global 2>/dev/null || true) || address=""
-    printf '%s\t%s\n' iface "$iface" type "$type" ip "${address%%/*}" gateway "$gateway"
+    printf '%s\t%s\n' iface "$iface" type "$type" ip "${address%%/*}" gateway "$gateway" dns "$(servers "$iface")"
     exit 0
   done < <(ip "$family" route show default 2>/dev/null || true)
 done
