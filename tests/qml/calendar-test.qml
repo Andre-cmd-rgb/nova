@@ -137,6 +137,11 @@ ShellRoot {
     check(Model.alarms(reminded, local(2026, 10, 29, 8, 50), local(2026, 10, 29, 8, 59)).length === 0, "a reminder at the very start of the window was said before it")
     check(Model.stillDue(due[0], local(2026, 10, 29, 9, 30)) && !Model.stillDue(due[0], local(2026, 10, 29, 11)), "after a shutdown, said only while the event is on")
 
+    var far = function (start, allDay) { return Model.countdown({ start: start, item: { allDay: allDay } }, local(2026, 10, 29, 9)) }
+    check(far(local(2026, 11, 5), true) === "in 7 days" && far(local(2026, 10, 30), true) === "tomorrow" && far(local(2026, 10, 29), true) === "today"
+      && far(local(2026, 10, 30, 9)) === "tomorrow" && far(local(2026, 10, 29, 12)) === "in 3 hours" && far(local(2026, 10, 29, 9, 10)) === "in 10 minutes"
+      && far(local(2026, 10, 29, 9)) === "now" && far(local(2026, 10, 29, 8)) === "", "a reminder says how far off the event is, a week before as well")
+
     // ---- choices
     check(Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;BYDAY=TH"), local(2026, 10, 29)) === "weekly" && Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"), local(2026, 10, 29)) === "weekdays"
       && Model.repeatPreset(Model.parseRrule("FREQ=WEEKLY;WKST=SU"), local(2026, 10, 29)) === "weekly", "a rule as the choice it is, its day named or not")

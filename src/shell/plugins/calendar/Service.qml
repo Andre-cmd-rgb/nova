@@ -120,19 +120,13 @@ Item {
 
   function notify(alarm, now) {
     var o = alarm.occ
-    var title = o.item.title || (o.item.kind === "task" ? "Task" : "Event")
-    var headline = title
-    var detail = ""
-    if (o.item.kind === "task") {
-      detail = "Due at " + clock(o.start)
-    } else if (o.item.allDay) {
-      headline = title + (Model.dayStart(o.start) === Model.dayStart(now) ? ", today" : ", tomorrow")
-      detail = "All day"
-    } else {
-      var minutes = Math.round((o.start - now) / Model.MINUTE)
-      headline = minutes > 1 ? title + " in " + (minutes >= 120 ? Math.round(minutes / 60) + " hours" : minutes + " minutes")
-        : minutes >= -1 ? title + ", now" : title + ", started at " + clock(o.start)
-      detail = clock(o.start) + "–" + clock(o.end)
+    var headline = o.item.title || (o.item.kind === "task" ? "Task" : "Event")
+    var detail = "Due at " + clock(o.start)
+    if (o.item.kind === "event") {
+      var far = Model.countdown(o, now) || "started at " + clock(o.start)
+      headline += (/^in /.test(far) ? " " : ", ") + far
+      detail = o.item.allDay ? "All day" : clock(o.start) + "–" + clock(o.end)
+      if (Model.daysBetween(now, o.start) > 1) detail = Qt.formatDate(new Date(o.start), "dddd d MMMM") + (o.item.allDay ? "" : ", " + detail)
     }
     if (o.item.location) detail += " · " + o.item.location
     Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-t", "30000", "-g", "󰃭", "--app-name", "Calendar", "--", headline, detail,

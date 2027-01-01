@@ -642,6 +642,16 @@ function stillDue(alarm, now) {
   return Math.max(o.end, o.start + 1) > now
 }
 
+// How far off an event is, as its reminder says it; "" once it has started.
+function countdown(o, now) {
+  var days = daysBetween(now, o.start)
+  var minutes = Math.round((o.start - now) / MINUTE)
+  if (days > 1) return "in " + days + " days"
+  if (o.item.allDay || minutes >= 720) return days > 0 ? "tomorrow" : "today"
+  if (minutes >= 120) return "in " + Math.round(minutes / 60) + " hours"
+  return minutes > 1 ? "in " + minutes + " minutes" : minutes >= -1 ? "now" : ""
+}
+
 // ---- repeat and reminder choices, as the window offers them
 
 var REPEATS = [
