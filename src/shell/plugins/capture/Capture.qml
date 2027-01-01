@@ -54,7 +54,7 @@ Item {
   // SPACE held: the region is moved, not sized.
   property bool carrying: false
 
-  // The shot in the corner, and the last one, for its key.
+  // The shot in the corner, and the last screenshot, for its key.
   property var shot: null
   property var last: null
 
@@ -63,8 +63,19 @@ Item {
   readonly property var screens: Array.prototype.map.call(Quickshell.screens, s => ({
     name: s.name, x: s.x, y: s.y, w: s.width, h: s.height, ratio: ratios[s.name] || 1, still: order.indexOf(s.name)
   }))
-  readonly property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : screens.length ? screens[0].name : ""
+  property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : screens.length ? screens[0].name : ""
   readonly property var focused: screens.find(s => s.name === focusedName) || screens[0]
+
+  // Where each screen is, and where it was as the stills were made: they are
+  // of no use once one comes, goes or moves.
+  readonly property string layout: JSON.stringify(Array.prototype.map.call(Quickshell.screens, s => [s.name, s.x, s.y, s.width, s.height]))
+  property string frozen: ""
+  onLayoutChanged: if (opened) cancel()
+
+  property var lock: shell ? shell.serviceFor("nova.lock") : null
+  readonly property bool locked: !!lock && lock.locked === true
+  // The stills would be there again, with the keys, once it is unlocked.
+  onLockedChanged: if (locked && opened) cancel()
 
   // ---- asked --------------------------------------------------------------
 
@@ -97,7 +108,7 @@ Item {
       sound = asked.includes("sound")
       microphone = asked.includes("microphone")
     }
-    if (opened || freezing) return
+    if (opened || freezing || locked) return
     // The last shot out of the corner first, so as not to be in this one.
     if (shot) {
       shot = null
@@ -124,9 +135,15 @@ Item {
     pointer = null
     carrying = false
     order = screens.map(s => s.name)
+    frozen = layout
     folder = Quickshell.env("XDG_RUNTIME_DIR") + "/nova/still-" + Date.now()
-    grim.command = ["sh", "-c", "mkdir -p \"$1\" && cd \"$1\" || exit; shift; i=0; for screen; do grim -t ppm -o \"$screen\" $i.ppm & i=$((i + 1)); done; wait",
-      "sh", folder].concat(order)
+    // A screen that is off may never give its picture; and a shell that died
+    // left its stills, megabytes of memory each.
+    grim.command = ["sh", "-c", `mkdir -p "$1" && cd "$1" || exit
+      find .. -maxdepth 1 -name 'still-*' -mmin +2 -exec rm -rf -- {} + &
+      shift; i=0
+      for screen; do timeout 5 grim -t ppm -o "$screen" $i.ppm & i=$((i + 1)); done
+      wait`, "sh", folder].concat(order)
     grim.running = true
     windowSearch.running = true
     toolSearch.running = true
@@ -134,7 +151,14 @@ Item {
 
   Process {
     id: grim
-    onExited: capture.opened = true
+    onExited: {
+      if (!capture.locked && capture.frozen === capture.layout) {
+        capture.opened = true
+        return
+      }
+      capture.cancel()
+      if (!capture.locked) clearing.restart()
+    }
   }
 
   function cancel() {
@@ -159,7 +183,7 @@ Item {
 
   Process {
     id: toolSearch
-    command: ["sh", "-c", "command -v gpu-screen-recorder tesseract; nova-session-pgrep -f '^gpu-screen-recorder' >/dev/null && echo recording"]
+    command: ["sh", "-c", "command -v gpu-screen-recorder tesseract; nova-session-pgrep -f '^gpu-screen-recorder .*/nova/recordings/' >/dev/null && echo recording"]
     stdout: StdioCollector {
       onStreamFinished: capture.can = {
         record: text.includes("gpu-screen-recorder"), text: text.includes("tesseract"), recording: text.includes("recording")
@@ -195,12 +219,12 @@ Item {
   // ---- the corner -----------------------------------------------------------
 
   function show(still, file) {
-    last = { still: still, file: file }
-    shot = last
+    shot = { still: still, file: file, screen: focusedName }
+    if (/\.png$/.test(file)) last = shot
   }
 
   function markup() {
-    if (!last || !/\.png$/.test(last.file)) return
+    if (!last) return
     const cut = last.file.lastIndexOf("/")
     Quickshell.execDetached(["nova-image-edit", last.still, "", last.file.slice(0, cut), last.file.slice(cut + 1)])
     shot = null
@@ -213,7 +237,8 @@ Item {
     active: !!capture.shot
 
     Corner {
-      screen: Array.prototype.find.call(Quickshell.screens, s => s.name === capture.focusedName) || null
+      // The one in focus as it came: another may be while it is dragged there.
+      screen: Array.prototype.find.call(Quickshell.screens, s => s.name === capture.shot?.screen) || null
       shot: capture.shot
       onMarkup: capture.markup()
       onGone: capture.shot = null

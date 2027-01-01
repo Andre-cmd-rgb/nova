@@ -5,6 +5,7 @@
 // warns: GlobalShortcut will not work.
 // warns: Failed to find render device
 // warns: Render format initialization failed
+// warns: /0.ppm
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -48,6 +49,7 @@ ShellRoot {
   Waiter {
     id: waiter
     seconds: 10
+    beatLooks: 20
   }
 
   // Runs a script, then <then> with what it printed.
@@ -106,11 +108,39 @@ ShellRoot {
     }
   }
 
-  Capture { id: capture }
+  QtObject {
+    id: screenLock
+    property bool locked: false
+  }
+
+  Capture {
+    id: capture
+    shell: ({ serviceFor: id => id === "nova.lock" ? screenLock : null })
+  }
 
   // ---- -------------------------------------------------------------------------
 
+  // The parts of a region over two screens fill the picture, with no pixel
+  // between them, whatever the two scales and wherever it is drawn.
+  function twoScreens() {
+    const wrong = []
+    for (const [left, right] of [[1.25, 1.6], [1.6, 1.25], [1, 1.5], [2, 1.3333333]]) {
+      const screens = [{ name: "a", x: 0, y: 0, w: 1600, h: 900, ratio: left, still: 0 }, { name: "b", x: 1600, y: 0, w: 1600, h: 900, ratio: right, still: 1 }]
+      for (let i = 0; i < 40; i++) {
+        const got = Pick.target({ x: 10 + i * 0.37, y: 20 + i * 0.13, w: 2500 + i * 0.71, h: 300 + i * 0.29 }, screens)
+        const [one, other] = got.parts.map(([still, x, y, w, h, wider, higher, left, top]) => ({ x: left, y: top, w: Math.round(w * wider), h: Math.round(h * higher) }))
+        if (one.x !== 0 || one.x + one.w !== other.x || other.x + other.w !== got.w || one.y !== 0 || other.y !== 0 || one.h !== got.h || other.h !== got.h)
+          wrong.push([left, right, i])
+      }
+    }
+    same(wrong, [], "a region over two screens has no seam, at any two scales")
+    const two = [{ name: "a", x: 0, y: 0, w: 800, h: 600, ratio: 1, still: 0 }, { name: "b", x: 800, y: 0, w: 800, h: 600, ratio: 1, still: 1 }]
+    const window = Pick.target({ x: 780, y: 50, w: 400, h: 300 }, two)
+    same([window.screen, window.logical], ["b", "800,50 380x300"], "a window over two screens is recorded on the one most of it is on")
+  }
+
   function begin() {
+    twoScreens()
     // Nova's commands as they are installed; the shell's own answers, the
     // clipboard and the other commands write down what they are given.
     run(`bin=\${PATH%%:*}; real=\$(cd "${Quickshell.env("TEST_PLUGINS")}/../../../../lib/nova/bin" && pwd)
@@ -172,7 +202,7 @@ ShellRoot {
   }
 
   function clickWindow() {
-    pick("screenshot", () => {
+    run(`mkdir -p "$XDG_RUNTIME_DIR/nova/still-1"; touch -d '1 hour ago' "$XDG_RUNTIME_DIR/nova/still-1"`, () => pick("screenshot", () => {
       capture.hover(30, 50)
       same(capture.highlight.name, "left", "the window under the pointer")
       capture.hover(310, 160)
@@ -186,9 +216,12 @@ ShellRoot {
         capture.release()
         same(capture.opened, false, "a click takes the window")
         // 410,40 370x390 at 1.6.
-        saved("592x624+656+64", corner)
+        saved("592x624+656+64", (still, path) => run(`ls "$XDG_RUNTIME_DIR/nova"`, left => {
+          same(left.includes("still-"), false, "no still is left, nor those of a shell that died")
+          corner(still, path)
+        }))
       })
-    })
+    }))
   }
 
   function corner(still, path) {
@@ -201,6 +234,8 @@ ShellRoot {
           const at = path.lastIndexOf("/")
           same(read("nova-image-edit").trim().split("\n"), [still, "", path.slice(0, at), path.slice(at + 1)], "the copy no app sees, saved beside the file")
           same(capture.shot, null, "and it leaves the corner")
+          capture.show(still, path.replace(".png", ".mp4"))
+          same(capture.last.file, path, "after a recording, the key still marks up the last screenshot")
           capture.show(still, path)
           waiter.when(() => capture.corner && capture.corner.up, "back in the corner", drawRegion)
         })
@@ -253,7 +288,36 @@ ShellRoot {
       same(capture.highlight.name, "floating", "LEFT to the nearest that way")
       press(Qt.Key_Escape)
       same(capture.opened, false, "ESC gives up")
-      record()
+      locks()
+    })
+  }
+
+  // Nothing of it is there when the screen is unlocked again.
+  function locks() {
+    pick("screenshot", () => {
+      screenLock.locked = true
+      same(capture.opened, false, "the lock ends it")
+      const before = capture.folder
+      capture.ask("screenshot")
+      same(capture.folder, before, "and behind the lock it is not started")
+      screenLock.locked = false
+      capture.ask("screenshot")
+      screenLock.locked = true
+      waiter.stays(() => !capture.opened, "nor is it there where the lock came before the stills", () => {
+        screenLock.locked = false
+        stuck()
+      })
+    })
+  }
+
+  // A screen that never gives its picture, as one that is off.
+  function stuck() {
+    run(`printf '#!/bin/sh\nexec sleep 60\n' >"\${PATH%%:*}/grim"; chmod +x "\${PATH%%:*}/grim"`, () => {
+      capture.ask("screenshot")
+      waiter.when(() => read("nova-notification-send").includes("The screen could not be read"), "said, and the key is not dead", () => {
+        same([capture.opened, capture.freezing], [false, false], "with nothing left open")
+        run(`rm "\${PATH%%:*}/grim" "$1/nova-notification-send"`, record)
+      })
     })
   }
 
@@ -288,7 +352,7 @@ ShellRoot {
     pick("text", () => waiter.when(() => capture.able, "a reader is installed", () => {
       press(Qt.Key_Return, Qt.ControlModifier)
       waiter.when(() => read("nova-capture-text") !== "", "the reader is asked", () => {
-        same(read("nova-capture-text").trim().split("\n"), ["--take", capture.folder, "1280x720", "0", "0", "0", "1280", "720", "1", "0", "0"], "for the whole screen")
+        same(read("nova-capture-text").trim().split("\n"), ["--take", capture.folder, "1280x720", "0", "0", "0", "1280", "720", "1", "1", "0", "0"], "for the whole screen")
         secondScreen()
       })
     }))
@@ -314,11 +378,40 @@ ShellRoot {
       picture("two-screens", () => {
         capture.release()
         waiter.when(() => read("nova-shell") !== "", "a region over both is taken", () =>
-          run(`magick identify -format '%wx%h' "$(sed -n 5p "$1/nova-shell")"; swaymsg -q output ${made} unplug`, size => {
+          run(`magick identify -format '%wx%h' "$(sed -n 5p "$1/nova-shell")"`, size => {
             same(size, "320x160", "at the finer screen's scale")
-            finish()
+            stays(made)
           }))
       })
+    })
+  }
+
+  function stays(made) {
+    capture.focusedName = made
+    capture.show(test.shots + "/two-screens.png", test.home + "/some.png")
+    waiter.when(() => capture.corner && capture.corner.up, "the corner comes on the screen in focus", () => {
+      capture.focusedName = "HEADLESS-1"
+      same(capture.corner.screen.name, made, "and stays there, as it is dragged to another")
+      unplugged(made)
+    })
+  }
+
+  // The second screen gone in the middle of a drag on it, and another come
+  // while the stills are made.
+  function unplugged(made) {
+    pick("screenshot", () => {
+      capture.press(900, 100)
+      capture.drag(1000, 200)
+      run("swaymsg -q output " + made + " unplug", () => waiter.when(() => capture.screens.length === 1, "a screen is unplugged", () => {
+        same(capture.opened, false, "the frozen screens go with it")
+        capture.ask("screenshot")
+        capture.frozen = "before another came"
+        waiter.when(() => capture.opened && capture.frozen === capture.layout, "one that comes as the stills are made has one too", () => {
+          same(capture.from, null, "with nothing of the drag left")
+          capture.cancel()
+          finish()
+        })
+      }))
     })
   }
 

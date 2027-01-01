@@ -149,6 +149,7 @@ ShellRoot {
     printf 'hidden=0\\nFirefox\\t%s/Downloads\\nWriter\\t%s/Documents\\nGimp\\t%s/Documents\\nFiles\\t%s\\n' "$1" "$1" "$1" "$1" >.local/state/nova/file-picker
     cd scratch; echo a >a.txt; echo bb >b.txt; echo pdf >report.pdf; echo md >'Café notes.md'; echo h >.hidden.txt; echo w >'we#ird?%.txt'
     echo i >docs/inner.txt; : >part10.txt; : >part9.txt; ln -s nothing broken; mkfifo pipe
+    mkdir ../Odd ../Unread; : >"../Unread/$(printf 'caf\\351.txt')"; echo o >"../Odd/$(printf 'an invoice\\nfrom \\342\\200\\256fdp.txt')"
     magick -size 300x200 gradient:orange-navy Photo.PNG; cp Photo.PNG Sunset.jpg; cp Photo.PNG Pictures/one.png; chmod 000 locked`
 
   Component.onCompleted: {
@@ -179,6 +180,7 @@ ShellRoot {
       m.dateLabel(new Date(2025, 2, 12), now)], ["Today 14:02", "Yesterday 09:10", "12 Mar", "12 Mar 2025"], "dates")
     same([0, 812, 4000, 1200000, 15400, 999999, 2500000000].map(m.sizeLabel), ["0 B", "812 B", "4 KB", "1.2 MB", "15 KB", "1 MB", "2.5 GB"], "sizes")
     same(m.oneLine("a\u202eb\n\nc", 20), "a b c", "a name on one line, nothing unseen in it")
+    same([m.crumbs("/h/a\n\u202eb", "/h")[1].label, m.recent("A\t/x/a\nB\t/y/c\u202ed", []).map(r => r.label)], ["a b", ["a", "c d"]], "nor in the trail and the folders used last")
     same(m.oneLine("x".repeat(30), 11), "xxxxx…xxxxx", "and a long one without its middle")
     const lines = ["0/0/1/1.5/Zed", "1/0/1/1.5/An old Zebra.txt", "1/1/2000/1.5/Café.md"]
     same([m.matching(lines, "ze").length, m.matching(lines, "cafe").map(m.nameOf), m.matching(lines, "zeb old").map(m.nameOf), m.bestMatch(lines, "a", false), m.bestMatch(lines, "x", true)],
@@ -328,7 +330,7 @@ ShellRoot {
       until(() => win.confirm.asking, "a file there already is asked about"),
       picture("picker-replace"),
       () => {
-        same(win.confirm.question, "“a.txt” already exists in “scratch”. Replace it?", "by its name")
+        same([win.confirm.question, win.confirm.choice], ["“a.txt” already exists in “scratch”. Replace it?", 0], "by its name, on Cancel")
         key(Qt.Key_Escape)
         same([win.confirm.asking, win.done, win.nameInput.activeFocus], [false, false, true], "Esc keeps it, and the name has the keys")
         win.startNaming()
@@ -343,6 +345,18 @@ ShellRoot {
       },
       until(() => win.folder === at("New Folder") && win.folderList.found === "open", "a new folder is made and gone into"),
       picture("picker-empty"),
+      () => win.navigate(test.home + "/Odd"),
+      until(() => win.count() === 1, "a folder with a name made to mislead"),
+      () => {
+        same(win.fileList.itemAtIndex(0).name, "an invoice from fdp.txt", "which is shown on one line, nothing turned round")
+        win.choose(0, Qt.NoModifier)
+        win.accept()
+      },
+      until(() => win.confirm.asking, "asked about"),
+      () => {
+        same(win.confirm.question, "“an invoice from fdp.txt” already exists in “Odd”. Replace it?", "the same in the question")
+        key(Qt.Key_Escape)
+      },
       () => win.navigate(at("locked")),
       until(() => win.folderList.found === "locked", "a folder that may not be read is known"),
       () => win.navigate(at("gone")),
@@ -356,7 +370,10 @@ ShellRoot {
         win.accept()
       },
       until(() => win.confirm.asking, "asked again"),
-      () => key(Qt.Key_Return)
+      () => {
+        key(Qt.Key_Tab)
+        key(Qt.Key_Return)
+      }
     ], answered(answer([at("a.txt")], 1, { encoding: "latin1", bom: "true" }), "Replace answers, with the app's own options"))
   }
 
@@ -375,7 +392,12 @@ ShellRoot {
         key(Qt.Key_A, "a")
       },
       until(() => win.findInput.text === "a" && win.chosenPaths.length === 0, "finding passes over them too"),
-      () => win.findInput.text = "",
+      () => win.findInput.accepted(),
+      run("sleep 0.5"),
+      () => {
+        same([!!win, test.heard], [true, []], "and Return there, with none found, does not choose the whole folder")
+        win.findInput.text = ""
+      },
       until(() => win.count() > 8, "all again"),
       () => win.accept()
     ], answered(answer([test.scratch]), "with none chosen, the folder shown"),
@@ -437,19 +459,29 @@ ShellRoot {
 
   // ---- the rest -----------------------------------------------------------------------------
 
+  function titles() { return picker.windows.filter(w => w.visible).map(w => w.title) }
+
   function rest() {
-    return asked({ title: "First" }).concat([
+    return asked({ folder: test.home + "/Unread" }).concat([
+      () => {
+        win.choose(0, Qt.NoModifier)
+        win.accept()
+      },
+      until(() => win.message.startsWith("That is gone, or its name"), "a file whose name can't be told to the app is said, and nothing else is answered"),
+      () => win.cancel()
+    ], answered('{"type":"cancel"}', "given up"), asked({ title: "First" }), [
       () => other.connected = true,
       until(() => other.connected, "another app asks"),
       () => other.say(pick({ title: "Second", mode: "folder" })),
-      until(() => test.picker.picks.length === 2, "and waits"),
+      until(() => titles().length === 2, "and has a window of its own beside it"),
+      picture("picker-two"),
       () => {
-        same(win.title, "First", "for the first")
+        same(titles(), ["First", "Second"], "each by its own words")
         win.visible = false
       },
       until(() => test.heard.length > 0 && !app.connected, "closed by the window manager"),
-      () => same(test.heard, ['{"type":"cancel"}'], "is given up"),
-      until(() => test.win && test.win.title === "Second", "then the other has its window"),
+      () => same([test.heard, test.heardB], [['{"type":"cancel"}'], []], "one is given up, and the other is not"),
+      until(() => test.win && test.win.title === "Second", "which stays"),
       () => other.connected = false,
       until(() => !test.win && test.picker.picks.length === 0, "which goes with the app"),
       () => same(test.heardB, [], "and nothing is said"),

@@ -11,8 +11,8 @@ import "FilePickerModel.js" as Model
 // a connection is a pick: its first line is the request, the window's one line
 // the answer (FilePickerModel.js), and one it closes first is over.
 //
-// One pick at a time, the others waiting. The window (Picker.qml) is there only
-// while a pick is answered, and the commands that read its folder end with it.
+// Each pick has a window of its own (Picker.qml), there only while it is
+// answered, and the commands that read its folder end with it.
 Item {
   id: root
 
@@ -21,27 +21,11 @@ Item {
 
   readonly property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/nova"
 
-  // The connections with a request, oldest first; the window is the first's.
+  // The connections with a request, oldest first.
   property var picks: []
-  // The window while there is one, for a test to look at.
-  readonly property var window: windowLoader.item
-  readonly property var current: picks.length > 0 ? picks[0] : null
-
-  // The pick the window is for, and its request: each has a window of its own,
-  // made after the one before is gone.
-  property var shown: null
-  property var shownRequest: null
-
-  onCurrentChanged: {
-    shown = null
-    if (current) Qt.callLater(show)
-  }
-
-  function show() {
-    if (!current || shown) return
-    shownRequest = current.request
-    shown = current
-  }
+  // Their windows, and the oldest's, for a test to look at.
+  readonly property var windows: Array.from(each.instances)
+  readonly property var window: windows[0] || null
 
   function heard(pick, line) {
     if (pick.request) return
@@ -60,6 +44,7 @@ Item {
 
   // The window's answer: the line goes, and the connection ends.
   function finished(pick, line) {
+    if (picks.indexOf(pick) < 0) return
     pick.write(line)
     pick.flush()
     drop(pick)
@@ -92,14 +77,15 @@ Item {
     }
   }
 
-  LazyLoader {
-    id: windowLoader
-    active: root.shown !== null
+  Variants {
+    id: each
+    model: root.picks
 
     Picker {
-      request: root.shownRequest
+      required property var modelData
+      request: modelData ? modelData.request : null
       twentyFour: ClockFormat.twentyFourIn(root.shell ? root.shell.shellConfig : null)
-      onFinished: line => root.finished(root.shown, line)
+      onFinished: line => root.finished(modelData, line)
     }
   }
 }

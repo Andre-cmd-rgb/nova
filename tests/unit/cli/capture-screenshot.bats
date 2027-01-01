@@ -46,7 +46,7 @@ stills() { mkdir -p "$still" && cp "$SCRATCH/screen.ppm" "$still/0.ppm" && cp "$
 pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" | od -An -v -tu1 | xargs; }
 
 @test "a region is saved pixel for pixel, on the clipboard and in the corner" {
-  shot --take "$still" 3x2 1 2 1 3 2 1 0 0
+  shot --take "$still" 3x2 1 2 1 3 2 1 1 0 0
   file="$shots/Screenshot 2026-12-05 10.00.00.png"
   [ "$(pixels "$file" 18)" = "$(seq 30 38 | xargs) $(seq 54 62 | xargs)" ]
   cmp "$file" "$SCRATCH/clipboard"
@@ -55,14 +55,14 @@ pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" 
   [ "$(find "$XDG_RUNTIME_DIR/nova" -type f -printf '%f\n')" = shown.png ]
   # Two in a second keep both.
   stills
-  shot --take "$still" 8x6 0 0 0 8 6 1 0 0
+  shot --take "$still" 8x6 0 0 0 8 6 1 1 0 0
   [ "$(pixels "$shots/Screenshot 2026-12-05 10.00.00-2.png" 144)" = "$(seq 0 143 | xargs)" ]
 }
 
 @test "a region over two screens is put together at the finer one's scale" {
   # The right half of the first, and under its last two columns two pixels
   # of the second, twice as large.
-  shot --take "$still" 6x6 0 4 0 4 6 1 0 0 1 0 0 1 1 2 4 2
+  shot --take "$still" 6x6 0 4 0 4 6 1 1 0 0 1 0 0 1 1 2 2 4 2
   file="$shots/Screenshot 2026-12-05 10.00.00.png"
   [ "$(vipsheader -f width "$file") $(vipsheader -f height "$file") $(vipsheader -f bands "$file")" = '6 6 3' ]
   # Its first row: the first screen's, then nothing, black. Its third: the
@@ -106,12 +106,27 @@ pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" 
   [ -s "$kept/Screenshot 2026-12-05 10.00.00.png" ]
   [ -s "$SCRATCH/clipboard" ]
   grep -q "^notify -u critical -- The screenshot could not be saved in $shots It is on the clipboard, and in $kept until you log out" "$CALLS"
+  # A click shows it, in whichever file manager there is.
+  grep -q -- "--exec nova-capture-reveal $kept/Screenshot" "$CALLS"
+  stub busctl 'printf "%s\n" "${@: -2:1}" >"$SCRATCH/asked"'
+  "$REPO_ROOT/src/cli/bin/nova-capture-reveal" "$HOME/Pictures/50% \"più\" #1's.png"
+  [ "$(cat "$SCRATCH/asked")" = "file://$HOME/Pictures/50%25%20%22pi%C3%B9%22%20%231%27s.png" ]
   # The next one leaves it there, and takes the copies of older ones.
   touch -d '1 hour ago' "$kept"/*
   chmod u+w "$shots"
   stills
   shot --take "$still" ''
   [ "$(ls "$kept")" = 'Screenshot 2026-12-05 10.00.00.png' ]
+}
+
+# It was lost without a word.
+@test "a screenshot that cannot be copied is saved all the same, and that is said" {
+  stub wl-copy 'exit 1'
+  shot --take "$still" ''
+  file="$shots/Screenshot 2026-12-05 10.00.00.png"
+  [ -s "$file" ]
+  grep -qx "notify -u critical -- The screenshot is not on the clipboard It is saved as $file\." "$CALLS"
+  grep -q "^shell -q nova.capture show .* $file$" "$CALLS"
 }
 
 @test "a screen that cannot be read is said" {
@@ -126,7 +141,7 @@ pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" 
 @test "the text of a region is copied, read in the languages installed" {
   stub tesseract 'if [[ $1 == --list-langs ]]; then printf "%s\n" "List of available languages (3):" eng ita osd; exit; fi
 echo "tesseract ${*:2}" >>"$CALLS"; printf "Ciao\nthere\n"'
-  run text --take "$still" 3x2 0 2 1 3 2 1 0 0
+  run text --take "$still" 3x2 0 2 1 3 2 1 1 0 0
   [ "$status" -eq 0 ]
   [ "$(cat "$SCRATCH/clipboard")" = $'Ciao\nthere' ]
   grep -q '^tesseract stdout -l eng+ita ' "$CALLS"

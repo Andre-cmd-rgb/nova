@@ -140,7 +140,8 @@ FloatingWindow {
   // <paths>, once it is known where the links on their way lead.
   function answer(paths) {
     linker.paths = paths
-    linker.ask(["sh", "-c", Model.REAL_PATHS, "sh", home].concat(paths))
+    linker.input = [home].concat(paths, "").join("\0")
+    linker.ask(["bash", "-c", Model.REAL_PATHS, "bash", saves ? "-m" : "-e"])
   }
 
   Asked {
@@ -148,7 +149,7 @@ FloatingWindow {
     property var paths: []
     onAnswered: text => {
       const say = Model.linkCheck(text, paths, win.home, win.mode, win.places)
-      if (say.question) sheet.ask(say.question, say.yes, 0, () => win.answerNow(say.answer))
+      if (say.question) sheet.ask(say.question, say.yes, () => win.answerNow(say.answer))
       else if (say.refused) win.message = say.refused
       else win.answerNow(say.answer)
     }
@@ -196,6 +197,8 @@ FloatingWindow {
   }
 
   function enter(path) {
+    // What was asked of the folder before is not to end the pick from here.
+    for (const question of [finder, linker, maker]) question.drop()
     const typed = locating || naming
     folder = path
     chosen = ({})
@@ -237,8 +240,8 @@ FloatingWindow {
         win.navigate(path)
       } else if (why === "save") {
         if (kind === "") win.answer([path])
-        else sheet.ask("“" + Model.baseName(path) + "” already exists in “" + (Model.baseName(win.folder) || "/") + "”. Replace it?",
-          "Replace", 1, () => win.answer([path]))
+        else sheet.ask("“" + Model.oneLine(Model.baseName(path), 96) + "” already exists in “" + (Model.oneLine(Model.baseName(win.folder), 48) || "/") + "”. Replace it?",
+          "Replace", () => win.answer([path]))
       } else if (kind === "") {
         win.message = "There is no such file or folder."
       } else if (win.picksFolders) {
@@ -366,7 +369,7 @@ FloatingWindow {
     property string target: ""
     onAnswered: (text, code) => {
       if (code === 0) win.navigate(target)
-      else win.message = text.includes("File exists") ? "“" + Model.baseName(target) + "” already exists."
+      else win.message = text.includes("File exists") ? "“" + Model.shown(Model.baseName(target)) + "” already exists."
         : text.includes("Permission denied") ? "You don’t have permission to make a folder here."
         : text.includes("Read-only") ? "This folder is read-only." : "The folder couldn’t be made here."
     }
@@ -493,7 +496,7 @@ FloatingWindow {
     label: modelData.label
     glyph: Model.glyph(modelData.glyph)
     lit: modelData.glyph !== "recent" && modelData.path === win.place
-    tooltipText: modelData.glyph === "recent" ? Model.tilde(modelData.path, win.home) : ""
+    tooltipText: modelData.glyph === "recent" ? Model.shown(Model.tilde(modelData.path, win.home)) : ""
     onClicked: win.navigate(modelData.path)
   }
 
@@ -634,7 +637,8 @@ FloatingWindow {
             visible: !win.locating
             placeholderText: "Find here"
             Accessible.name: "Find in this folder"
-            onAccepted: win.open(win.at)
+            // With nothing found, not the folder itself.
+            onAccepted: if (win.at >= 0) win.open(win.at)
           }
 
           Tool {
@@ -740,7 +744,7 @@ FloatingWindow {
             Controls.ScrollBar.vertical: Controls.ScrollBar {}
 
             Accessible.role: Accessible.List
-            Accessible.name: "Files in " + (Model.baseName(win.folder) || "/")
+            Accessible.name: "Files in " + (Model.shown(Model.baseName(win.folder)) || "/")
 
             delegate: Item {
               id: row
@@ -748,6 +752,7 @@ FloatingWindow {
               required property int index
               readonly property var file: Model.entry(lister.rows[index] || "")
               readonly property string path: Model.join(win.folder, file.name)
+              readonly property string name: Model.shown(file.name)
               readonly property bool picked: win.chosen.hasOwnProperty(path)
               readonly property bool dim: win.picksFolders && !file.folder
 
@@ -756,7 +761,7 @@ FloatingWindow {
               opacity: dim ? 0.45 : 1
 
               Accessible.role: Accessible.ListItem
-              Accessible.name: file.name
+              Accessible.name: name
               Accessible.selected: picked
               Accessible.onPressAction: win.open(index)
 
@@ -824,7 +829,7 @@ FloatingWindow {
                 anchors.leftMargin: Style.space(10)
                 anchors.right: size.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.file.name
+                text: row.name
                 elide: Text.ElideMiddle
                 maximumLineCount: 1
               }
@@ -903,7 +908,7 @@ FloatingWindow {
           Layout.fillWidth: true
           visible: win.saves || win.mode === "save-files"
           text: {
-            const path = Model.tilde(win.target, win.home)
+            const path = Model.shown(Model.tilde(win.target, win.home))
             return "Saves in " + (path.length > 240 ? "…" + path.slice(-240) : path)
           }
           wrapMode: Text.WrapAnywhere
@@ -1030,11 +1035,12 @@ FloatingWindow {
       anchors.fill: parent
 
       property var then: null
+      // Return once too often keeps what there is.
+      startOn: 0
 
-      function ask(what, word, first, done) {
+      function ask(what, word, done) {
         question = what
         yes = word
-        startOn = first
         then = done
         asking = true
         forceActiveFocus()

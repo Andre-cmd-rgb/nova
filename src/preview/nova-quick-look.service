@@ -10,4 +10,6 @@ TimeoutSec=10
 ExecStart=/usr/bin/install -Dm644 -t %t/dbus-1/services /usr/share/nova/quick-look/org.gnome.NautilusPreviewer.service
 ExecStart=-/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
 ExecStop=/usr/bin/rm -f %t/dbus-1/services/org.gnome.NautilusPreviewer.service
+# One with a preview open would keep the name from Sushi in the next desktop.
+ExecStop=-/usr/lib/nova/bin/nova-session-pgrep --signal TERM -x nova-previewer
 ExecStop=-/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig

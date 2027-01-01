@@ -58,7 +58,7 @@ const GTK: &str = "org.freedesktop.impl.portal.desktop.gtk";
 pub const SOCKET: &str = "file-picker.sock";
 
 /// The longest answer the shell may give: many files chosen at once.
-const LONGEST: u64 = 4 << 20;
+const LONGEST: u64 = 16 << 20;
 /// How long the shell is waited for while it starts.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The apps whose last folder is remembered.
@@ -2433,6 +2433,24 @@ mod tests {
         assert!(shell.heard.recv().unwrap().contains(r#""mode":"save""#));
         // An answer that does not fit what was asked is none.
         assert_eq!(call("OpenFile")[0], Value::Uint32(ENDED));
+    }
+
+    #[test]
+    fn a_folder_full_of_files_is_opened_at_once() {
+        let dir = scratch("fc-bus-many");
+        let Some((_bus, app, ctx, setup)) = start(&dir) else {
+            return;
+        };
+        let scan = setup.home.join("scan ".repeat(40));
+        fs::write(&scan, "s").unwrap();
+        let paths = vec![quote(scan.to_str().unwrap()); 25_000].join(",");
+        let answer = format!(r#"{{"type":"answer","paths":[{paths}]}}"#);
+        let _shell = shell(&ctx.runtime, vec![Some(answer)]);
+        let args = args(1, vec![("multiple", Value::Bool(true))]);
+        let opened = app.call(NAME, PATH, INTERFACE, "OpenFile", &args).unwrap();
+        assert_eq!(opened[0], Value::Uint32(SUCCESS));
+        let uris = opened[1].get("uris").and_then(Value::as_list).unwrap();
+        assert_eq!(uris.len(), 25_000);
     }
 
     #[test]

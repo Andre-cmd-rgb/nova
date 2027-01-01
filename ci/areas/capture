@@ -5,6 +5,7 @@ src/shell/plugins/preview/*
 src/preview/*
 src/cli/bin/nova-capture-*
 src/cli/bin/nova-image-edit
+data/systemd/user/nova-recordings.service
 tests/unit/preview/*
 tests/unit/cli/capture-*.bats
 tests/unit/cli/image-edit.bats

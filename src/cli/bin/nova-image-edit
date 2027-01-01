@@ -42,7 +42,7 @@ if cmp -s -- "$copy" "$own/before"; then exit 0; fi
 
 mkdir -p -- "$folder" 2>/dev/null || true
 if saved=$(nova-user-dir --publish "$copy" "$folder" "$name"); then
-  nova-notification-send -- "Edited image saved" "${saved##*/}" --exec nautilus --select "$saved" || true
+  nova-notification-send -- "Edited image saved" "${saved##*/}" --exec nova-capture-reveal "$saved" || true
 else
   trap - EXIT
   say "The edited image could not be saved in $folder" "It is in $own until you log out. See that there is room on the disk."

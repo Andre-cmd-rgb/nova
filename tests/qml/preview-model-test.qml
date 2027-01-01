@@ -21,6 +21,7 @@ ShellRoot {
     same(info, { uri: "file:///a/b.png", path: "/a/b.png", name: "b.png", mime: "image/png", kind: "image", type: "PNG image", size: 2048, sizeText: "2.0 kB", items: -1, icon: ["image-x-generic"], drawn: true, seq: 3 }, "a request is read as it was sent")
     same(Model.parse('{"uri":"file:///x"}'), { uri: "file:///x", path: "", name: "file:///x", mime: "", kind: "other", type: "", size: -1, sizeText: "", items: -1, icon: [], drawn: false, seq: -1 }, "what is missing has its plain value")
     same(Model.parse('{"uri":"file:///x","kind":"hologram","size":"big","icon":[1,"a"],"drawn":"yes"}'), { uri: "file:///x", path: "", name: "file:///x", mime: "", kind: "other", type: "", size: -1, sizeText: "", items: -1, icon: ["a"], drawn: false, seq: -1 }, "an unknown kind is other, a wrong type is not taken")
+    same(Model.parse('{"uri":"file:///x","name":"invoice\\n\\u202efdp.exe"}').name, "invoice fdp.exe", "a name made to mislead is shown for what it is")
     same(["", null, "nonsense", "[]", "{}", '{"uri":""}', '{"uri":3}'].map(Model.parse), [null, null, null, null, null, null, null], "anything that is not a file's request is nothing")
 
     same([
