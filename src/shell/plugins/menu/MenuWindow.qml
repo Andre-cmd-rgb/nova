@@ -32,16 +32,15 @@ PanelWindow {
 
   // The card opens centred. The first key typed, or a menu walked into, pins
   // its top where it is: from then on it grows and shrinks downward, to no
-  // more than the height it opened with, or the usual one where that is more.
+  // more than the height it opened with, or that of eight rows, as the menu at
+  // its top has, where that is more.
   property int pinnedTop: -1
   property int rowsCap: -1
   readonly property int top: pinnedTop >= 0 ? pinnedTop : Math.max(Style.gapsOut, Math.round((area.height - cardHeight) / 2))
-  // Eight rows, as the menu at its top has.
-  readonly property int usual: look.rowHeight * 8 + look.rowGap * 7
 
   function pin() {
     if (!visible || pinnedTop >= 0) return
-    const most = Math.max(rowsHeight, menu.choosing ? 0 : usual)
+    const most = Math.max(rowsHeight, menu.choosing ? 0 : MenuModel.listHeight(Array(8).fill({}), roomForRows(), look.rows))
     pinnedTop = Math.min(top, Math.max(Style.gapsOut, area.height - Style.gapsOut - around - most))
     rowsCap = most
   }

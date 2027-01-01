@@ -7,6 +7,7 @@ import Quickshell
 import Quickshell.Io
 import "lib"
 import "plugins/menu"
+import qs.Commons as Commons
 
 // The menu as it is opened and typed into: it is drawn as soon as an empty
 // window would be, and its results within a frame or two of a letter, with the
@@ -16,7 +17,8 @@ import "plugins/menu"
 // them, the cursor's lit, the list at its top; and the answer to a sum is the
 // same row as the sum changes, with the new answer on it. What is typed is in a
 // real field, whose caret moves; and Return held down does one thing only. A
-// name in another script leaves the lines of its row where they are.
+// name in another script leaves the lines of its row where they are, and the
+// first key the card, with the largest text too.
 ShellRoot {
   id: test
 
@@ -261,9 +263,21 @@ ShellRoot {
       waiter.when(() => lines("محرر الصور").length === 2, "one with an Arabic name too", () => {
         const arabic = lines("محرر الصور")
         check(arabic.every((y, i) => Math.abs(y - usual[i]) < 1), "both where any other app's are (" + arabic.join(", ") + "; " + usual.join(", ") + ")")
-        console.log("DONE")
-        Qt.quit()
+        menu.close()
+        large()
       })
+    })
+  }
+
+  function large() {
+    Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+    menu.open("{}")
+    waiter.when(() => window.visible && window.height > 0 && window.list.count === menu.rows.length, "the menu opens with the largest text", () => {
+      const top = window.top
+      menu.edit("s")
+      check(window.top === top, "and its card stays where it is at the first key (" + window.top + ", " + top + ")")
+      console.log("DONE")
+      Qt.quit()
     })
   }
 }
