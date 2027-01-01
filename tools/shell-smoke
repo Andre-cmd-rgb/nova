@@ -126,7 +126,8 @@ until_ok() {
   return 1
 }
 
-ipc() { qs ipc -p "$SHELL_DIR" call "$@" 2>/dev/null; }
+# After "--", as qs has a "show" of its own.
+ipc() { qs ipc -p "$SHELL_DIR" call -- "$@" 2>/dev/null; }
 # Whether a plugin's verbs are there: its service is made after the bar.
 there() { local answer; answer=$(ipc "$@") && [[ -n $answer && $answer != 'Target not found.'* ]]; }
 answers() { [[ $(ipc "${@:2}" || true) == "$1" ]]; }

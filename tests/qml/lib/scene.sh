@@ -23,7 +23,7 @@ scene_bin() {
   mkdir -p "$bin"
   for name in systemctl systemd-run dbus-update-activation-environment loginctl powerprofilesctl pkexec sudo \
     systemd-inhibit nmcli bluetoothctl rfkill ddcutil uwsm nova-launch lspci flatpak fwupdmgr fprintd-list \
-    nova-theme-apply; do
+    nova-theme-apply nova-update-run; do
     printf '#!/bin/sh\nexit 0\n' >"$bin/$name"
   done
   # The decoders run as they are: CI's container cannot make the sandbox, and
@@ -55,6 +55,9 @@ EOF
 echo '{"layouts":["us","de:nodeadkeys"],"switch":"alts","repeat":{"delay":250,"rate":40},"speed":0,"naturalScroll":{"mouse":false,"touchpad":true},"tapToClick":true,"touchpad":true}'
 EOF
   printf '#!/bin/sh\necho '\''{"kind":"threshold","limit":80,"on":true,"start":75,"lowest":50,"highest":99}'\''\n' >"$bin/nova-battery-limit"
+  # A computer with one thing wrong, not what is wrong with CI's.
+  printf '#!/bin/sh\necho '\''%s'\''\n' \
+    '{"problems":[{"id":"restart","title":"The computer needs a restart","detail":"A new kernel is installed, and the old one still runs.","fix":["nova-system-reboot"]}]}' >"$bin/nova-doctor"
   for name in catalog installed refresh shots facts aur job autoupdate open; do install -m 755 "$stubs/apps" "$bin/nova-apps-$name"; done
   for name in nova-privacy nova-calendar-sync nova-shortcuts nova-time nova-locale nova-printers; do
     install -m 755 "$stubs/$name" "$bin/$name"

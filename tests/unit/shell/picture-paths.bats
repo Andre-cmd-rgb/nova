@@ -38,7 +38,7 @@ for path in sorted(root.rglob("*.qml")):
                 if part[2].strip() != '""' and "Pictures." not in rest(number, code[part.start(2):]):
                     print(where + ": not through Pictures, nor said why")
         for call in re.finditer(r"Pictures\.(safe|waiting)\(.*", code):
-            if not re.search(r"\b(room|thumb)\b", rest(number, call[0])):
+            if not re.search(r"[rR]oom\b|\bthumb\b", rest(number, call[0])):
                 print(where + ": asks for no room")
         if "iconPath(" in code and not said:
             print(where + ": an icon by a name not checked (Pictures.icon)")
