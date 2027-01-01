@@ -17,8 +17,8 @@
 
 set -euo pipefail
 
+((EUID != 0)) || export PATH=/usr/bin
 if ((EUID == 0)); then
-  export PATH=/usr/bin
   for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done
 fi
 CACHE=${NOVA_PACMAN_CACHE:-/var/cache/pacman/pkg}

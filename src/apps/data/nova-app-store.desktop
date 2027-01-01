@@ -10,4 +10,5 @@ TryExec=nova
 Terminal=false
 StartupNotify=false
 Categories=System;PackageManager;
+OnlyShowIn=Nova;
 MimeType=x-scheme-handler/appstream;

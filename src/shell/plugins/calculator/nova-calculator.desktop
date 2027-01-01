@@ -9,3 +9,4 @@ TryExec=nova
 Terminal=false
 StartupNotify=false
 Categories=Utility;Calculator;
+OnlyShowIn=Nova;
