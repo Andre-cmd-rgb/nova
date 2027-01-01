@@ -167,6 +167,57 @@ home_now() {
   [ "$(cat "$file")" = 'color green' ]
 }
 
+@test "a version of the person's that Nova writes over again comes back, and the one before Nova too" {
+  echo original >"$file"
+  echo 'color red' | nova-home put "$file"
+  echo 'color green' >"$file"
+  echo 'color blue' | nova-home put "$file"
+  echo 'color white' | nova-home put "$file"
+  run nova-home restore
+  [ "$status" -eq 0 ]
+  [[ $output == *"app.conf.before-nova."* ]]
+  [ "$(cat "$file")" = 'color green' ]
+  [ "$(cat "$file.before-nova")" = original ]
+  [ ! -e "$store" ]
+}
+
+@test "a file Nova made, rewritten by the person and then by Nova, comes back as theirs" {
+  echo 'color red' | nova-home put "$file"
+  echo 'color green' >"$file"
+  echo 'color blue' | nova-home put "$file"
+  run nova-home restore
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(cat "$file")" = 'color green' ]
+}
+
+@test "a link the person put in the place of Nova's version is not written through, and comes back" {
+  echo original >"$file"
+  echo nova | nova-home put "$file"
+  mkdir "$HOME/dotfiles"
+  echo mine >"$HOME/dotfiles/app.conf"
+  ln -sf ../../dotfiles/app.conf "$file"
+  nova-home adopt "$file"
+  echo nova >>"$file"
+  nova-home wrote "$file"
+  [ "$(cat "$HOME/dotfiles/app.conf")" = mine ]
+  run nova-home restore
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$file")" = ../../dotfiles/app.conf ]
+  [ "$(cat "$file.before-nova")" = original ]
+}
+
+@test "what is beside a file already is not written over" {
+  echo original >"$file"
+  echo 'from last time' >"$file.before-nova"
+  echo 'color red' | nova-home put "$file"
+  echo 'color green' >"$file"
+  run nova-home restore
+  [[ $output == *"as app.conf.before-nova-2."* ]]
+  [ "$(cat "$file.before-nova")" = 'from last time' ]
+  [ "$(cat "$file.before-nova-2")" = original ]
+}
+
 @test "a change nothing came of is forgotten: a file made there later is the person's" {
   before=$(home_now)
   nova-home adopt "$HOME/.config/new/list"
