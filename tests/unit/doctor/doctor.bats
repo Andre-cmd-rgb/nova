@@ -206,6 +206,13 @@ expect() { # the line `only` should print
   [ "$output" = "Nova is fine." ]
 }
 
+@test "nor the lock that a snapshot was taken with" {
+  touch "$SCRATCH/db/db.lck"
+  stub nova-in-snapshot ''
+  run doctor
+  [ "$output" = "Nova is fine." ]
+}
+
 @test "one that was cut off, where the start of the computer took pacman's lock away" {
   export NOVA_UPDATE_UNFINISHED=$SCRATCH/unfinished
   echo linux-cachyos >"$NOVA_UPDATE_UNFINISHED"

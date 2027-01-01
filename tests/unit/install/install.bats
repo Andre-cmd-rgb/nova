@@ -63,6 +63,15 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   [[ $output == *"switch on Nova's login screen"* ]]
 }
 
+@test "a snapshot is no place for it" {
+  export NOVA_CMDLINE=$SCRATCH/cmdline
+  echo 'quiet rw rootflags=subvol=/@/.snapshots/8/snapshot root=UUID=1' >"$NOVA_CMDLINE"
+  run_install --yes
+  [ "$status" -eq 1 ]
+  [[ $output == *"This is a snapshot"*limine-snapper-restore* ]]
+  fails grep -qx sudo "$CALLS"
+}
+
 @test "with nobody to ask it does nothing" {
   run_install
   [ "$status" -eq 1 ]
@@ -208,6 +217,13 @@ transaction_alone() { # command in front...
   run transaction_alone env
   [ "$status" -ne 0 ]
   [ ! -e "$SCRATCH/keys" ]
+}
+
+@test "what runs pacman as root lets its hooks find CachyOS's mkinitcpio, which writes the boot menu" {
+  cd "$REPO_ROOT"
+  for program in install.sh src/cli/bin/nova-remove src/apps/bin/nova-apps-apply src/update/nova-update-system; do
+    grep -q 'export PATH=[^ ]*/usr/local/bin:[^ ]*/usr/bin' "$program" || { echo "$program"; false; }
+  done
 }
 
 @test "the boot menu is on the disk while packages go on, and all of it before it is done" {

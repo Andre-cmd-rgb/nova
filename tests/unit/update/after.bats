@@ -22,6 +22,7 @@ setup() {
   stub nova-hyprland-session-locked 'exit 1'
   # The shell and Hyprland have run for an hour.
   stub nova-session-pgrep 'echo 77'
+  stub nova-in-snapshot 'exit 1'
   stub ps 'echo " 3600"'
   for name in nova-update-check nova-notification-send nova-restart-shell; do
     stub "$name" "echo \"$name \$*\" >>\"\$CALLS\""
@@ -88,6 +89,13 @@ ended() { # phase back
   [ "$(calls 'nova-notification-send -u critical .*An update was cut off .*--button Finish It --exec nova-settings updates$')" -eq 1 ]
   after
   [ "$(calls nova-notification-send)" -eq 1 ]
+}
+
+@test "but not in a snapshot, where it cannot be finished" {
+  echo linux >"$NOVA_UPDATE_UNFINISHED"
+  stub nova-in-snapshot ''
+  after
+  [ "$(calls nova-notification-send)" -eq 0 ]
 }
 
 @test "that word goes once the update was finished, in a terminal say" {
@@ -173,6 +181,12 @@ ended() { # phase back
   stub nova-restart-shell '[[ -e $SCRATCH/once ]] || { touch "$SCRATCH/once"; sleep 0.1; mkdir "$SCRATCH/db/local/app-1-1"; }'
   after
   [ "$(calls 'nova-update-check --offline')" -eq 2 ]
+}
+
+@test "they are counted once where the clock is behind what was installed" {
+  touch -d '1 hour' "$DB/local"
+  timeout 20 env "$REPO_ROOT/src/update/nova-update-after"
+  [ "$(calls 'nova-update-check --offline')" -eq 1 ]
 }
 
 @test "what an update started ends with the session: no other desktop sees it" {
