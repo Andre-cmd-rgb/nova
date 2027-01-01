@@ -1,5 +1,4 @@
 # Shared ground, changed only by whoever puts the parts together.
-.gitattributes
 .github/dependabot.yml
 .github/workflows/ci.yml
 .github/workflows/image.yml
