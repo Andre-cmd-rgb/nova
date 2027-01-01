@@ -1,6 +1,7 @@
 # The Nova session itself: how it starts and ends, its environment, its units, how apps start.
 data/session/install.mk
 data/session/nova.desktop
+data/session/tmpfiles.conf
 data/session/bin/nova-session-*
 data/session/uwsm/*
 data/session/portals/*
