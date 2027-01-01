@@ -109,6 +109,8 @@ until_ok() {
 }
 
 ipc() { qs ipc -p "$SHELL_DIR" call "$@" 2>/dev/null; }
+# Whether a plugin's verbs are there: its service is made after the bar.
+there() { local answer; answer=$(ipc "$@") && [[ -n $answer && $answer != 'Target not found.'* ]]; }
 answers() { [[ $(ipc "${@:2}" || true) == "$1" ]]; }
 swayctl() { SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'sway-ipc.*' | sed -n 1p) swaymsg "$@"; }
 # One picture at a time: sway and grim hold each in /dev/shm, 64 MB in a container.
@@ -233,6 +235,7 @@ OSD
 # The lock: it is the compositor's, and covers a display that comes later.
 # Nothing here can type the password, so it ends with the compositor.
 locked() {
+  until_ok there lock state || true
   # `now` answers once the compositor has been asked.
   if ! answers secure lock state; then
     if answers ok lock now; then ok "lock now answers"; else fail "lock now"; fi

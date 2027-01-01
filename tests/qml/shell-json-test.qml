@@ -37,7 +37,11 @@ ShellRoot {
     path: test.home + "/.config/nova/shell.json"
     preload: false
     printErrors: false
-    onSaved: if (!test.json) test.json = maker.createObject(test)
+    onSaved: {
+      if (test.json) return
+      test.json = maker.createObject(test)
+      waiter.when(() => test.json.ready, "both files are read", test.begin)
+    }
   }
 
   // What is on disk, read as it is now.
@@ -49,13 +53,6 @@ ShellRoot {
   }
 
   Waiter { id: waiter; seconds: 6 }
-
-  // A tick after ready: a save from inside ShellJson's own load would drop
-  // the read Quickshell is still finishing.
-  Connections {
-    target: test.json
-    function onReadyChanged() { Qt.callLater(test.begin) }
-  }
 
   function check(name, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
@@ -90,7 +87,6 @@ ShellRoot {
     check("  the same again changes nothing", Layout.writeSettings(config, "nova.clock", { hours: 12 }), false)
     check("a plugin's, off the bar, go to plugins", [Layout.writeSettings(config, "nova.idle", { lock: 5 }), config.plugins], [true, [{ id: "nova.idle", lock: 5 }]])
   }
-
 
   function broken() {
     check("a file written from outside is read", true, true)

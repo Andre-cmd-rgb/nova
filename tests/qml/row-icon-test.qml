@@ -90,7 +90,9 @@ ShellRoot {
       [calculator, pad + room, null], [mail, pad + room, apps], [camera, pad + room, apps], [alone, room, null]])
       same([row.textX, wordsX(row), section ? hairlineX(section, row) : at], [at, at, at], row.label + ": its words, and the hairline above, past the icon's room")
     same([calculator, mail, camera, lost].map(initial), ["", "M", "C", ""], "the initial stands in for an app's icon, and only there")
-    same([narrow._under, control.mapToItem(narrow, 0, 0).y > 28, narrow.height > 60], [true, true, true], "a control too wide for the row goes under its words")
+    const words = all(narrow, i => i.text === narrow.label && i.font !== undefined)[0]
+    const wordsEnd = words.mapToItem(narrow, 0, words.height).y, top = control.mapToItem(narrow, 0, 0).y
+    same([narrow._under, top > wordsEnd, narrow.height > top + control.height], [true, true, true], "a control too wide for the row goes under its words")
     console.log("DONE")
     Qt.quit()
   }

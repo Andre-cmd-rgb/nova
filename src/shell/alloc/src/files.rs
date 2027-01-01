@@ -62,7 +62,10 @@ fn readable(fd: c_int, path: &Path) -> bool {
         // /dev/null, random and urandom.
         return [0x103, 0x108, 0x109].contains(&what.rdev());
     }
-    let font = path.extension().and_then(OsStr::to_str).is_some_and(|end| FONTS.contains(&end));
+    let font = path
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|end| FONTS.contains(&end));
     !kind.is_fifo() && !kind.is_block_device() && (font || !kind.is_file() || what.len() <= LARGEST)
 }
 
@@ -77,7 +80,9 @@ type Open = unsafe extern "C" fn(*const c_char, c_int, c_uint) -> c_int;
 #[no_mangle]
 pub unsafe extern "C" fn open64(path: *const c_char, flags: c_int, mode: c_uint) -> c_int {
     static REAL: OnceLock<Option<Open>> = OnceLock::new();
-    let Some(real) = REAL.get_or_init(|| transmute::<*mut c_void, Option<Open>>(crate::next(c"open64"))) else {
+    let Some(real) =
+        REAL.get_or_init(|| transmute::<*mut c_void, Option<Open>>(crate::next(c"open64")))
+    else {
         return refused(ENOSYS);
     };
     if path.is_null() || flags & (O_ACCMODE | O_NONBLOCK | O_DIRECTORY | O_PATH) != 0 {
@@ -89,7 +94,10 @@ pub unsafe extern "C" fn open64(path: *const c_char, flags: c_int, mode: c_uint)
     if fd < 0 {
         return fd;
     }
-    if !readable(fd, Path::new(OsStr::from_bytes(CStr::from_ptr(path).to_bytes()))) {
+    if !readable(
+        fd,
+        Path::new(OsStr::from_bytes(CStr::from_ptr(path).to_bytes())),
+    ) {
         close(fd);
         return refused(EACCES);
     }
@@ -127,7 +135,10 @@ mod tests {
         let at = |name: &str| folder.join(name);
         std::fs::write(at("icon.svg"), "<svg/>").unwrap();
         for name in ["sheet.css", "large.ttf"] {
-            File::create(at(name)).unwrap().set_len(LARGEST + 1).unwrap();
+            File::create(at(name))
+                .unwrap()
+                .set_len(LARGEST + 1)
+                .unwrap();
         }
         let pipe = CString::new(at("pipe").as_os_str().as_bytes()).unwrap();
         // SAFETY: a C string.

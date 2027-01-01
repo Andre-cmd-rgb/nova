@@ -60,7 +60,6 @@ Item {
     Accessible.role: Accessible.ComboBox
     Accessible.name: (dropdown.name ? dropdown.name + ": " : "") + dropdown.currentLabel()
     Accessible.focusable: true
-    Accessible.hasPopup: true
     Accessible.onPressAction: dropdown.toggle()
 
     onActiveFocusChanged: if (!activeFocus && !list.opened) _byPointer = false

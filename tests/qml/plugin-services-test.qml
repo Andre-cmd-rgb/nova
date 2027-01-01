@@ -1,3 +1,4 @@
+// stub: bin/nova-power-profile record
 import QtQuick
 import Quickshell
 import "lib"
@@ -56,8 +57,9 @@ ShellRoot {
     off = {}
     services.sync()
     off = { "nova.one": true }
+    services.sync()
     waiter.when(settled, "the service stops loading", () => {
-      check("one switched off while it loads is not made", services.serviceFor("nova.one"), null)
+      check("one switched off while it loads is not made", services.serviceFor("nova.one") === null, true)
       off = {}
       services.sync()
       waiter.when(settled, "the service is made again", () => {

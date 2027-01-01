@@ -47,7 +47,7 @@ ShellRoot {
         return true
       }
     }
-    onUpdated: if (ready && !test.ran) test.run()
+    onUpdated: if (ready && !test.ran) Qt.callLater(test.run)
   }
 
   function check(ok, what) {

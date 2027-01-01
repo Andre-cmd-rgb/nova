@@ -2,6 +2,7 @@
 // bus: session
 // stub: bin/dbus-app dbus-app
 // warns once: Unable to create pixmap for tray icon
+// warns: rowstride is incorrect
 import QtQuick
 import Quickshell
 import Quickshell.Io

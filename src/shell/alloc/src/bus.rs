@@ -118,7 +118,13 @@ impl Picture<'_> {
     /// length, a last row cut short and a picture larger than it is shown
     /// are laid out anew, every nth pixel of the last.
     fn verdict(&self) -> Verdict {
-        let Picture { width, height, stride, channels, .. } = *self;
+        let Picture {
+            width,
+            height,
+            stride,
+            channels,
+            ..
+        } = *self;
         let sane = self.bits == 8
             && channels == if self.alpha { 4 } else { 3 }
             && (1..=32767).contains(&width)
@@ -129,7 +135,10 @@ impl Picture<'_> {
             return Verdict::Bad;
         }
         let row = |width: i64| (width * channels + 3) & !3;
-        if stride == row(width) && self.bytes.len() as i64 >= stride * height && width.max(height) <= LARGEST {
+        if stride == row(width)
+            && self.bytes.len() as i64 >= stride * height
+            && width.max(height) <= LARGEST
+        {
             return Verdict::Good;
         }
         let step = (width.max(height) + LARGEST - 1) / LARGEST;
@@ -148,15 +157,23 @@ impl Picture<'_> {
 
 /// Whether a tray icon's pixmap holds the pixels it says, and not too many.
 fn tray_fits(width: i64, height: i64, bytes: usize) -> bool {
-    (1..=LARGEST).contains(&width) && (1..=LARGEST).contains(&height) && bytes as i64 >= width * height * 4
+    (1..=LARGEST).contains(&width)
+        && (1..=LARGEST).contains(&height)
+        && bytes as i64 >= width * height * 4
 }
 
 /// Whether a menu entry's icon is a PNG of a size an icon has: a few hundred
 /// KB of one can be 8192x8192 pixels, 256 MB once read.
 fn png_fits(bytes: &[u8]) -> bool {
-    let side = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let side = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
     bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-        && [side(16), side(20)].iter().all(|side| side.is_some_and(|side| i64::from(side) <= LARGEST))
+        && [side(16), side(20)]
+            .iter()
+            .all(|side| side.is_some_and(|side| i64::from(side) <= LARGEST))
 }
 
 // ------------------------------------------------------------- the messages
@@ -225,8 +242,10 @@ impl Dbus {
                     return Verdict::Good;
                 }
                 let name = self.text(&mut entry);
-                if !matches!(name, b"image-data" | b"image_data" | b"icon_data" | b"icon-data")
-                    || (self.advance)(&mut entry) == 0
+                if !matches!(
+                    name,
+                    b"image-data" | b"image_data" | b"icon_data" | b"icon-data"
+                ) || (self.advance)(&mut entry) == 0
                     || (self.type_at)(&mut entry) != c_int::from(b'v')
                 {
                     return Verdict::Good;
@@ -239,8 +258,18 @@ impl Dbus {
                 if signature != b"(iiibiiay)" {
                     return Verdict::Bad;
                 }
-                let ([width, height, stride, alpha, bits, channels], bytes) = self.pixels(&mut value);
-                Picture { width, height, stride, alpha: alpha != 0, bits, channels, bytes }.verdict()
+                let ([width, height, stride, alpha, bits, channels], bytes) =
+                    self.pixels(&mut value);
+                Picture {
+                    width,
+                    height,
+                    stride,
+                    alpha: alpha != 0,
+                    bits,
+                    channels,
+                    bytes,
+                }
+                .verdict()
             }
             _ => Verdict::Good,
         }
@@ -271,7 +300,9 @@ impl Dbus {
             match (kind as u8, self.judge(from)) {
                 (0, _) => return,
                 (_, Verdict::Bad) => {}
-                (_, Verdict::Anew(width, height, row, bytes)) => self.copy_anew(from, to, [width, height, row], &bytes),
+                (_, Verdict::Anew(width, height, row, bytes)) => {
+                    self.copy_anew(from, to, [width, height, row], &bytes)
+                }
                 (b'a' | b'r' | b'e' | b'v', _) => {
                     let mut inner = self.inside(from);
                     // An array and a variant say what they hold.
@@ -281,10 +312,18 @@ impl Dbus {
                         _ => Vec::new(),
                     };
                     holds.push(0);
-                    let named = if holds.len() > 1 { holds.as_ptr().cast() } else { std::ptr::null() };
+                    let named = if holds.len() > 1 {
+                        holds.as_ptr().cast()
+                    } else {
+                        std::ptr::null()
+                    };
                     let mut out = NOWHERE;
                     (self.open)(to, kind, named, &mut out);
-                    let element = if kind as u8 == b'a' { (self.element_type)(from) } else { 0 };
+                    let element = if kind as u8 == b'a' {
+                        (self.element_type)(from)
+                    } else {
+                        0
+                    };
                     if fixed(element) {
                         let (mut first, mut count) = (std::ptr::null::<u8>(), 0);
                         (self.get_array)(&mut inner, (&raw mut first).cast(), &mut count);
@@ -319,14 +358,36 @@ impl Dbus {
         let ([.., alpha, bits, channels], _) = self.pixels(&mut self.inside(&mut name_at));
         (self.open)(to, c_int::from(b'e'), std::ptr::null(), &mut entry);
         (self.put)(&mut entry, c_int::from(b's'), (&raw const name).cast());
-        (self.open)(&mut entry, c_int::from(b'v'), c"(iiibiiay)".as_ptr(), &mut variant);
-        (self.open)(&mut variant, c_int::from(b'r'), std::ptr::null(), &mut picture);
-        for (kind, number) in [(b'i', sizes[0]), (b'i', sizes[1]), (b'i', sizes[2]), (b'b', alpha as i32), (b'i', bits as i32), (b'i', channels as i32)] {
+        (self.open)(
+            &mut entry,
+            c_int::from(b'v'),
+            c"(iiibiiay)".as_ptr(),
+            &mut variant,
+        );
+        (self.open)(
+            &mut variant,
+            c_int::from(b'r'),
+            std::ptr::null(),
+            &mut picture,
+        );
+        for (kind, number) in [
+            (b'i', sizes[0]),
+            (b'i', sizes[1]),
+            (b'i', sizes[2]),
+            (b'b', alpha as i32),
+            (b'i', bits as i32),
+            (b'i', channels as i32),
+        ] {
             (self.put)(&mut picture, c_int::from(kind), (&raw const number).cast());
         }
         (self.open)(&mut picture, c_int::from(b'a'), c"y".as_ptr(), &mut array);
         let first = bytes.as_ptr();
-        (self.put_array)(&mut array, c_int::from(b'y'), (&raw const first).cast(), bytes.len() as c_int);
+        (self.put_array)(
+            &mut array,
+            c_int::from(b'y'),
+            (&raw const first).cast(),
+            bytes.len() as c_int,
+        );
         (self.close)(&mut picture, &mut array);
         (self.close)(&mut variant, &mut picture);
         (self.close)(&mut entry, &mut variant);
@@ -414,9 +475,19 @@ unsafe extern "C" fn forget(data: Ptr) {
 ///
 /// As libdbus's.
 #[no_mangle]
-pub unsafe extern "C" fn dbus_connection_add_filter(connection: Ptr, run: Filter, data: Ptr, free: Free) -> c_uint {
+pub unsafe extern "C" fn dbus_connection_add_filter(
+    connection: Ptr,
+    run: Filter,
+    data: Ptr,
+    free: Free,
+) -> c_uint {
     let Some(dbus) = dbus() else { return 0 };
-    let guarded = Box::into_raw(Box::new(Guarded { connection: connection as usize, run, data, free }));
+    let guarded = Box::into_raw(Box::new(Guarded {
+        connection: connection as usize,
+        run,
+        data,
+        free,
+    }));
     if let Ok(mut filters) = FILTERS.lock() {
         filters.push(guarded as usize);
     }
@@ -434,7 +505,9 @@ pub unsafe extern "C" fn dbus_connection_remove_filter(connection: Ptr, run: Fil
     let found = FILTERS.lock().ok().and_then(|filters| {
         filters.iter().rev().copied().find(|filter| {
             let filter = &*(*filter as *const Guarded);
-            filter.connection == connection as usize && filter.run as usize == run as usize && filter.data == data
+            filter.connection == connection as usize
+                && filter.run as usize == run as usize
+                && filter.data == data
         })
     });
     if let Some(filter) = found {
@@ -449,7 +522,9 @@ pub unsafe extern "C" fn dbus_connection_remove_filter(connection: Ptr, run: Fil
 /// As libdbus's.
 #[no_mangle]
 pub unsafe extern "C" fn dbus_pending_call_steal_reply(call: Ptr) -> Ptr {
-    let Some(dbus) = dbus() else { return std::ptr::null_mut() };
+    let Some(dbus) = dbus() else {
+        return std::ptr::null_mut();
+    };
     let reply = (dbus.steal_reply)(call);
     match dbus.cleaned(reply) {
         None => reply,
@@ -482,8 +557,10 @@ mod tests {
         let (mut first, mut count) = (std::ptr::null_mut(), 0);
         // SAFETY: libdbus's own, which answers with a block of its own.
         unsafe {
-            let marshal: Marshal =
-                transmute(dlsym(std::ptr::null_mut(), c"dbus_message_marshal".as_ptr()));
+            let marshal: Marshal = transmute(dlsym(
+                std::ptr::null_mut(),
+                c"dbus_message_marshal".as_ptr(),
+            ));
             assert_ne!(marshal(message, &mut first, &mut count), 0);
             let bytes = std::slice::from_raw_parts(first, count as usize).to_vec();
             (loaded().free)(first.cast());
@@ -526,12 +603,19 @@ mod tests {
             }
             Bytes(bytes) => inner(to, b'a', Some(c"y"), &|out| {
                 let first = bytes.as_ptr();
-                (dbus.put_array)(out, c_int::from(b'y'), (&raw const first).cast(), bytes.len() as c_int);
+                (dbus.put_array)(
+                    out,
+                    c_int::from(b'y'),
+                    (&raw const first).cast(),
+                    bytes.len() as c_int,
+                );
             }),
-            Struct(values) => inner(to, b'r', None, &|out| values.iter().for_each(|value| put(dbus, out, value))),
-            Array(holds, values) => {
-                inner(to, b'a', Some(holds), &|out| values.iter().for_each(|value| put(dbus, out, value)))
-            }
+            Struct(values) => inner(to, b'r', None, &|out| {
+                values.iter().for_each(|value| put(dbus, out, value))
+            }),
+            Array(holds, values) => inner(to, b'a', Some(holds), &|out| {
+                values.iter().for_each(|value| put(dbus, out, value))
+            }),
             Variant(holds, value) => inner(to, b'v', Some(holds), &|out| put(dbus, out, value)),
             Entry(name, holds, value) => inner(to, b'e', None, &|out| {
                 let name = name.as_ptr();
@@ -568,11 +652,26 @@ mod tests {
     }
 
     fn picture(width: i32, height: i32, stride: i32, channels: i32, bytes: &[u8]) -> Value<'_> {
-        Struct(vec![Number(width), Number(height), Number(stride), Flag(channels == 4), Number(8), Number(channels), Bytes(bytes)])
+        Struct(vec![
+            Number(width),
+            Number(height),
+            Number(stride),
+            Flag(channels == 4),
+            Number(8),
+            Number(channels),
+            Bytes(bytes),
+        ])
     }
 
     fn hints(values: Vec<Value<'_>>) -> Vec<Value<'_>> {
-        vec![Text(c"Chat"), Number(0), Array(c"s", vec![Text(c"reply")]), Array(c"{sv}", values), Array(c"s", vec![]), Number(-1)]
+        vec![
+            Text(c"Chat"),
+            Number(0),
+            Array(c"s", vec![Text(c"reply")]),
+            Array(c"{sv}", values),
+            Array(c"s", vec![]),
+            Number(-1),
+        ]
     }
 
     fn hint<'a>(name: &'a CStr, value: Value<'a>) -> Value<'a> {
@@ -586,8 +685,20 @@ mod tests {
     #[test]
     fn a_message_with_nothing_bad_is_left_alone() {
         let pixels = [7; 64];
-        assert_eq!(cleaned(&hints(vec![hint(c"image-data", picture(4, 4, 16, 4, &pixels)), urgency()])), None);
-        assert_eq!(cleaned(&[Array(c"(iiay)", vec![Struct(vec![Number(4), Number(4), Bytes(&pixels)])])]), None);
+        assert_eq!(
+            cleaned(&hints(vec![
+                hint(c"image-data", picture(4, 4, 16, 4, &pixels)),
+                urgency()
+            ])),
+            None
+        );
+        assert_eq!(
+            cleaned(&[Array(
+                c"(iiay)",
+                vec![Struct(vec![Number(4), Number(4), Bytes(&pixels)])]
+            )]),
+            None
+        );
         assert_eq!(cleaned(&[]), None);
     }
 
@@ -595,11 +706,21 @@ mod tests {
     fn a_picture_that_is_not_what_it_says_goes_and_the_rest_stays() {
         let without = wire(message(&hints(vec![urgency()])));
         for name in [c"image-data", c"image_data", c"icon_data"] {
-            for bad in [picture(4000, 4000, 16000, 4, &[7; 16]), picture(4, 4, 8, 4, &[7; 64]), picture(-4, 4, 16, 4, &[7; 64])] {
-                assert_eq!(cleaned(&hints(vec![hint(name, bad), urgency()])).as_ref(), Some(&without));
+            for bad in [
+                picture(4000, 4000, 16000, 4, &[7; 16]),
+                picture(4, 4, 8, 4, &[7; 64]),
+                picture(-4, 4, 16, 4, &[7; 64]),
+            ] {
+                assert_eq!(
+                    cleaned(&hints(vec![hint(name, bad), urgency()])).as_ref(),
+                    Some(&without)
+                );
             }
             let other = Entry(name, c"(i)", Box::new(Struct(vec![Number(4)])));
-            assert_eq!(cleaned(&hints(vec![urgency(), other])).as_ref(), Some(&without));
+            assert_eq!(
+                cleaned(&hints(vec![urgency(), other])).as_ref(),
+                Some(&without)
+            );
         }
     }
 
@@ -610,41 +731,84 @@ mod tests {
         let bad = |width, height| Struct(vec![Number(width), Number(height), Bytes(&pixels)]);
         let answer = |pictures| vec![Variant(c"a(iiay)", Box::new(Array(c"(iiay)", pictures)))];
         assert_eq!(
-            cleaned(&answer(vec![bad(65535, 65535), good(), bad(i32::MAX, i32::MAX), bad(0, 0)])),
+            cleaned(&answer(vec![
+                bad(65535, 65535),
+                good(),
+                bad(i32::MAX, i32::MAX),
+                bad(0, 0)
+            ])),
             Some(wire(message(&answer(vec![good()]))))
         );
-        assert_eq!(cleaned(&answer(vec![bad(5, 4)])), Some(wire(message(&answer(vec![])))));
+        assert_eq!(
+            cleaned(&answer(vec![bad(5, 4)])),
+            Some(wire(message(&answer(vec![]))))
+        );
     }
 
     #[test]
     fn a_picture_with_rows_of_its_own_length_is_laid_out_as_quickshell_reads_it() {
         // Two rows of a pixel each, 3 bytes apart; then padded to 4.
-        let sent = hints(vec![hint(c"image-data", picture(1, 2, 3, 3, &[1, 2, 3, 4, 5, 6]))]);
-        let wanted = hints(vec![hint(c"image-data", picture(1, 2, 4, 3, &[1, 2, 3, 0, 4, 5, 6, 0]))]);
+        let sent = hints(vec![hint(
+            c"image-data",
+            picture(1, 2, 3, 3, &[1, 2, 3, 4, 5, 6]),
+        )]);
+        let wanted = hints(vec![hint(
+            c"image-data",
+            picture(1, 2, 4, 3, &[1, 2, 3, 0, 4, 5, 6, 0]),
+        )]);
         assert_eq!(cleaned(&sent), Some(wire(message(&wanted))));
         // libnotify leaves the last row's padding out.
-        let sent = hints(vec![hint(c"image-data", picture(1, 2, 4, 3, &[1, 2, 3, 0, 4, 5, 6]))]);
+        let sent = hints(vec![hint(
+            c"image-data",
+            picture(1, 2, 4, 3, &[1, 2, 3, 0, 4, 5, 6]),
+        )]);
         assert_eq!(cleaned(&sent), Some(wire(message(&wanted))));
     }
 
     #[test]
     fn a_large_picture_is_kept_smaller() {
         let bytes = vec![5; 4096 * 2048 * 4];
-        let large = Picture { width: 4096, height: 2048, stride: 16384, alpha: true, bits: 8, channels: 4, bytes: &bytes };
-        assert_eq!(large.verdict(), Verdict::Anew(1024, 512, 4096, vec![5; 1024 * 512 * 4]));
+        let large = Picture {
+            width: 4096,
+            height: 2048,
+            stride: 16384,
+            alpha: true,
+            bits: 8,
+            channels: 4,
+            bytes: &bytes,
+        };
+        assert_eq!(
+            large.verdict(),
+            Verdict::Anew(1024, 512, 4096, vec![5; 1024 * 512 * 4])
+        );
     }
 
     #[test]
     fn a_menus_icon_is_a_png_of_an_icons_size() {
-        let png = |side: u32| [b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".as_slice(), &side.to_be_bytes(), &16u32.to_be_bytes()].concat();
+        let png = |side: u32| {
+            [
+                b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".as_slice(),
+                &side.to_be_bytes(),
+                &16u32.to_be_bytes(),
+            ]
+            .concat()
+        };
         assert!(png_fits(&png(64)));
         assert!(!png_fits(&png(8192)));
         assert!(!png_fits(b"<svg/>"));
         assert!(!png_fits(&png(64)[..20]));
         let small = png(64);
         let large = png(8192);
-        let entry = |bytes| vec![Array(c"{sv}", vec![Entry(c"icon-data", c"ay", Box::new(Bytes(bytes)))])];
+        let entry = |bytes| {
+            vec![Array(
+                c"{sv}",
+                vec![Entry(c"icon-data", c"ay", Box::new(Bytes(bytes)))],
+            )]
+        };
         assert_eq!(cleaned(&entry(&small)), None);
-        assert_eq!(cleaned(&entry(&large)), Some(wire(message(&[Array(c"{sv}", vec![])]))));
+        assert_eq!(
+            cleaned(&entry(&large)),
+            Some(wire(message(&[Array(c"{sv}", vec![])])))
+        );
     }
 }

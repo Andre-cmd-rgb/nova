@@ -66,9 +66,12 @@ Item {
   }
 
   onContentChanged: changed()
+  // A turn later: mapped at once, the window could change what <ready> is
+  // being worked out from.
   onReadyChanged: {
-    if (ready) Qt.callLater(gate.ask)
-    map()
+    if (!ready) return
+    Qt.callLater(gate.ask)
+    Qt.callLater(gate.map)
   }
   onBusyChanged: changed()
   onShownChanged: {
