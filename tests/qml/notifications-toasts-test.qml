@@ -49,6 +49,7 @@ ShellRoot {
     }
   }
 
+  readonly property string icons: "file://" + Quickshell.env("TEST_PLUGINS") + "/../../../icons/hicolor/scalable/apps/"
   property int ids: 0
   function send(summary, body, changes) {
     const note = fake.createObject(test, Object.assign({ id: ++ids, summary: summary, body: body }, changes))
@@ -73,6 +74,9 @@ ShellRoot {
   }
   function button(card, text) {
     return all(card, item => item.text === text && item.clicked !== undefined && item.visible)[0] || null
+  }
+  function drawn(card) {
+    return all(card, item => item.sourceSize !== undefined && item.visible && item.status === Image.Ready).length
   }
   // A place in the window, { top, bottom, left, right }.
   function box(item) {
@@ -122,14 +126,15 @@ ShellRoot {
   property var friend: null
   property var steps: [
     ["the toasts are in the corner, one below the other", () => {
-      send("Copied", "", { appName: "Files", appIcon: "folder" })
+      send("Copied", "", { appName: "Files", appIcon: icons + "nova-calculator.svg" })
       send("Alex", "Lunch at one?")
       send("Alex", "Or <b>half past</b>, if that is <a href=\"https://example.com\">better</a> for you: the kitchen closes at two, and I would like to have a word about Friday before the others come back from their meeting in town.")
-      friend = send("Robin", "Are you there?", { hasInlineReply: true, inlineReplyPlaceholder: "Reply", actions: [{ identifier: "read", text: "Mark as Read" }] })
+      friend = send("Robin", "Are you there?", { image: icons + "nova-app-store.svg", appIcon: icons + "nova-calculator.svg", hasInlineReply: true, inlineReplyPlaceholder: "Reply", actions: [{ identifier: "read", text: "Mark as Read" }] })
       send("holiday-pictures.zip", "3 minutes left", { appName: "Browser", hints: { value: 40 } })
       send("The disk is almost full", "1.2 GB left on /home.", { appName: "Disks", urgency: 2, actions: [{ identifier: "look", text: "Free Up Space" }] })
     }, () => cards().length === 4 && settled() && inOrder()],
     ["nothing is drawn past a card's edge", () => {}, inside],
+    ["a picture is drawn with its app's icon on it, and an icon alone", () => {}, () => drawn(card("Robin")) === 2 && drawn(card("Copied")) === 1],
     ["a picture of them", () => shoot("toasts"), () => taken],
 
     ["under the pointer, an app's are fanned out, and none leaves", () => input.mouseMove(card("Robin"), 200, 20), () => cards().length === 6 && settled() && inOrder() && service.still],
