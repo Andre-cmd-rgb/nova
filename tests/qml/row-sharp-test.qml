@@ -96,7 +96,7 @@ ShellRoot {
   }
 
   function all(item) {
-    return Array.from(item.children).filter(child => child.visible).reduce((found, child) => found.concat([child], all(child)), [])
+    return Array.from(item.children).filter(child => child.visible && child.opacity > 0).reduce((found, child) => found.concat([child], all(child)), [])
   }
   function whole(px) { return Math.abs(px - Math.round(px)) < 0.02 }
 
