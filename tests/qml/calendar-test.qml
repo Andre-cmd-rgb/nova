@@ -202,6 +202,15 @@ ShellRoot {
     check(!Model.items(tasks)[0].done && Model.items(tasks)[0].due === null && Model.undatedTasks(Model.items(tasks)).length === 1, "untick it, and take its day away")
     Model.deleteTask(tasks, t)
     check(Model.items(tasks).length === 0, "a task deleted")
+    var bins = Model.parse(file("BEGIN:VTODO\r\nUID:bins\r\nSUMMARY:Bins out\r\nDUE;VALUE=DATE:20261005\r\nRRULE:FREQ=WEEKLY;COUNT=5\r\nEND:VTODO\r\n"))
+    var dues = [local(2026, 10, 5, 20), local(2026, 10, 22), local(2026, 11, 2)].map(function (time) {
+      Model.updateTask(bins, "bins", { done: true }, time, "")
+      var bin = Model.items(bins)[0]
+      return Model.dayKey(bin.due) + (bin.done ? " done" : "")
+    })
+    check(dues.join(", ") === "2026-10-12, 2026-10-26, 2026-11-02" && Model.serialize(bins).indexOf("COUNT=1") >= 0, "a repeating task done comes back at its next time, those missed left out (" + dues + ")")
+    Model.updateTask(bins, "bins", { done: true }, local(2026, 11, 2), "")
+    check(Model.items(bins)[0].done, "and after its last time it is done")
 
     // ---- a series, its zone and its times moved on their own
     function at(occs, uid) {

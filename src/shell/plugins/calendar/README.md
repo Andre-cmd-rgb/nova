@@ -16,7 +16,8 @@ Open it from the menu, the clock, a reminder, or with
   week and the month, N a new event, / the search; Tab goes from item to item,
   Return opens one, Space ticks a task, Delete deletes.
 - **A repeating event** asks: this time, or every time. One whose rule another
-  program set moves one time at a time.
+  program set moves one time at a time. A repeating task ticked off comes
+  back at its next time.
 - **The panes** at the sides come over the days in a narrow window.
 
 ## Accounts

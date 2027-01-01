@@ -1032,6 +1032,24 @@ function addTask(root, fields, now, zone) {
   return Ical.text(c, "UID")
 }
 
+// A repeating task done goes to its next time, today or later, as the other
+// programs that share it expect; whether there is one.
+function doneOnce(c, now, zone, zones) {
+  var due = Ical.parseTime(Ical.prop(c, "DUE") || Ical.prop(c, "DTSTART"), zones)
+  var rrule = Ical.prop(c, "RRULE")
+  if (!due || !rrule) return false
+  var series = { start: due.time, end: due.time, zone: due.zone, rrule: parseRrule(rrule.value), rdates: [], exdates: timesOf(Ical.props(c, "EXDATE"), zones) }
+  var left = expand(series, due.time + 1, addDays(Math.max(due.time, now), 3000))
+  var skipped = left.filter(function (t) { return t < dayStart(now) }).length
+  if (skipped >= left.length) return false
+  var next = left[skipped]
+  var start = Ical.parseTime(Ical.prop(c, "DTSTART"), zones)
+  if (start) Ical.setTime(c, "DTSTART", shiftWall(start.time, daysBetween(due.time, next), 0), start.allDay, zone)
+  Ical.setTime(c, "DUE", next, due.allDay, zone)
+  if (series.rrule.count) Ical.setProp(c, "RRULE", rrule.value.replace(/COUNT=\d+/i, "COUNT=" + (series.rrule.count - skipped - 1)), rrule.params)
+  return true
+}
+
 function updateTask(root, uid, fields, now, zone) {
   var c = masterOf(root, uid)
   if (!c) return false
@@ -1042,8 +1060,12 @@ function updateTask(root, uid, fields, now, zone) {
     if (fields.due === null) Ical.removeProp(c, "DUE")
     else Ical.setTime(c, "DUE", fields.due, !fields.dueTime, zone)
   }
-  if (fields.done !== undefined) {
-    if (fields.done) {
+  var zones = zonesOf(root)
+  if (fields.done !== undefined && fields.done !== itemOf(c, zones).done) {
+    if (fields.done && doneOnce(c, now, zone, zones)) {
+      Ical.setProp(c, "STATUS", "NEEDS-ACTION")
+      Ical.removeProp(c, "PERCENT-COMPLETE")
+    } else if (fields.done) {
       Ical.setProp(c, "STATUS", "COMPLETED")
       Ical.setProp(c, "COMPLETED", Ical.formatUtc(now))
       Ical.setProp(c, "PERCENT-COMPLETE", "100")
