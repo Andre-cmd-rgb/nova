@@ -72,11 +72,19 @@ fn number(dir: &Path, name: &str) -> Option<i64> {
     text(dir, name)?.parse().ok()
 }
 
+/// The voltage of a battery that counts charge: what it was made for, as
+/// UPower has it. The one now falls as it empties and as the computer works,
+/// and its size would with it.
+const VOLTAGES: [&str; 3] = ["voltage_max_design", "voltage_min_design", "voltage_now"];
+
 /// A figure in µWh or µW: the kernel's own, or for a battery that counts
 /// charge, that by its voltage.
 fn by_voltage(dir: &Path, energy: &str, charge: &str) -> Option<i64> {
     number(dir, energy).or_else(|| {
-        let volts = number(dir, "voltage_now").or_else(|| number(dir, "voltage_min_design"))?;
+        let volts = VOLTAGES
+            .iter()
+            .filter_map(|name| number(dir, name))
+            .find(|volts| *volts > 1_000_000)?;
         Some((number(dir, charge)? as i128 * volts as i128 / 1_000_000) as i64)
     })
 }
@@ -267,6 +275,18 @@ pub mod tests {
             (45_000_000, 75_000_000, 15_000_000)
         );
         assert_eq!((b.percent, b.health()), (60, None));
+    }
+
+    #[test]
+    fn a_battery_that_counts_charge_keeps_its_size_as_its_voltage_falls() {
+        let root = scratch("battery");
+        let charge = "type=Battery,status=Discharging,charge_now=2000000,charge_full=3572000,current_now=500000,voltage_min_design=15400000";
+        supply(&root, "BAT1", charge);
+        supply(&root, "BAT1", "voltage_now=17200000");
+        let before = read(&root).unwrap();
+        supply(&root, "BAT1", "voltage_now=15100000");
+        assert_eq!(read(&root).unwrap(), before);
+        assert_eq!(before.energy, 30_800_000);
     }
 
     #[test]
