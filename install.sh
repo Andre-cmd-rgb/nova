@@ -439,10 +439,12 @@ alone() {
 # The boot menu, on the disk at once. Around each pacman run a service writes
 # it anew, with the snapshots in it, to the boot partition, a FAT: if the power
 # goes before that has reached the disk, the computer does not start again.
+# On a FAT sync -f alone leaves it in the disk's own memory, and the menu's
+# file empty; the sync of a folder has the disk empty that too.
 boot_written() {
   local folder
   for folder in /boot /efi /boot/efi; do
-    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || sync -f "$folder" || true
+    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || { sync -f "$folder" && sync "$folder"; } || true
   done
 }
 
