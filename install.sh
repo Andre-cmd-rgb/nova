@@ -192,13 +192,17 @@ as_root() {
   umask 022
   cd /
   alone
-  at='' doing='getting ready' packages=0 job=''
+  at='' doing='getting ready' job='' whole=()
   exec 3>&1 >>"$log" 2>&1
   printf '\n%s\n' "$(date)"
   begun=$(wc -l <"$log")
   trap ended EXIT
   trap interrupted INT TERM HUP
   trap : PIPE
+  # Neither a logout nor a computer switched off leaves half an installation.
+  [[ ! -d /run/systemd/system ]] || whole=(systemd-run --quiet --scope systemd-inhibit
+    --what=shutdown:sleep:handle-lid-switch --who=Nova --why='Installing packages')
+
   show 0 'Getting ready'
   mkdir -p "$state"
   has nova || remember
@@ -324,9 +328,11 @@ transaction() { # percent from, to, pacman's operation and targets
 
   doing='installing'
   line=$(wc -l <"$log")
-  setsid pacman "$@" --noconfirm &
+  # From here it is seen through. What runs beside it to show how far it is
+  # hears no Ctrl+C either: one that died would end this script.
+  trap '' INT TERM HUP
+  (trap - INT TERM HUP; exec setsid "${whole[@]}" pacman "$@" --noconfirm) &
   job=$!
-  packages=1
   while kill -0 "$job" 2>/dev/null; do
     now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
     if ((now == 0)); then
@@ -339,7 +345,8 @@ transaction() { # percent from, to, pacman's operation and targets
     sleep 0.3 || true
   done
   wait "$job"
-  job='' packages=0
+  job=''
+  trap interrupted INT TERM HUP
 }
 
 # How many lines of the log begin so, after this one.
@@ -369,8 +376,6 @@ screen_on() {
 }
 
 interrupted() {
-  # An installation that has begun is seen through.
-  ((packages == 0)) || return 0
   # By INT pacman takes its lock away with it.
   [[ -z $job ]] || { kill -INT "$job" && wait "$job"; } || true
   doing='stopped'

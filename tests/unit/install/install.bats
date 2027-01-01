@@ -127,6 +127,41 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   done
 }
 
+# as_root's part with pacman in it, in a process of its own: what it says goes
+# to $SCRATCH/shown, what pacman says to $SCRATCH/log.
+transaction_alone() { # command in front...
+  : >"$SCRATCH/log"
+  stub pacman-conf 'echo /nonexistent/cache'
+  "$@" bash -c 'source <(sed "\$d" "$1"); shift
+    set -euo pipefail
+    echo $$ >"$SCRATCH/pid"
+    state=$SCRATCH log=$SCRATCH/log live="" wide=28 at="" job="" whole=()
+    exec 3>"$SCRATCH/shown" >>"$log" 2>&1
+    trap "echo ended" EXIT
+    trap interrupted INT TERM HUP
+    transaction "$@"
+    trap - EXIT
+    echo well' _ "$REPO_ROOT/install.sh" 5 95 -Su nova/nova
+}
+
+@test "however often Ctrl+C is pressed while packages go on, it waits for them" {
+  stub pacman 'case "$*" in
+      *--print*) echo 1000000 ;;
+      *--downloadonly*) ;;
+      *) for i in {1..30}; do echo "installing package$i..."; sleep 0.1; done ;;
+    esac'
+  transaction_alone setsid env --default-signal=INT,TERM,HUP 3>&- &
+  for _ in {1..100}; do ! grep -q 'installing package1\.' "$SCRATCH/log" || break; sleep 0.05; done
+  # Close together: one in a hundred meets what reads the log just then.
+  for _ in {1..400}; do
+    kill -INT -- "-$(<"$SCRATCH/pid")" 2>/dev/null || break
+    sleep "0.00$((RANDOM % 9 + 1))"
+  done
+  wait "$!"
+  grep -qx 'installing package30...' "$SCRATCH/log"
+  [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+}
+
 @test "into a file, each step is a line, once" {
   live='' at=''
   run eval 'progress 1 "Downloading, 1 of 9 MB"; progress 2 "Downloading, 2 of 9 MB"; progress 50 Finishing'
