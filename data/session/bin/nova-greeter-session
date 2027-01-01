@@ -124,14 +124,16 @@ server() {
 }
 
 client() {
+  # Opened now: said late, its last word is not for the login screen after it.
+  exec 3>"$runtime/say"
   export NOVA_GREETER=$runtime
   NOVA_THEME_DIR=$runtime/looks/$(jq -r '.last' "$runtime/greeter.json" 2>/dev/null || true)
   export NOVA_THEME_DIR
   # It says "launched" itself, and is then ended: where it ends, it has failed.
   # A crash is this script's to handle, not its reporter's window.
   QT_QPA_PLATFORM=wayland QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-    quickshell --no-color --no-detailed-logs -p "$share/shell/greeter.qml" || true
-  echo failed >"$runtime/say"
+    quickshell --no-color --no-detailed-logs -p "$share/shell/greeter.qml" 3>&- || true
+  echo failed >&3
 }
 
 case ${1:-} in

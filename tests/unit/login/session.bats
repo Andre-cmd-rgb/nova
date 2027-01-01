@@ -127,6 +127,19 @@ $lets_in"
   [ "$(wc -l <"$SCRATCH/hyprland")" -eq 2 ]
 }
 
+@test "the last word of one that is gone is not in the way of the next" {
+  runtime=$XDG_RUNTIME_DIR/nova-greeter
+  mkdir -p "$runtime"
+  mkfifo "$runtime/say"
+  exec {pipe}<>"$runtime/say"
+  # The next one begins while this one ends, and is about to make its pipe.
+  stub quickshell 'rm -r "$NOVA_GREETER" && mkdir "$NOVA_GREETER"'
+  timeout 20 "$greeter_session" --client
+  [ ! -e "$runtime/say" ]
+  read -r -t 1 word <&"$pipe"
+  [ "$word" = failed ]
+}
+
 @test "one that keeps stopping makes room for a text login" {
   stub quickshell 'echo ready >"$NOVA_GREETER/say"; sleep 0.2; exit 1'
   run timeout 30 "$greeter_session"
