@@ -47,7 +47,8 @@ sudo -u ada sh -c 'mkdir -p ~/.config/foot ~/dotfiles && echo font=mono >~/dotfi
 sudo -u bob sh -c 'mkdir ~/.config && printf "one\ntwo\n" >~/.config/app.conf'
 chmod -R a+rX "$packages" "$here"
 if [[ $how == repository ]]; then
-  # One with a login screen, which stays as it is.
+  # One as KDE leaves it: a login screen, which stays as it is, and KWallet.
+  pacman -S --noconfirm kwallet-pam >/dev/null
   printf '[Service]\nExecStart=/bin/true\n' >/usr/lib/systemd/system/sddm.service
   ln -s /usr/lib/systemd/system/sddm.service /etc/systemd/system/display-manager.service
 fi
@@ -119,13 +120,14 @@ must pacman -Q nova nova-wallpapers nova-keyring
 must pacman -Dk
 never test -e /var/lib/pacman/db.lck
 must test -x /usr/bin/nova
-never systemctl --global is-enabled -q gnome-keyring-daemon.socket
 tail -n 5 /var/log/nova-install.log
 if [[ $how == repository ]]; then
   must test "$(readlink /etc/systemd/system/display-manager.service)" = /usr/lib/systemd/system/sddm.service
   never pacman -Q nautilus
+  # Passwords stay in KWallet.
+  never pacman -Q gnome-keyring
 else
-  must pacman -Q nautilus
+  must pacman -Q nautilus gnome-keyring
   must systemctl is-enabled -q bluetooth.service
 fi
 

@@ -49,7 +49,7 @@ depends=(
 
   # Passwords
   polkit
-  gnome-keyring
+  org.freedesktop.secrets # KWallet where KDE is; else install.sh adds gnome-keyring
   libsecret
 
   # A terminal, and its Activity window
@@ -89,7 +89,6 @@ depends=(
   lua
   patch
   python
-  socat
 )
 makedepends=(
   git
@@ -100,6 +99,7 @@ makedepends=(
   xorg-xcursorgen
 )
 optdepends=(
+  'gnome-keyring: saved passwords, where there is no KWallet'
   'power-profiles-daemon: power modes'
   'pipewire-jack: sound of JACK apps'
   'nautilus: a file manager, where there is no other'

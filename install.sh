@@ -168,6 +168,8 @@ main() {
     has pipewire-jack jack2 || extra+=(pipewire-jack)
     has power-profiles-daemon tuned tlp auto-cpufreq || extra+=(power-profiles-daemon)
   fi
+  # Where the login opens no KWallet, apps keep their passwords in gnome-keyring.
+  has nova || has kwallet-pam gnome-keyring || extra+=(gnome-keyring)
   plan
   agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
   echo
@@ -325,7 +327,7 @@ megabytes() { # of a folder that files move about in
   { du -sm "$1" 2>/dev/null || true; } | awk '{ sum = $1 } END { print sum + 0 }'
 }
 
-# What came with Nova goes with it, works at once, and only in Nova.
+# What came with Nova goes with it, and works at once.
 settle() {
   local came=()
   was_here() { grep -qxF "$1" "$state/packages"; }
@@ -335,9 +337,6 @@ settle() {
     systemctl enable bluetooth.service
     echo bluetooth.service >>"$state/units"
   fi
-  # The package switches it on in every desktop; Nova's session has
-  # nova-keyring.service instead.
-  was_here gnome-keyring || ! has gnome-keyring || systemctl --global disable gnome-keyring-daemon.socket
 }
 
 screen_on() {
