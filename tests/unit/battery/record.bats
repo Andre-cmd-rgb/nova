@@ -17,7 +17,7 @@ setup_file() {
 setup() {
   [[ -z ${UNBUILT:-} ]] || needs "cargo, to build nova-battery"
   setup_scratch
-  export HOME="$SCRATCH/home" NOVA_POWER_SUPPLY="$SCRATCH/supply" NOVA_CGROUP="$SCRATCH/cgroup" TZ=UTC
+  export HOME="$SCRATCH/home" NOVA_POWER_SUPPLY="$SCRATCH/supply" NOVA_CGROUP="$SCRATCH/cgroup" NOVA_DRM_PATH="$SCRATCH/drm" TZ=UTC
   nova_battery=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-battery
   record=$HOME/.local/state/nova/batterylife
   today=$(date +%F)
@@ -90,12 +90,33 @@ history() { # minutes watts
 @test "the time left, the usual draw and the day, as Settings shows them" {
   history 120 7.2
   json=$("$nova_battery" json)
-  # 3% is where Nova sleeps: (25 - 1.215) / 7.2 hours.
-  [ "$(jq -c '[.now.state, .now.percent, .now.watts, (.now.left / 60 | round)]' <<<"$json")" = '["discharging",62,7.2,198]' ]
+  # 3% is where Nova sleeps: (25 - 1.215) / 7.2 hours, to five minutes.
+  [ "$(jq -c '[.now.state, .now.percent, .now.watts, (.now.left / 60 | round)]' <<<"$json")" = '["discharging",62,7.2,200]' ]
   [ "$(jq -c '[.health, .cycles, .fullWh, .usual.watts]' <<<"$json")" = '[74,[144],40.5,7.2]' ]
   [ "$(jq -c '[.stretch.awake, (.week.days | length), (.week.days | map(.awake) | add)]' <<<"$json")" = '[7200,7,7200]' ]
   [ "$(jq '.today.hours | length' <<<"$json")" -eq $(($(date +%-H) + 1)) ]
-  [ "$("$nova_battery" | head -n 1)" = "62%  3h 18m left, 7.2 W" ]
+  [ "$("$nova_battery" | head -n 1)" = "62%  3h 20m left, 7.2 W" ]
+}
+
+# Two hours with the lid shut at 1.5 W, and a quarter of an hour in use since.
+@test "the time left is of the use, not of the hours the lid was shut" {
+  history 15 7.5
+  awk -v OFS='\t' '{ for (m = 120; m > 0; m--) print $1 - m * 60, "d", 100, $4 + m * 25000, $5, 1500000, 60; exit }' \
+    "$record"/*.tsv >"$SCRATCH/shut"
+  cat "$SCRATCH/shut" "$record"/*.tsv >"$SCRATCH/all"
+  rm "$record"/*.tsv
+  mv "$SCRATCH/all" "$record/$today.tsv"
+  [ "$("$nova_battery" | head -n 1)" = "62%  3h 10m left, 7.5 W" ]
+  [ "$("$nova_battery" json | jq .usual.watts)" = 7.5 ]
+}
+
+@test "a reading with every screen off says so" {
+  write_file "$NOVA_DRM_PATH/card1-eDP-1/enabled" enabled
+  write_file "$NOVA_DRM_PATH/card1-eDP-1/dpms" Off
+  "$nova_battery" sample
+  write_file "$NOVA_DRM_PATH/card1-eDP-1/dpms" On
+  "$nova_battery" sample --keep
+  [ "$(cut -f 2 "$record/$today.tsv" | tr -d '\n')" = dD ]
 }
 
 @test "readings on their way from memory to the disk count once" {
@@ -120,7 +141,7 @@ history() { # minutes watts
   ln -s "$nova_battery" "$SCRATCH/nova-battery-info"
   write_file "$NOVA_POWER_SUPPLY/BAT0/charge_control_start_threshold" 75
   write_file "$NOVA_POWER_SUPPLY/BAT0/charge_control_end_threshold" 80
-  [ "$("$SCRATCH/nova-battery-info" --shell)" = $'percentage\t62%\nstate\tdischarging\nrate\t7.2W\nsize\t41Wh\ntime\t3h 18m\ncycles\t144\nthreshold\t75-80%' ]
+  [ "$("$SCRATCH/nova-battery-info" --shell)" = $'percentage\t62%\nstate\tdischarging\nrate\t7.2W\nsize\t41Wh\ntime\t3h 20m\ncycles\t144\nthreshold\t75-80%' ]
 }
 
 @test "days older than a month go, and forget leaves nothing" {
