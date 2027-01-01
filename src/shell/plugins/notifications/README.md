@@ -30,6 +30,11 @@ runs while the pointer is on a toast, a reply is being written or the screen is
 locked. An app's toasts are one pile; Nova's own, critical ones and those no
 app is named on stand alone. Five piles are up at most, critical ones first.
 
+A reply is written in the toast or the list. While it is, nothing else that
+comes takes its place, and the pointer meets no window below, which would take
+the keyboard. A click beside it, Escape, or the list opening ends it; what was
+written is there when Reply is pressed again, as long as the notification is.
+
 | | |
 |---|---|
 | click | its default action, else its app comes forward |

@@ -123,6 +123,11 @@ ShellRoot {
       }))
   }
 
+  // The field of a reply being written.
+  function field() {
+    return all(window.contentItem, item => item.placeholderText !== undefined)[0] || null
+  }
+
   property var friend: null
   property var steps: [
     ["the toasts are in the corner, one below the other", () => {
@@ -147,10 +152,15 @@ ShellRoot {
     }, () => card("Robin") && settled()],
     ["  in its place", () => input.mouseClick(button(card("Robin"), "Reply")), () => all(card("Robin"), item => item.placeholderText !== undefined).length === 1],
     ["a picture of it", () => shoot("toasts-reply"), () => taken],
-    ["  and what is written is sent", () => {
-      const field = all(card("Robin"), item => item.placeholderText !== undefined)[0]
-      field.text = "On my way"
-      field.accepted()
+    ["  and the pointer meets no window below, which would take the keyboard", () => {}, () => window.mask.width === window.width && window.mask.height === window.height],
+    ["a click beside the toasts ends it", () => {
+      field().text = "On my"
+      input.mouseClick(window.contentItem, 100, 600)
+    }, () => service.replying === "" && window.mask.height < window.height],
+    ["  and what was written is there as it is taken up again", () => input.mouseClick(button(card("Robin"), "Reply")), () => field().text === "On my"],
+    ["  and sent", () => {
+      field().text += " way"
+      field().accepted()
     }, () => friend.told === "On my way" && !service.rows.some(row => row.summary === "Robin")],
 
     ["a small move of the pointer moves nothing away", () => input.mouseDrag(card("holiday-pictures.zip"), 100, 20, 30, 0, Qt.LeftButton, Qt.NoModifier, 20), () => card("holiday-pictures.zip").swiped === 0],

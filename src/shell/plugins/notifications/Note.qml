@@ -262,7 +262,11 @@ RowLayout {
           placeholderText: note.row.reply || ""
           maximumLength: 4096
           Accessible.name: placeholderText
-          Component.onCompleted: forceActiveFocus()
+          Component.onCompleted: {
+            text = note.service.drafts[note.row.key] || ""
+            forceActiveFocus()
+          }
+          onTextChanged: note.service.drafts[note.row.key] = text
           onAccepted: writing.send()
           Keys.onEscapePressed: note.service.replying = ""
         }
@@ -279,7 +283,7 @@ RowLayout {
         // A field left empty holds the toasts no longer.
         Timer {
           interval: 20000
-          running: field.text === ""
+          running: field.text === "" && field.preeditText === ""
           onTriggered: note.service.replying = ""
         }
       }

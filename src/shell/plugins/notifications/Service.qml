@@ -116,6 +116,7 @@ Item {
     const note = live[key]
     delete live[key]
     delete ends[key]
+    delete drafts[key]
     if (replying === key) replying = ""
     change(now.filter(row => row.key !== key))
     aim()
@@ -178,7 +179,7 @@ Item {
       note[name + "Changed"].connect(() => notifications.refresh(row.key, note))
     change([row].concat(now))
     place(row)
-    for (const old of Notes.over(now)) drop(old.key, "expired")
+    for (const old of Notes.over(now.filter(row => row.key !== replying))) drop(old.key, "expired")
   }
 
   // A row new, or saying something new: up, or to the list.
@@ -242,7 +243,7 @@ Item {
     else delete ends[key]
     set(key, { up: true, unread: !row.passing, missed: false })
     for (const pile of Notes.piles(now, replying).slice(Notes.PILES))
-      for (const one of pile.rows) lower(one.key, false)
+      for (const one of pile.rows) if (one.key !== replying) lower(one.key, false)
     aim()
   }
 
@@ -352,9 +353,11 @@ Item {
   }
 
   // The notification being replied to, and the window the field is in: a
-  // screen's name, or "list".
+  // screen's name, or "list". What was written and not sent is kept, by key,
+  // for when it is taken up again.
   property string replying: ""
   property string replyIn: ""
+  property var drafts: ({})
 
   function startReply(key, where) {
     replyIn = where
@@ -363,6 +366,7 @@ Item {
 
   function reply(key, text) {
     replying = ""
+    delete drafts[key]
     if (text.trim() !== "") answer(key, note => note.sendInlineReply(text))
   }
 

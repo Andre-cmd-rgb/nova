@@ -37,6 +37,7 @@ ShellRoot {
     }
     function expire() { end("expired") }
     function dismiss() { end("dismissed") }
+    function sendInlineReply(text) { end(text) }
   }
 
   Component { id: fake; Fake {} }
@@ -181,6 +182,15 @@ ShellRoot {
         service.ends[row("one").key].at += 3600000
         service.aim()
       }, () => service.ends[row("one").key].at <= Date.now() + 30000],
+
+      ["a reply being written stays, whatever comes meanwhile", () => {
+        service.clear(service.now)
+        one = send("one", { hasInlineReply: true })
+        service.startReply(row("one").key, service.windows[0].where)
+        for (let i = 0; i < 6; i++) send("other", { appName: "App " + i })
+        for (let i = 0; i < 60; i++) send("more", { appName: "More" })
+      }, () => service.rows.length >= 50 && row("one")?.up === true && service.replying === row("one").key],
+      ["  and is sent", () => service.reply(service.replying, "On my way"), () => one.told === "On my way" && !row("one")],
 
       ["a flood leaves five up and fifty in all, the rest told they ran out", () => {
         one = send("first", {})

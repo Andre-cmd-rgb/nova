@@ -5,8 +5,9 @@ import qs.Commons
 
 // One screen's toasts, at its top right below the bar. The window covers the
 // screen and keeps its size, so that the compositor never stretches an old
-// frame as they come and go; the pointer meets it only over the toasts, and
-// the keyboard only while a reply is written in it.
+// frame as they come and go; the pointer meets it only over the toasts, but
+// while a reply is written: a window below that it came upon would take the
+// keyboard from the reply.
 PanelWindow {
   id: window
 
@@ -15,7 +16,8 @@ PanelWindow {
   readonly property string where: screen ? screen.name : ""
   readonly property var bar: service.shell ? service.shell.bar : null
   readonly property int top: (!bar ? Style.bar.sizeHorizontal : bar.tucked ? 0 : bar.thickness) + Style.gapsOut
-  readonly property bool typing: service.replying !== "" && service.replyIn === where
+  readonly property bool answering: service.replying !== "" && service.replyIn !== "list"
+  readonly property bool typing: answering && service.replyIn === where
   property bool settled: false
 
   visible: service.piles.length > 0 || leaving.running
@@ -23,10 +25,10 @@ PanelWindow {
   exclusionMode: ExclusionMode.Ignore
   anchors { top: true; bottom: true; left: true; right: true }
   mask: Region {
-    x: toasts.x
-    y: toasts.y
-    width: toasts.width
-    height: Math.min(toasts.height, toasts.contentHeight)
+    x: window.answering ? 0 : toasts.x
+    y: window.answering ? 0 : toasts.y
+    width: window.answering ? window.width : toasts.width
+    height: window.answering ? window.height : Math.min(toasts.height, toasts.contentHeight)
   }
 
   WlrLayershell.namespace: "nova-notifications"
@@ -56,6 +58,13 @@ PanelWindow {
 
   onVisibleChanged: if (!visible) service.point(where, false)
   Component.onDestruction: service.point(where, false)
+
+  MouseArea {
+    anchors.fill: parent
+    enabled: window.answering
+    acceptedButtons: Qt.AllButtons
+    onPressed: window.service.replying = ""
+  }
 
   Item {
     anchors.fill: parent
