@@ -1,32 +1,30 @@
 import QtQuick
 import Quickshell.Io
-import qs.Ui
 
-// One user command (CommandWidget), run with `bash -l` every <interval>
-// seconds while a copy of its widget holds it, and once as the first comes:
-// <output> is what it last printed, which every copy shows.
-BarWidgetService {
+// One user's command (BarModel.commands), for its widget on every screen.
+// Each line it prints is what the widget shows next; once it has ended it
+// runs again only if its entry sets an <interval>.
+Item {
   id: run
 
-  required property string exec
-  required property real interval
+  required property string job
+  readonly property var words: JSON.parse(job)
 
-  property string output: ""
+  signal printed(key: string, line: string)
 
   Process {
-    id: job
-    command: ["bash", "-lc", run.exec]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: run.output = text
+    id: program
+    command: ["bash", "-lc", run.words[1]]
+    running: true
+    stdout: SplitParser {
+      onRead: line => run.printed(run.words[0], line)
     }
+    onRunningChanged: if (!running && run.words[2] > 0) again.restart()
   }
 
   Timer {
-    interval: run.interval * 1000
-    running: run.wanted && run.exec !== ""
-    repeat: true
-    triggeredOnStart: true
-    onTriggered: if (!job.running) job.running = true
+    id: again
+    interval: Math.max(1, run.words[2]) * 1000
+    onTriggered: program.running = true
   }
 }

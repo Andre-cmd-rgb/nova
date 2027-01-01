@@ -1,123 +1,176 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import Quickshell.Services.SystemTray
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "tray"
 import "tray/TrayList.js" as TrayList
 
-// The system tray: the icon of every app that asks to be seen, in a row, in
-// the order of their ids. A click starts the app, a middle click does its
-// second action, a right click opens its menu (TrayMenu), which ends with
-// Quit, ending the app for good. The widget's `hidden` setting lists the ids
-// hidden, and `names` what each is called: Settings → Menu Bar hides an icon
-// and brings it back.
+// The icon of every app that asks for one, by the order of their ids. A
+// click is the app's, or opens its menu where the app does nothing with one;
+// a middle click and the wheel are the app's; a right click opens its menu
+// (TrayMenu). Icons past the room on the bar are behind a chevron, which
+// lists them. The `hidden` setting names those Settings → Menu Bar hides.
 BarWidget {
   id: tray
   widgetId: "nova.tray"
 
-  // The icons' tint on the bar, and the menu's text on its card.
-  readonly property color ink: bar ? bar.textColour : Commons.Color.foreground
-  readonly property color menuInk: Commons.Color.popups.text
-  readonly property string face: bar ? bar.fontFamily : Style.font.family
+  // A test hands its own.
+  property var items: SystemTray.items.values
+  readonly property var icons: TrayList.shown(items.filter(item => item.status !== Status.Passive), setting("hidden", []))
 
-  // The ids hidden, and the icons that ask to be seen (a passive one does
-  // not) and are not.
-  readonly property var hidden: TrayList.list(settings.hidden)
-  readonly property var icons: TrayList.shown(SystemTray.items.values.filter(item => item.status !== Status.Passive), hidden)
+  readonly property int slot: Style.bar.iconSlot
+  readonly property int room: Math.floor((width + 0.5) / slot)
+  readonly property var onBar: icons.length <= room ? icons : icons.slice(0, Math.max(0, room - 1))
+  readonly property var rest: icons.slice(onBar.length)
+  readonly property real leastWidth: slot
 
-  // The icon whose menu is open, and the menu's card; the card is the tray's
-  // own, so the bar does not close it for another.
-  property Item menuTile: null
+  visible: icons.length > 0
+  implicitWidth: icons.length * slot
+  implicitHeight: thickness
+
+  // ------------------------------------------------------- the clicks
+
+  function act(item, button, at) {
+    const known = deaf[nameIn(item)]
+    if (button === Qt.MiddleButton) item.secondaryActivate()
+    else if (button === Qt.RightButton || item.onlyMenu || known === true) openMenu(item, at)
+    else if (known === false || clicker.running) item.activate()
+    else clicker.click(item, at)
+  }
+
+  function nameIn(item) {
+    return item.id + "\n" + item.title
+  }
+
+  // The icons known to take a click (false) or to answer none (true): found
+  // out with the first one.
+  property var deaf: ({})
+
+  Process {
+    id: clicker
+
+    property var item: null
+    property Item at: null
+
+    function click(item, at) {
+      clicker.item = item
+      clicker.at = at
+      exec([decodeURIComponent(String(Qt.resolvedUrl("tray/click.sh")).replace(/^file:\/\//, "")), item.id, item.title])
+    }
+
+    onExited: code => {
+      if (!item) return
+      tray.deaf = Object.assign({}, tray.deaf, { [tray.nameIn(item)]: code === 1 })
+      if (code === 2) item.activate()
+      else if (code === 1 && at) tray.openMenu(item, at)
+    }
+  }
+
+  // --------------------------------------------------------- the card
+
+  // For tests/qml/bar-tray-test.qml.
+  readonly property alias card: menu
+  property Item menuAt: null
+  // The bar's mark is under the icon, not the whole tray.
+  readonly property Item markUnder: menuAt
   property bool menuOpen: false
 
-  // The bar's way to close the tray's card, and the card's own.
   function close() {
     menuOpen = false
   }
 
-  // A menu open for another icon goes first, giving the bar back the tray's
-  // place, which the new one then takes.
-  function openMenu(tile) {
+  // Tab, in the card.
+  function switchPanel(by) {
+    menu.step(by)
+  }
+
+  // The menu of <item>, or for null the icons that are not on the bar.
+  function openMenu(item, at) {
+    const again = menuOpen && menuAt === at && menu.item === item
     menuOpen = false
-    menu.load(tile.modelData)
-    menuTile = tile
+    if (again) return
+    menuAt = at
+    menu.load(item)
     menuOpen = true
   }
 
   TrayMenu {
     id: menu
-    widget: tray.menuTile || tray
+    widget: tray.menuAt ?? tray
     host: tray
     wanted: tray.menuOpen
-    ink: tray.menuInk
-    face: tray.face
+    face: tray.bar?.fontFamily ?? Style.font.family
+    rest: tray.rest.map(item => ({
+      text: TrayList.nameOf(item), owner: TrayList.nameOf(item), icon: item.icon, enabled: true, isSeparator: false, hasChildren: false, buttonType: QsMenuButtonType.None,
+      act: button => tray.act(item, button, chevron)
+    }))
     onChosen: tray.close()
     onUnwanted: tray.close()
   }
 
-  // ----- the bar -----
-
-  readonly property int slot: Style.bar.iconSlot
-
-  visible: icons.length > 0
-  implicitWidth: row.implicitWidth
-  implicitHeight: thickness
+  // ---------------------------------------------------------- the bar
 
   Row {
-    id: row
-    anchors.verticalCenter: parent.verticalCenter
+    anchors.right: parent.right
+
+    BarIcon {
+      id: chevron
+      bar: tray.bar
+      visible: tray.rest.length > 0
+      glyph: "\uf053"
+      fontSize: Style.font.caption
+      slot: tray.slot
+      urgent: tray.rest.some(item => item.status === Status.NeedsAttention)
+      tip: tray.rest.length + " more"
+
+      Accessible.role: Accessible.Button
+      Accessible.name: tip
+
+      onClicked: tray.openMenu(null, chevron)
+    }
 
     Repeater {
-      model: tray.icons
+      model: ScriptModel { values: tray.onBar }
 
-      Tile {}
-    }
-  }
+      BarButton {
+        id: tile
 
-  // One icon. A click starts its app, or opens its menu when the icon is
-  // only a menu; a middle click does its second action, the wheel scrolls
-  // it, a right click opens its menu.
-  component Tile: Item {
-    id: tile
+        required property var modelData
 
-    required property var modelData
-    // Read by the bar, which shows the tooltip while it holds.
-    readonly property bool pointedAt: visible && opacity > 0 && hand.containsMouse
+        bar: tray.bar
+        hasContent: true
+        implicitWidth: tray.slot
+        tip: TrayList.nameOf(modelData)
 
-    implicitWidth: tray.slot
-    implicitHeight: tray.slot
+        Accessible.role: Accessible.Button
+        Accessible.name: tip
 
-    TrayGlyph {
-      anchors.centerIn: parent
-      width: Style.space(12)
-      height: Style.space(12)
-      source: tile.modelData.icon
-      name: tile.modelData.tooltipTitle || tile.modelData.title || tile.modelData.id || ""
-      tint: tray.ink
-    }
+        onClicked: button => tray.act(modelData, button, tile)
 
-    MouseArea {
-      id: hand
-      anchors.fill: parent
-      acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
+        TrayGlyph {
+          anchors.centerIn: parent
+          width: Style.bar.iconCanvas
+          height: width
+          source: tile.modelData.icon
+          name: tile.tip
+          tint: tile.ink
+        }
 
-      onEntered: tray.bar?.tip.ask(tile, tile.modelData.tooltipTitle || tile.modelData.title || tile.modelData.id || "")
-      onExited: tray.bar?.tip.withdraw(tile)
-      // The tooltip goes on a press, as on the bar's buttons: left up, it
-      // would sit over the menu.
-      onPressed: mouse => {
-        tray.bar?.tip.withdraw(tile)
-        if (mouse.button === Qt.RightButton) tray.openMenu(tile)
+        Item {
+          anchors.fill: parent
+
+          WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            orientation: Qt.Vertical | Qt.Horizontal
+            onWheel: wheel => {
+              if (wheel.angleDelta.y !== 0) tile.modelData.scroll(wheel.angleDelta.y, false)
+              if (wheel.angleDelta.x !== 0) tile.modelData.scroll(wheel.angleDelta.x, true)
+            }
+          }
+        }
       }
-      onClicked: mouse => {
-        if (mouse.button === Qt.MiddleButton) tile.modelData.secondaryActivate()
-        else if (mouse.button === Qt.LeftButton && tile.modelData.onlyMenu) tray.openMenu(tile)
-        else if (mouse.button === Qt.LeftButton) tile.modelData.activate()
-      }
-      onWheel: wheel => tile.modelData.scroll(wheel.angleDelta.y, false)
     }
   }
 }

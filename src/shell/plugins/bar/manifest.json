@@ -1,7 +1,7 @@
 {
   "id": "nova.bar",
   "name": "Bar",
-  "description": "The bar along one edge of every screen, with the widgets of shell.json's layout, moved and set on the bar itself.",
+  "description": "The bar along the top of every screen, with the widgets of shell.json's layout.",
   "alwaysOn": true,
   "kinds": [
     "bar"

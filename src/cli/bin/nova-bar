@@ -1,11 +1,10 @@
 #!/bin/bash
 
 # nova:summary=Configure the bar and its widget layout
-# nova:args=defaults | transparent [true|false|toggle] | put <id> [placement] | remove <id> | move <id> [placement] | set <id> <key> <value> [--json] [placement]
+# nova:args=defaults | transparent [true|false|toggle] | put <id> [where] | remove <id> | move <id> <where> | set <id> <key> <value> [--json]
 
-# The bar's look is a setting, changed in shell.json. Its widgets are
-# the shell's to place, as it holds the layout in memory: they are put, moved
-# and set by asking it, not by changing the file behind it.
+# The bar's look is a setting, changed in shell.json. Its widgets are the
+# running shell's to place, as it holds the layout in memory.
 
 set -euo pipefail
 
@@ -22,210 +21,103 @@ Usage: nova bar <command> [arguments]
                                     stays where it is
   remove <id>                       Take a widget off the bar; it keeps its place
                                     for the next put
-                                    (put and remove switch a plugin that has no
-                                    widget on and off too: nova.screentime)
-  move <id> [where]                 Move a widget, in its section or to another
-  set <id> <key> <value> [--json] [where]
-                                    Set one of a widget's options, the value as
+  move <id> <where>                 Move a widget
+  set <id> <key> <value> [--json]   Set one of a widget's options, the value as
                                     JSON with --json
 
-Where:
-  left, center or right             A section, written first (put and move)
-  --section <left|center|right>     A section
-  --index <n>                       A place in the section, from 0, counting
-                                    widgets switched off, which keep theirs
-  --before <id>, --after <id>       Beside a widget; put goes to the widget's own
-                                    place when the bar does not carry that one
-  --from-section <section>          Which of a widget's places, when it is on the
-  --from-index <n>                  bar more than once (move and set)
+Where: left, center or right, and in it --index <n> from 0;
+or beside another widget, --before <id> or --after <id>.
 
 For example:
-  nova bar put nova.keyboard-layout --after nova.clock
+  nova bar put nova.cpu --before nova.tray
   nova bar remove nova.weather
-  nova bar move nova.media left
-  nova bar move nova.clock --section center --index 0
+  nova bar move nova.clock right
   nova bar set nova.clock format HH:mm
 USAGE
 }
 
-a_section() { [[ $1 =~ ^(left|center|right)$ ]] || fail "a section is left, center or right, not '$1'"; }
-an_index() { [[ $1 =~ ^[0-9]+$ ]] || fail "an index is a whole number from 0, not '$1'"; }
-
-# Where a widget goes, and which of its places, from the options.
-to_section='' to_index='' before='' after='' from_section='' from_index=''
-where() { # option...
-  local name value
+# Where a widget goes, as the shell takes it: {section, index, before, after},
+# only what was given.
+where() { # argument...
+  local section='' index='' before='' after='' name
   while (($#)); do
-    name=$1 value=${2:-}
-    case $name in
-      -h | --help)
-        usage
-        exit 0
-        ;;
-      --section) a_section "$value" && to_section=$value ;;
-      --index) an_index "$value" && to_index=$value ;;
-      --from-section) a_section "$value" && from_section=$value ;;
-      --from-index) an_index "$value" && from_index=$value ;;
-      --before | --after)
-        [[ -n $value ]] || usage_error "$name needs a widget's id"
-        printf -v "${name#--}" '%s' "$value"
-        ;;
-      *) usage_error "'$name' is no option here; nova bar --help lists them" ;;
+    case $1 in
+      left | center | right) section=$1 && shift && continue ;;
+      --index | --before | --after) name=${1#--} ;;
+      *) usage_error "'$1' is no place; nova bar --help says what is" ;;
     esac
+    [[ -n ${2:-} ]] || usage_error "$1 needs a value"
+    printf -v "$name" '%s' "$2"
     shift 2
   done
   [[ -z $before || -z $after ]] || usage_error "--before and --after cannot both be given"
+  [[ $index =~ ^[0-9]*$ ]] || fail "an index is a whole number from 0, not '$index'"
+  jq -cn --arg section "$section" --arg index "$index" --arg before "$before" --arg after "$after" '
+    $ARGS.named | map_values(select(. != "")) | if .index then .index |= tonumber else . end'
 }
 
-# A section written first, as in "move nova.media left", in $first; the options
-# after it in $options.
-first='' options=()
-section_first() { # argument...
-  if (($#)) && [[ $1 != --* ]]; then
-    a_section "$1"
-    first=$1
-    shift
-  fi
-  options=("$@")
-}
-
-# Where, as the shell takes it: only what was given.
-# shellcheck disable=SC2016 # jq's own variables
-where_json() {
-  jq -cn --arg section "$to_section" --arg index "$to_index" --arg before "$before" --arg after "$after" \
-    --arg fromSection "$from_section" --arg fromIndex "$from_index" '
-    $ARGS.named
-    | .index |= (select(. != "") | tonumber)
-    | .fromIndex |= (select(. != "") | tonumber)
-    | with_entries(select(.value != ""))'
-}
-
-defaults() {
-  (($# == 0)) || usage_error "defaults takes nothing more"
-  # One change to the file, which the shell's settings in memory cannot come
-  # between.
-  commit "$NORMALIZE | .bar = \$defaults[0].bar" --slurpfile defaults "$DEFAULTS_FILE"
-  echo "The bar is as Nova ships it."
-}
-
-# Without a value, on or off: the menu reads it to tick its row.
-transparent() {
-  (($# <= 1)) || usage_error "transparent takes one value"
-  case ${1:-} in
-    '')
-      in_effect | jq -r 'if ((.bar | objects | .transparent) // false) == true then "on" else "off" end'
-      return 0
-      ;;
-    toggle) commit "$NORMALIZE | .bar.transparent = (.bar.transparent != true)" ;;
-    true | false) commit "$NORMALIZE | .bar.transparent = \$see_through" --argjson see_through "$1" ;;
-    *) fail "transparent is true, false or toggle, not '$1'" ;;
-  esac
-  if [[ $(in_effect | jq -r '.bar.transparent') == true ]]; then
-    echo "The bar is see-through."
-  else
-    echo "The bar is solid."
-  fi
-}
-
-# Asks the shell to put a widget on the bar, its answer in $answer, waiting for
-# a shell still coming up. 1 when there is no shell to ask.
-answer=''
-put_on_bar() { # id where-json
-  local id=$1 tries absent=0 answered=false
-  for ((tries = 0; tries < ${NOVA_SHELL_READY_ATTEMPTS:-50}; tries++)); do
-    if answer=$(nova-shell shell putBarWidget "$id" "$2" 2>&1); then
-      answered=true
-      [[ $answer == "not ready" ]] || return 0
-    elif [[ $answer == *"not ready"* ]]; then
-      answered=true
-    elif [[ $answer == *"is not running"* ]]; then
-      # It answered before and is gone now: it stopped while asked.
-      if $answered; then fail "the shell did not come up, so $id is not on the bar"; fi
-      # A shell just started has no socket yet, and nothing tells it is
-      # starting: it gets a few seconds to come.
-      if ((++absent >= ${NOVA_SHELL_ABSENT_ATTEMPTS:-30})); then
-        echo "nova-bar: the shell is not running, so $id is not on the bar" >&2
-        return 1
-      fi
-    else
-      fail "$id could not be put on the bar: $answer"
+# Asks the running shell, for a few seconds while it still starts.
+ask() { # function id argument...
+  local answer tries
+  for ((tries = 0; tries < 50; tries++)); do
+    if answer=$(nova-shell shell "$@" 2>&1); then
+      [[ $answer == "not ready" ]] || break
+    elif [[ $answer != *"not ready"* ]]; then
+      fail "${answer#nova-shell: }"
     fi
     sleep 0.1
   done
-  fail "the shell did not come up, so $id is not on the bar"
-}
-
-put() {
-  local id=${1:-}
-  [[ -n $id ]] || usage_error "put needs a widget's id"
-  shift
-  section_first "$@"
-  where "${options[@]}"
-  [[ -z $first || -z $to_section ]] || usage_error "the section is written first or given with --section, not both"
-  to_section=${first:-$to_section}
-  [[ -z $from_section && -z $from_index ]] || usage_error "put takes no --from-section or --from-index"
-
-  put_on_bar "$id" "$(where_json)" || return 0
-  [[ $answer != unknown ]] || fail "$id is no widget the shell knows"
+  [[ $answer != unknown ]] || fail "$2 is no widget the shell knows"
   [[ $answer == ok ]] || fail "$answer"
-  # Put there now or there already, it is on the bar.
-  echo "$id is on the bar"
-}
-
-remove() {
-  local id=${1:-} answer
-  [[ -n $id ]] || usage_error "remove needs a widget's id"
-  (($# == 1)) || usage_error "remove takes a widget's id and nothing more"
-  answer=$(nova-shell shell setPluginEnabled "$id" false)
-  [[ $answer == ok ]] || fail "$id could not be taken off the bar: $answer"
-  echo "$id is off the bar"
-}
-
-move() {
-  local id=${1:-} answer
-  [[ -n $id ]] || usage_error "move needs a widget's id"
-  shift
-  section_first "$@"
-  where "${options[@]}"
-  if [[ -n $first ]]; then
-    # A section written first is the whole of where it goes.
-    [[ -z $to_section$to_index$before$after ]] ||
-      usage_error "a section written first takes no --section, --index, --before or --after"
-    to_section=$first
-  fi
-  answer=$(nova-shell shell moveBarWidget "$id" "$(where_json)")
-  [[ $answer == ok ]] || fail "$answer"
-  echo "$id is moved"
-}
-
-set_option() {
-  local id=${1:-} key=${2:-} value=${3:-} json=false value_json answer
-  [[ -n $id ]] || usage_error "set needs a widget's id"
-  [[ -n $key ]] || usage_error "set needs the option's name"
-  (($# >= 3)) || usage_error "set needs a value"
-  shift 3
-  if [[ ${1:-} == --json ]]; then
-    json=true
-    shift
-  fi
-  where "$@"
-  [[ -z $before && -z $after ]] || usage_error "set takes no --before or --after"
-  # shellcheck disable=SC2016 # jq's own variables
-  if $json; then
-    value_json=$(jq -cn --argjson value "$value" '$value') || fail "the value is no JSON: $value"
-  else
-    value_json=$(jq -cn --arg value "$value" '$value')
-  fi
-  answer=$(nova-shell shell setBarWidget "$id" "$key" "$value_json" "$(where_json)")
-  [[ $answer == ok ]] || fail "$answer"
-  echo "$id's $key is set"
 }
 
 command=${1:-}
-if (($#)); then shift; fi
+id=${2:-}
 case $command in
-  defaults | transparent | put | remove | move) "$command" "$@" ;;
-  set) set_option "$@" ;;
+  put | remove | move | set) [[ -n $id ]] || usage_error "$command needs a widget's id" ;;
+esac
+case $command in
+  defaults)
+    (($# == 1)) || usage_error "defaults takes nothing more"
+    commit "$NORMALIZE | .bar = \$defaults[0].bar" --slurpfile defaults "$DEFAULTS_FILE"
+    echo "The bar is as Nova ships it."
+    ;;
+  transparent)
+    (($# <= 2)) || usage_error "transparent takes one value"
+    case ${2:-} in
+      # The menu reads it to tick its row.
+      '') in_effect | jq -r 'if .bar.transparent? == true then "on" else "off" end' ;;
+      toggle) commit "$NORMALIZE | .bar.transparent = (.bar.transparent != true)" ;;
+      true | false) commit "$NORMALIZE | .bar.transparent = $2" ;;
+      *) fail "transparent is true, false or toggle, not '$2'" ;;
+    esac
+    ;;
+  put)
+    place=$(where "${@:3}")
+    ask putBarWidget "$id" "$place"
+    echo "$id is on the bar"
+    ;;
+  remove)
+    (($# == 2)) || usage_error "remove takes a widget's id and nothing more"
+    ask setPluginEnabled "$id" false
+    echo "$id is off the bar"
+    ;;
+  move)
+    (($# > 2)) || usage_error "move needs a place: left, center, right, --before or --after"
+    place=$(where "${@:3}")
+    ask moveBarWidget "$id" "$place"
+    echo "$id is moved"
+    ;;
+  set)
+    (($# == 4)) || [[ $# == 5 && $5 == --json ]] || usage_error "set needs the option's name and its value, and --json for one that is JSON"
+    if (($# == 5)); then
+      value=$(jq -cn --argjson value "$4" '$value' 2>/dev/null) || fail "the value is no JSON: $4"
+    else
+      value=$(jq -cn --arg value "$4" '$value')
+    fi
+    ask setBarWidget "$id" "$3" "$value" "{}"
+    echo "$id's $3 is set"
+    ;;
   -h | --help | help | '') usage ;;
   *) usage_error "'$command' is no command; nova bar --help lists them" ;;
 esac

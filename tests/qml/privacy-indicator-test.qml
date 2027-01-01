@@ -114,7 +114,7 @@ ShellRoot {
     Privacy.defaultMic = liveMic
     Privacy.groups = []
     check("nothing in use: nothing shows, and it takes no room", [indicator.visible, indicator.implicitWidth], [false, 0])
-    check("  and the microphone is live, not lit", micLight(), [false, "Microphone live"])
+    check("  and the microphone is live, not lit", micLight(), [false, "Microphone on"])
 
     Privacy.groups = [link(mic, firefox)]
     check("an app records: the microphone's icon shows, urgent, naming it", shown(), [["\u{F036C}", "Microphone: Firefox", true]])
@@ -145,7 +145,7 @@ ShellRoot {
 
     Privacy.groups = [link(mic, meter)]
     check("a level meter is no use: nothing shows", [indicator.visible, indicator.implicitWidth], [false, 0])
-    check("  and the Microphone widget is not lit for it", micLight(), [false, "Microphone live"])
+    check("  and the Microphone widget is not lit for it", micLight(), [false, "Microphone on"])
 
     // The default microphone muted (the bar's click, a mic-mute key): the
     // device the recording comes from, here two objects for one.

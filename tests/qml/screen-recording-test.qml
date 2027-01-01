@@ -1,52 +1,35 @@
-// stub: bin/nova-session-pgrep nova-session-pgrep
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/bar/widgets" as Widgets
 import "plugins/menu" as Menu
 
-// The screen recording indicator, in two copies of the real Indicators.qml
-// on a fake bar, as on two screens, and the indicators' service, the real
-// RecorderSearch.qml, with nova-session-pgrep a stub. The service looks for
-// the recorder once for all the copies as they come; a refresh through one
-// copy looks once more, and a recorder found lights the indicator on both;
-// with the copies gone it rests. The menu's Stop Recording (MenuSource's
-// shellFacts) is what the service found once it has looked while held, and
-// bash's to answer before and after. A second look would start as the first
-// ends (asked again meanwhile), so "once" is counted when the first has
-// ended with nothing asked again and no look running.
+// Whether a screen recording runs, as the indicators' service finds it, with
+// a process of the test's own for the recorder: looked for as a bar holds
+// the service, and when told; the light goes out as the recorder ends,
+// however it does, with nobody telling. The menu's Stop Recording goes by
+// the same answer.
 ShellRoot {
   id: test
 
-  property Item stage: Item {}
-  property Widgets.RecorderSearch service: Widgets.RecorderSearch {}
-  property var copies: []
+  property QtObject copy: QtObject {}
+  property Widgets.RecorderSearch service: Widgets.RecorderSearch {
+    finder: ["sh", "-c", 'echo look >>"$HOME/looks"; pid=$(cat "$HOME/pids") && grep -q sleep /proc/$pid/cmdline && echo $pid']
+  }
   property Menu.MenuSource source: Menu.MenuSource {
     apps: null
-    shell: test.fakeBar.shell
+    shell: ({ serviceFor: id => id === "nova.indicators" ? test.service : null })
   }
 
-  property QtObject fakeBar: QtObject {
-    readonly property int thickness: 30
-    readonly property string fontFamily: "monospace"
-    readonly property color textColour: "white"
-    readonly property color urgent: "red"
-    readonly property bool textFades: false
-    readonly property bool peek: false
-    property QtObject tip: QtObject {
-      function ask(button, text) {}
-      function withdraw(button) {}
-    }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return id === "nova.indicators" ? test.service : null }
-    }
-    function listButton(button, on) {}
-    function run(command) {}
+  Waiter {
+    id: waiter
+    seconds: 8
   }
 
-  function check(name, got, want) {
-    const same = JSON.stringify(got) === JSON.stringify(want)
-    console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+  function same(got, want, what) {
+    const ok = JSON.stringify(got) === JSON.stringify(want)
+    console.log((ok ? "ok   " : "FAIL ") + what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
   function finish() {
@@ -54,89 +37,46 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
-  }
-
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
-  }
-
-  readonly property string home: Quickshell.env("HOME")
-
-  function calls() {
-    callsFile.reload()
-    return callsFile.text().split("\n").filter(line => line !== "")
+  function looks() {
+    lookFile.reload()
+    return lookFile.text().split("\n").length - 1
   }
 
   FileView {
-    id: callsFile
-    path: test.home + "/stub-calls"
+    id: lookFile
+    path: Quickshell.env("HOME") + "/looks"
     blockAllReads: true
     printErrors: false
   }
 
-  FileView {
-    id: recording
-    path: test.home + "/recording"
-    printErrors: false
-    onSaved: {
-      test.copies[1].refresh()
-      test.when(() => test.copies.every(copy => copy.order.length === 1) && test.calls().length === 2,
-        "refreshed through one copy, the service looks once more, and the indicator is lit on both", test.lit)
-    }
-  }
-
-  Component {
-    id: indicators
-    Widgets.Indicators { settings: ({ items: ["ScreenRecording"] }) }
+  Process {
+    id: recorder
+    command: ["sh", "-c", 'echo $$ >"$HOME/pids"; echo up; exec sleep 50']
+    stdout: SplitParser { onRead: test.started() }
   }
 
   Component.onCompleted: Qt.callLater(begin)
 
   function begin() {
-    copies = [indicators.createObject(stage, { bar: fakeBar }), indicators.createObject(stage, { bar: fakeBar })]
-    check("before the service has looked, the menu asks bash whether a recording runs", source.shellFacts().recording, null)
-    when(() => calls().length > 0 && !service.search.running && !service.askedAgain, "held, the service looks", held)
+    same([service.looked, source.shellFacts().recording], [false, null], "with no bar to show it nothing is looked for, and the menu looks by itself")
+    service.hold(copy)
+    waiter.when(() => service.looked, "it looks", () => {
+      same([service.found, source.shellFacts().recording], [false, false], "none runs, and the menu has no Stop Recording")
+      recorder.running = true
+    })
   }
 
-  function held() {
-    check("the copies hold the one service", service.holders.length, 2)
-    check("which looked once for both", calls(), ["nova-session-pgrep -f ^gpu-screen-recorder"])
-    check("nothing lit", copies.map(copy => copy.order.length), [0, 0])
-    check("and the menu has no Stop Recording, without asking bash", source.shellFacts().recording, false)
-    recording.setText("on\n")
-  }
-
-  function lit() {
-    check("lit, the menu has Stop Recording", source.shellFacts().recording, true)
-    for (const copy of copies) copy.destroy()
-    copies = []
-    when(() => service.holders.length === 0, "with the copies gone, the service rests", () => {
-      check("with the copies gone, the service rests", [service.holders.length, service.wanted], [0, false])
-      check("and the menu asks bash again", source.shellFacts().recording, null)
-      finish()
+  function started() {
+    service.look()
+    waiter.when(() => service.found, "a recorder is found", () => {
+      same([source.shellFacts().recording, looks()], [true, 2], "told of a recorder, it finds it with one look, and the menu has Stop Recording")
+      recorder.signal(9)
+      waiter.when(() => !service.found, "the light goes out", () => {
+        same(looks(), 3, "the recorder killed, the light goes out after one look more")
+        service.release(copy)
+        same([service.wanted, service.looked], [false, false], "with the last bar gone, it rests")
+        finish()
+      })
     })
   }
 }

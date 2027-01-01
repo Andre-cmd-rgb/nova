@@ -1,117 +1,119 @@
 import QtQuick
+import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import "BarModel.js" as BarModel
 
-// The bar's three sections in one window. The left one starts 8 px from
-// the bar's start, the right one ends 8 px from its end, and the centre
-// spans the whole bar beneath them: its anchor widget at the bar's middle,
-// the widgets before and after it to either side, or with no anchor all of
-// them centred as one run. A click on the bar's empty part does nothing:
-// see-through or solid is a setting (Settings → Menu Bar), never a gesture a
-// stray double click could flip.
+// One bar's three sections: the left one from its start, the right one to
+// its end, and the centre with its anchor widget, the clock, in the exact
+// middle. What is more than the screen has room for is fitted by
+// BarModel.fit. A widget dragged along the bar lands where the line shows; let
+// go off the bar, it stays where it was.
 Item {
-  id: sections
+  id: root
 
   required property Item bar
+  property string screenName: ""
 
-  readonly property var layout: bar.layout
-  // Where the centre's anchor is in it; -1 for none.
-  readonly property int anchorAt: BarModel.indexOfId(layout.center, bar.anchor)
-  readonly property bool anchored: anchorAt !== -1
+  readonly property int edge: Style.space(8)
+  readonly property var slots: bar.slots.filter(slot => slot.sections === root)
+  readonly property var fitted: {
+    const sizes = name => bar.layout[name].map(item => {
+      const slot = slots.find(slot => slot.key === item.key)
+      return { key: item.key, width: slot?.wants ?? 0, least: slot?.least ?? 0 }
+    })
+    return BarModel.fit(width, edge, sizes("left"), sizes("center"), sizes("right"),
+      bar.layout.center.findIndex(item => item.entry.id === bar.anchor))
+  }
 
-  anchors.fill: parent
+  // ------------------------------------------------- moving a widget
 
-  Item {
-    id: centre
+  readonly property bool movable: !!bar.shell?.registry
+  property Item dragged: null
+  // The widget it would land beside, and on which side of it.
+  property Item beside: null
+  property bool after: false
 
-    anchors.fill: parent
+  function take(slot) {
+    bar.tip.withdraw(bar.tip.target)
+    dragged = slot
+  }
 
-    HoverHandler {
-      onHoveredChanged: sections.bar.pointerOnCentre(hovered)
-      // Its screen unplugged, the bar is made anew with no leave.
-      Component.onDestruction: if (hovered) sections.bar.pointerOnCentre(false)
-    }
+  function follow(point) {
+    const at = mapFromItem(null, point.x, point.y)
+    const places = slots.filter(slot => slot !== dragged && slot.drawn)
+      .map(slot => ({ slot: slot, x: slot.mapToItem(root, 0, 0).x, width: slot.width }))
+    const place = contains(at) ? BarModel.dropPlace(places, at.x) : null
+    beside = place ? place.slot : null
+    after = !!place && place.after
+  }
 
-    Run {
-      section: "center"
-      shown: !sections.anchored
-      entries: sections.layout.center
-      anchors.centerIn: parent
-    }
+  function drop(slot) {
+    const place = beside ? { fromSection: slot.section, section: beside.section, [after ? "after" : "before"]: beside.widgetId } : null
+    beside = null
+    dragged = null
+    // Once the pointer is done with the slot, which may go with the move.
+    if (place) Qt.callLater((registry, id) => registry.move(id, place), bar.shell.registry, slot.widgetId)
+  }
 
-    Run {
-      section: "center"
-      shown: sections.anchored
-      entries: BarModel.before(sections.layout.center, sections.bar.anchor)
-      anchors.right: anchorPlace.left
-      anchors.verticalCenter: anchorPlace.verticalCenter
-    }
+  Rectangle {
+    visible: root.beside !== null
+    x: root.beside ? Math.round(root.beside.mapToItem(root, root.after ? root.beside.width : 0, 0).x - width / 2) : 0
+    y: Style.space(4)
+    z: 1
+    width: Style.space(2)
+    height: root.height - 2 * y
+    radius: width / 2
+    color: Commons.Color.accent
+  }
 
-    // Kept while the centre has an anchor, whatever else changes: the
-    // anchor's widget stays, its settings handed to it anew.
-    Loader {
-      id: anchorPlace
+  // ------------------------------------------------------ the sections
 
-      active: sections.anchored
-      anchors.centerIn: parent
-      sourceComponent: WidgetSlot {
-        bar: sections.bar
-        section: "center"
-        entry: sections.layout.center[sections.anchorAt]
+  component Run: Row {
+    id: run
+
+    required property string section
+
+    anchors.verticalCenter: parent.verticalCenter
+    z: root.dragged?.section === section ? 1 : 0
+
+    Repeater {
+      model: ScriptModel { values: root.bar.layout[run.section].map(item => item.key) }
+
+      WidgetSlot {
+        required property string modelData
+
+        bar: root.bar
+        sections: root
+        section: run.section
+        key: modelData
       }
-    }
-
-    Run {
-      section: "center"
-      shown: sections.anchored
-      entries: BarModel.after(sections.layout.center, sections.bar.anchor)
-      anchors.left: anchorPlace.right
-      anchors.verticalCenter: anchorPlace.verticalCenter
     }
   }
 
   Run {
     section: "left"
-    entries: sections.layout.left
-    anchors.left: parent.left
-    anchors.leftMargin: Style.space(8)
-    anchors.verticalCenter: parent.verticalCenter
+    x: root.edge
+  }
+
+  Run {
+    id: centre
+    section: "center"
+    x: root.fitted.x
+
+    HoverHandler {
+      // A bar unmapped under the pointer hears no leave.
+      enabled: root.visible
+      onHoveredChanged: {
+        if (hovered) root.bar.pointedCentre = centre
+        else if (root.bar.pointedCentre === centre) root.bar.pointedCentre = null
+      }
+    }
   }
 
   Run {
     section: "right"
-    entries: sections.layout.right
     anchors.right: parent.right
-    anchors.rightMargin: Style.space(8)
-    anchors.verticalCenter: parent.verticalCenter
-  }
-
-  // A run of widgets along the bar. One not shown builds none: the centre
-  // has a run for each way it can be laid out, and building both would run
-  // every widget in it twice.
-  component Run: Row {
-    id: run
-
-    property string section: ""
-    property var entries: []
-    property bool shown: true
-
-    visible: shown && entries.length > 0
-
-    // By <shown>, not by being visible: a run is not visible while its
-    // window is unmapped for a moment (Remap, after a scale change), and
-    // building every widget again for that lost what they held, an open
-    // panel among it.
-    Repeater {
-      model: run.shown ? run.entries : []
-
-      WidgetSlot {
-        required property var modelData
-
-        bar: sections.bar
-        section: run.section
-        entry: modelData
-      }
-    }
+    anchors.rightMargin: root.edge
   }
 }
