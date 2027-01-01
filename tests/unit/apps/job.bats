@@ -142,6 +142,11 @@ last() { tail -n 1 "$JOBS" | jq -r "$1"; }
   grep -qx 'pkexec /apply setup' "$CALLS"
   grep -qx 'refresh --force' "$CALLS"
   grep -q 'notify .*The App Center is ready' "$CALLS"
+  # Flathub out of reach: the apps of the repositories are there all the same.
+  stub nova-apps-refresh 'exit 1'
+  stub nova-apps-catalog 'echo catalog >>"$CALLS"'
+  nova-apps-job setup
+  grep -qx catalog "$CALLS"
 }
 
 @test "only what it is meant for" {

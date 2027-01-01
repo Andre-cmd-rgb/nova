@@ -215,7 +215,8 @@ case $kind:$action in
   repo:setup)
     apply setup
     say running -1 "Fetching the list of apps"
-    nova-apps-refresh --force >>"$LOG" 2>&1 || true
+    # Without Flathub there is still Arch's.
+    { nova-apps-refresh --force || nova-apps-catalog; } >>"$LOG" 2>&1 || true
     ;;
   repo:install | repo:remove) apply "$action" "$target" "${extras[@]}" ;;
   repo:update) fail "It is updated with the system." true ;;
