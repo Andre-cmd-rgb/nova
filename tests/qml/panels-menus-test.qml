@@ -298,6 +298,8 @@ ShellRoot {
     check("battery: no time of Nova's own yet, and none of UPower's in its place", panel.figures, [["Time left", "Not known yet"]])
     panel.facts = facts
     check("battery: what it is doing, and its figures", [panel.flow, panel.figures.map(pair => pair[0])], ["spending", ["Time left", "Using", "Battery size", "Charge cycles"]])
+    const limit = under(cardIn(surfaceOf(panel)), item => item.pressable === false && item.checked !== undefined)
+    check("battery: the charge limit is a switch, off", [limit.visible, limit.checked], [true, false])
     keys.stepped(0, 0)
     keys.stepped(1, 0)
     keys.activated(Qt.Key_Return)

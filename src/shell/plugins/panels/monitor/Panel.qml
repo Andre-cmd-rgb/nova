@@ -301,7 +301,7 @@ Panel {
           chosen: modelData.enabled
           // The last one on stays on.
           enabled: !modelData.enabled || display.lightCount > 1
-          opacity: enabled ? 1 : 0.5
+          opacity: enabled ? 1 : Style.disabledOpacity
           onClicked: display.flip(modelData)
         }
       }

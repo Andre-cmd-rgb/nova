@@ -61,7 +61,7 @@ Grid {
       foreground: Commons.Color.popups.text
       padX: Style.space(6)
       bordered: true
-      lit: index === grid.chosen
+      selected: index === grid.chosen
       hasCursor: grid.here && index === grid.at
       onImplicitWidthChanged: grid.measure()
       Component.onCompleted: grid.measure()
@@ -74,7 +74,6 @@ Grid {
 
       Accessible.role: Accessible.RadioButton
       Accessible.name: modelData.text
-      Accessible.checked: lit
       Accessible.onPressAction: grid.picked(index)
     }
   }
