@@ -15,6 +15,8 @@
 set -euo pipefail
 ((EUID != 0)) || export PATH=/usr/lib/nova/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
+# pkexec keeps the caller's, and what is kept here is read back as root.
+umask 022
 
 KEPT=${NOVA_BATTERY_LIMIT_KEPT:-/var/lib/nova/battery-limit}
 SELF=/usr/lib/nova/bin/nova-battery-limit
@@ -179,7 +181,8 @@ main() {
       ;;
     restore)
       kept=$(value "$KEPT")
-      [[ -n $kept && $kind != none ]] || return 0
+      # A file cut off by a crash is no limit.
+      [[ $kept =~ ^(on|off|[1-9][0-9]|100)$ && $kind != none ]] || return 0
       kept=$(fit "$kept")
       [[ $(limit) == "$kept" ]] || apply "$kept"
       return
