@@ -129,13 +129,26 @@ fake_icons() {
 
 @test "what makes the look is all locked, and each has a value of Nova's" {
   render tokyo-night
-  DCONF_PROFILE=/nova/ "$desktop/gtk" "$theme"
+  XCURSOR_THEME=Nova XCURSOR_SIZE=24 DCONF_PROFILE=/nova/ "$desktop/gtk" "$theme"
   {
     sed 's|^\[/\]|[org/gnome/desktop/interface]|' "$SCRATCH/dconf"
     cat "$desktop/dconf.d/defaults.ini"
   } | sed -nE 's/^\[(.*)\]$/@\1/p; s/^([a-z-]+)=.*/\1/p' |
-    awk '/^@/ { at = "/" substr($0, 2); next } { print at "/" $0 }' | sort |
+    awk '/^@/ { at = "/" substr($0, 2); next } { print at "/" $0 }' | sort -u |
     diff - <(grep '^/' "$desktop/dconf-locks.d/locks/look" | sort)
+}
+
+@test "GTK 3 apps draw the cursor somebody chose, in its size" {
+  export DCONF_PROFILE=/nova/
+  render tokyo-night
+  XCURSOR_THEME="Bibata Modern-Ice" XCURSOR_SIZE=32 "$desktop/gtk" "$theme"
+  grep -qxF "cursor-theme='Bibata Modern-Ice'" "$SCRATCH/dconf"
+  grep -qxF cursor-size=32 "$SCRATCH/dconf"
+  # A name no theme has would leave everything unset, and no name leaves it as it is.
+  : >"$SCRATCH/dconf"
+  XCURSOR_THEME="it's" XCURSOR_SIZE=big "$desktop/gtk" "$theme"
+  env -u XCURSOR_THEME -u XCURSOR_SIZE "$desktop/gtk" "$theme"
+  fails grep -q cursor "$SCRATCH/dconf"
 }
 
 @test "apps in a sandbox get the nearest of GNOME's accents" {
