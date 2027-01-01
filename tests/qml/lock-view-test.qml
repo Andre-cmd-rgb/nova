@@ -122,7 +122,7 @@ ShellRoot {
     id: files
     // A backdrop as wide for its height as a screen: dark on the left, white
     // on the right.
-    command: ["sh", "-c", "cd && { printf 'P6\\n16 9\\n255\\n'; for row in 1 2 3 4 5 6 7 8 9; do printf '%024d' 0; printf '\\377%.0s' $(seq 24); done; } >backdrop.ppm && echo '{\"keyboards\": [{\"capsLock\": false}, {\"capsLock\": true}]}' >devices.json"]
+    command: ["sh", "-c", "cd && { printf 'P6\\n16 9\\n255\\n'; for row in 1 2 3 4 5 6 7 8 9; do printf '%024d' 0; printf '\\377%.0s' $(seq 24); done; } >backdrop.ppm && { printf 'P6\\n# a mark\\n16 9\\n255\\n'; printf '%0117d' 0; printf '\\377%.0s' $(seq 6); printf '%0309d' 0; } >spot.ppm && { printf 'P6\\n# a mark\\n16 9\\n255\\n'; printf '%0408d' 0; printf '\\377%.0s' $(seq 24); } >edge.ppm && echo '{\"keyboards\": [{\"capsLock\": false}, {\"capsLock\": true}]}' >devices.json"]
     onExited: waiter.when(() => stage.width > 1000, "the window is up", test.bare)
   }
 
@@ -154,6 +154,10 @@ ShellRoot {
   function pictured(seen) {
     check(seen.black === 0 && seen.right - seen.left > 30, `the first frame has the backdrop (${Math.round(seen.left)}, ${Math.round(seen.right)})`)
     check(seen.right < 95, "a white one is shaded until the theme's light words read on it")
+    show({ backdrop: home + "/spot.ppm" })
+    check(view.shade > 0.5, "so is a dark one with a light spot where the words are")
+    show({ backdrop: home + "/edge.ppm" })
+    check(view.shade === 0.4, "but not one light only where there are none")
     show({ backdrop: home + "/backdrop.ppm", fadeIn: true })
     const content = find(item => item.parent === view && item.opacity === 0)
     check(content !== null, "a fade starts with nothing drawn")

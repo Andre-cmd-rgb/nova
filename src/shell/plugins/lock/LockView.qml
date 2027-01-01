@@ -85,8 +85,9 @@ Item {
     const bytes = probe.data()
     probe.path = ""
     // An empty buffer, a file that is not there, can't be read as bytes.
-    look(bytes && bytes.byteLength > 0 ? new Uint8Array(bytes) : [])
-    found = seen.length > 0 ? backdrop : ""
+    const there = bytes && bytes.byteLength > 0
+    look(there ? new Uint8Array(bytes) : [])
+    found = there ? backdrop : ""
   }
 
   FileView {
@@ -95,22 +96,29 @@ Item {
     printErrors: false
   }
 
+  // Some of the pixels (a PPM's, rows from the top) where the words are: in the
+  // middle third, from the clock to what is said under the field.
   function look(bytes) {
+    const head = /^P6\n(?:#.*\n)*(\d+) (\d+)\n/.exec(Array.from(bytes.slice(0, 5000), byte => String.fromCharCode(byte)).join(""))
+    const [width, height] = head ? [Number(head[1]), Number(head[2])] : [1, 1]
     const some = []
-    for (let i = bytes.length - 3; i > 0; i -= 3 * 307) {
+    const step = Math.min(307, Math.ceil(bytes.length / 3000))
+    for (let at = 0, i = bytes.length - 3; i > 0; at += step, i -= 3 * step) {
+      const across = (at % width) / width
+      const up = Math.floor(at / width) / height
+      if (head && (across < 0.33 || across > 0.67 || up < 0.35 || up > 0.9)) continue
       const colour = Qt.rgba(bytes[i] / 255, bytes[i + 1] / 255, bytes[i + 2] / 255, 1)
       some.push({ colour, light: Util.luminance(colour) })
     }
     seen = some.sort((a, b) => a.light - b.light)
   }
 
-  // Some of its pixels, dark to light, and the one the words are hardest to
-  // read on: nearly the lightest under light words, nearly the darkest under
-  // dark ones.
+  // Those, dark to light, and the one the words are hardest to read on: nearly
+  // the lightest under light words, nearly the darkest under dark ones.
   property var seen: []
   readonly property color behind: {
     const light = Util.luminance(Commons.Color.foreground) > Util.luminance(Commons.Color.background)
-    return seen.length > 0 ? seen[Math.floor(seen.length * (light ? 0.9 : 0.1))].colour : Commons.Color.background
+    return seen.length > 0 ? seen[Math.floor(seen.length * (light ? 0.97 : 0.03))].colour : Commons.Color.background
   }
 
   // How much of the theme's background goes over the backdrop, for the words
