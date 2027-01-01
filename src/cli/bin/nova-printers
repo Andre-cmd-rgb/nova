@@ -1,27 +1,16 @@
 #!/bin/bash
 
 # nova:summary=What Settings' Printers page and the session's printing notices ask CUPS
-# nova:args=list | detail <printer> | discover | drivers [make-and-model] | add <name> <uri> <driver> | remove <printer> | pause <printer> | resume <printer> | default <printer> | test-page <printer> | cancel <printer> <job> | option <printer> <media|sides|color> <value|default> | authenticate <printer> <job> | sign-in <printer> <job> | watch [user] | subscribe | admin
+# nova:args=list | detail <printer> | discover | drivers [make-and-model] | add <name> <uri> <driver> | remove <printer> | pause <printer> | resume <printer> | default <printer> | test-page <printer> | cancel <printer> <job> | option <printer> <media|sides|color> <value|default> | authenticate <printer> <job> | sign-in <printer> <job> | watch [user] | subscribe | follow | start | admin
 # nova:hidden=true
 
-# CUPS's own tools, one command each, and JSON on standard output for the
-# page to read (watch, for nova-sessiond, prints tab-separated lines: it
-# has no JSON to read). Nothing here is parsed by a shell or as JSON that a
-# printer or a device put there: names and device strings reach CUPS as one
-# argument each, jq takes them with --arg, and ipptool's test files hold
-# $ENV[...] where a value of theirs belongs, so a printer's name, a user's
-# password or a document's name is never part of a test file's text.
+# CUPS's own tools, one command each, and JSON on standard output (but for
+# watch, whose tab-separated lines are nova-sessiond's). A name from a printer
+# or a person is only ever one argument, a jq --arg, or an $ENV[...] of an
+# ipptool test file: never text that a shell or a parser reads.
 #
-# The server is the local socket, which is what lets CUPS know who asks (the
-# peer's credentials): adding and removing a printer, pausing it and looking
-# for devices are for the members of CUPS's SystemGroup, which is
-# "sys root wheel" on Arch (cups-files.conf, which only root reads: the page
-# has no way to ask CUPS beforehand, so the group's names are this file's
-# when it is readable, and Arch's otherwise). Sudo and polkit are not used.
-#
-# NOVA_PRINTERS_SERVER (an ipptool URI), NOVA_PRINTERS_CUPS_FILES and
-# NOVA_PRINTERS_TESTPAGE stand in for the socket, cups-files.conf and the
-# test page in the tests.
+# CUPS knows who asks by the local socket, and lets its SystemGroup administer
+# ("sys root wheel" on Arch): no password is asked for, but to turn it on.
 
 set -euo pipefail
 
@@ -37,7 +26,7 @@ die() {
 }
 
 usage() {
-  echo "Usage: nova-printers list | detail <printer> | discover | drivers [make-and-model] | add <name> <uri> <driver> | remove <printer> | pause <printer> | resume <printer> | default <printer> | test-page <printer> | cancel <printer> <job> | option <printer> <media|sides|color> <value|default> | authenticate <printer> <job> | sign-in <printer> <job> | watch [user] | subscribe | admin" >&2
+  echo "Usage: nova-printers list | detail <printer> | discover | drivers [make-and-model] | add <name> <uri> <driver> | remove <printer> | pause <printer> | resume <printer> | default <printer> | test-page <printer> | cancel <printer> <job> | option <printer> <media|sides|color> <value|default> | authenticate <printer> <job> | sign-in <printer> <job> | watch [user] | subscribe | follow | start | admin" >&2
   exit 2
 }
 
@@ -247,11 +236,29 @@ own_options() { # printer
 
 # ---- subcommands ----------------------------------------------------------------
 
+# service is "off" where CUPS is not on and nothing starts it (Arch leaves it
+# so): there are no printers to ask it for then.
 cmd_list() {
-  local printers
-  printers=$(printers_json)
-  jq -c --arg default "$(default_printer)" --argjson admin "$(admin_json)" \
-    '. + { default: $default, admin: $admin }' <<<"$printers"
+  local printers service=on
+  if ! printers=$(printers_json 2>/dev/null); then
+    ! systemctl is-active --quiet cups.socket cups.service 2>/dev/null || die "CUPS cannot be reached."
+    service=off printers='{"printers":[]}'
+  fi
+  jq -c --arg default "$(default_printer)" --argjson admin "$(admin_json)" --arg service "$service" \
+    '. + { default: $default, admin: $admin, service: $service }' <<<"$printers"
+}
+
+# CUPS on, now and at each start, as the first program to ask wakes it. One
+# password for all of it, which systemctl alone would ask for twice.
+cmd_start() {
+  if ((EUID == 0)); then exec systemctl enable --now cups.socket; fi
+  exec pkexec systemctl enable --now cups.socket
+}
+
+# A line each time something happens in CUPS, until it is stopped.
+cmd_follow() {
+  cmd_subscribe
+  exec dbus-monitor --system --profile "type='signal',interface='org.cups.cupsd.Notifier'" 2>/dev/null
 }
 
 # The levels of the inks, the paper sizes, the sides and the colour modes a
@@ -423,11 +430,10 @@ cmd_watch() {
       (.name as $p | .jobs[] | [ "job", ($p | clean), (.id | tostring), (.state | tostring), (.reasons | join(",") | clean), (.name | clean) ] | join("\t"))'
 }
 
-# CUPS says what happens (a job queued, a printer out of paper) to anyone
-# who has asked for it, over D-Bus (cups-notifier's dbus), and the one who
-# asked was system-config-printer's applet, which is gone: a subscription
-# of this user's, for a day at a time, renewed each time this runs. Nothing
-# is done while CUPS is not running, which a look would start.
+# CUPS says what happens (a job queued, a printer out of paper) over D-Bus once
+# someone has asked it to: a subscription of this user's, for a day, renewed
+# each time this runs. Nothing is done while CUPS is not running, which a look
+# would start.
 cmd_subscribe() {
   local answer id
   systemctl is-active --quiet cups.service 2>/dev/null || return 0
@@ -476,6 +482,8 @@ case $command in
   sign-in) (($# == 2)) || usage; cmd_sign_in "$1" "$2" ;;
   watch) (($# <= 1)) || usage; cmd_watch "${1:-}" ;;
   subscribe) (($# == 0)) || usage; cmd_subscribe ;;
+  follow) (($# == 0)) || usage; cmd_follow ;;
+  start) (($# == 0)) || usage; cmd_start ;;
   admin) (($# == 0)) || usage; admin_json ;;
   *) usage ;;
 esac

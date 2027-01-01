@@ -1,134 +1,144 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "DisplaysModel.js" as Model
 
-// Displays' page in Settings, over `nova monitor`: each display's resolution,
-// refresh rate, scale and rotation, where it sits next to the others, and
-// whether it is on. A change applies at once and goes back by itself unless
-// it is kept, so a mode a display cannot show, which leaves it black, undoes
-// itself. Kept, it is a rule after ~/.config/nova/hypr/monitors.lua's.
-//
-// The arrangement is drawn as the listing has it, and the listing is read
-// again as Hyprland says the displays changed (Panel's DisplaysWatch). Two
-// displays on drawn over each other are never drawn so: Hyprland never keeps
-// them so (data/hypr/displays.lua), so the listing caught a moment between
-// two, or went wrong. It is read again once, a second later; drawn once it
-// reads right; and if the read after still has them so, the page says it in
-// words instead.
+// Displays, over `nova monitor`: the arrangement, dragged into place, and the
+// settings of the display chosen in it. A change that could leave a display
+// black goes back by itself unless it is kept.
 Column {
   id: root
   spacing: Style.space(22)
 
-  // `nova monitor list --json`, as `nova-settings state` reads it.
-  property var listing: ({})
-  readonly property var displays: listing.displays || []
-  readonly property var pending: listing.pending || null
-  readonly property var enabledDisplays: displays.filter(function (d) { return d.enabled })
+  // `nova monitor list --json`.
+  property var info: ({})
+  property var run: null
+  property Item overlayParent: null
+
+  readonly property var displays: info.displays || []
+  readonly property var pending: info.pending || null
   readonly property var labels: Model.labels(displays)
+  readonly property var boxes: Model.arranged(displays)
+  // Whether `nova monitor` takes a display anywhere, or only in line with
+  // another's edge.
+  readonly property bool free: info.arrange === true
 
-  // A `nova monitor` command, which the window runs and then reads the state.
-  // <changes>: what it sets, by its path in what this view was given, which
-  // Settings shows at once (SettingsState); null for none.
-  signal command(var argv, var changes)
-  // The clock ran out and the change went back by itself: the window reads
-  // the state again.
-  signal expired()
-  // The listing has two displays over each other: the window reads the
-  // displays again.
-  signal reread()
+  // The display whose settings show.
+  property string chosen: ""
+  readonly property var d: Model.pick(displays, chosen) || ({})
+  readonly property bool on: d.enabled === true
+  readonly property int onCount: displays.filter(one => one.enabled).length
 
-  // The two displays on over each other in the listing, or null; whether the
-  // displays were read again for them, and the listing then; and whether
-  // the read again is long overdue.
-  readonly property var overlap: Model.overlap(enabledDisplays)
-  readonly property string overlapKey: overlap ? overlap.join("\n") : ""
-  property bool rechecked: false
-  property var recheckedListing: null
-  property bool overdue: false
-  // Still over each other in a listing read after the second read: said.
-  readonly property bool overlapStays: overlap !== null && rechecked && (listing !== recheckedListing || overdue)
-
-  function overlapSeen() {
-    rechecked = false
-    recheckedListing = null
-    overdue = false
-    giveUp.stop()
-    if (overlap) recheck.restart()
-    else recheck.stop()
+  function set(setting, values, changes) {
+    run(["nova-monitor", "set", d.name, setting].concat(values || []), changes || null)
   }
-  onOverlapKeyChanged: overlapSeen()
-  Component.onCompleted: overlapSeen()
 
-  // Kept as properties: tests/qml/displays-overlap-test.qml sees them run.
-  property Timer recheck: Timer {
+  // A change that leaves every display readable: kept, with no question.
+  function setKept(setting, values, changes) {
+    set(setting, values, changes)
+    keep()
+  }
+
+  function keep() {
+    if (pending === null) run(["nova-monitor", "keep"], null)
+  }
+
+  // Settings reads the page again after each command. Its own reread() fails
+  // a view that asks for it, as long as there is an OldViews.js.
+  function look() {
+    run(["true"], null)
+  }
+
+  // Display <name> where <landing> has it (DisplaysModel.land).
+  function place(name, landing) {
+    if (!landing || !landing.places) return
+    const changes = {}
+    displays.forEach((one, i) => {
+      if (!landing.places[one.name]) return
+      changes["displays." + i + ".x"] = landing.places[one.name].x
+      changes["displays." + i + ".y"] = landing.places[one.name].y
+    })
+    run(free ? ["nova-monitor", "arrange"].concat(Object.keys(landing.places).map(one => one + "=" + landing.places[one].x + "x" + landing.places[one].y))
+      : ["nova-monitor", "set", name, "position", landing.where, landing.other], changes)
+    keep()
+  }
+
+  // Hyprland never leaves one display over another: a listing that has them
+  // so was read between two, and is read again before it is drawn.
+  readonly property bool clash: Model.anyOver(boxes)
+  property int looks: 0
+  onClashChanged: looks = 0
+  Timer {
     interval: 1000
+    repeat: true
+    running: root.clash && root.looks < 2
     onTriggered: {
-      root.rechecked = true
-      root.recheckedListing = root.listing
-      root.giveUp.restart()
-      root.reread()
+      root.looks += 1
+      if (root.looks === 1) root.look()
     }
   }
-  property Timer giveUp: Timer {
-    interval: 3000
-    onTriggered: root.overdue = true
-  }
+
+  // ---- "Keep these display settings?"
 
   property real now: Date.now()
-  // The clock already reported run out, so a state that still shows it is
-  // not read again every second.
-  property real expiredAt: 0
-  readonly property int secondsLeft: pending ? Model.secondsLeft(pending.until, now) : 0
-
   onPendingChanged: now = Date.now()
-
   Timer {
     interval: 1000
     repeat: true
     running: root.pending !== null
     onTriggered: {
+      const was = root.now
       root.now = Date.now()
-      if (root.now / 1000 > root.pending.until + 1 && root.expiredAt !== root.pending.until) {
-        root.expiredAt = root.pending.until
-        root.expired()
-      }
+      // It went back by itself, and its reload of Hyprland is over.
+      const over = root.pending.until * 1000 + 1000
+      if (was <= over && root.now > over) root.look()
     }
   }
 
-  function set(display, setting, value, other) {
-    var argv = ["nova-monitor", "set", display.name, setting]
-    if (value !== undefined) argv.push(value)
-    if (other !== undefined) argv.push(other)
-    command(argv, null)
-  }
+  SettingsSheet {
+    id: question
+    parent: root.overlayParent
+    anchors.fill: parent
+    z: 100
+    opened: root.visible && root.pending !== null
+    onOpenedChanged: if (opened) goBack.forceActiveFocus()
+    onCanceled: root.run(["nova-monitor", "revert"], { pending: null })
 
-  Rectangle {
-    visible: root.pending !== null
-    width: parent.width
-    height: keep.implicitHeight + Style.space(24)
-    radius: Style.cornerRadius
-    color: Qt.alpha(Commons.Color.accent, 0.12)
-    border.width: 1
-    border.color: Qt.alpha(Commons.Color.accent, 0.4)
-
-    // settings-rows: a banner of its own, in the accent, while new display settings wait to be kept
-    Line {
-      id: keep
-      anchors.left: parent.left
+    Text {
+      width: parent.width
+      text: "Keep these display settings?"
+      textFormat: Text.PlainText
+      wrapMode: Text.WordWrap
+      color: Commons.Color.foreground
+      font.family: Style.font.family
+      font.pixelSize: Style.font.title
+    }
+    Caption {
+      width: parent.width
+      text: root.pending ? Model.countdown(Model.secondsLeft(root.pending.until, root.now)) : ""
+    }
+    Row {
       anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      anchors.margins: Style.space(14)
-      label: "Keep these display settings?"
-      detail: Model.countdown(root.secondsLeft)
-      Row {
-        spacing: Style.space(8)
-        Button { text: "Go Back"; bordered: true; onClicked: root.command(["nova-monitor", "revert"], null) }
-        Button { text: "Keep"; bordered: true; selected: true; onClicked: root.command(["nova-monitor", "keep"], null) }
-      }
+      spacing: Style.space(8)
+      Button { id: goBack; text: "Go Back"; bordered: true; tabStop: true; onClicked: question.canceled() }
+      Button { text: "Keep"; bordered: true; tabStop: true; onClicked: root.run(["nova-monitor", "keep"], { pending: null }) }
     }
   }
+
+  // ---- the lid: what closing it does, "" where there is none to close
+
+  property string lid: ""
+  onInfoChanged: if ((info.displays || []).some(one => one.internal)) lidReader.running = true
+  Process {
+    id: lidReader
+    command: ["nova-power-lid"]
+    stdout: StdioCollector { onStreamFinished: root.lid = text.trim() }
+  }
+
+  // ---- what shows
 
   Caption {
     width: parent.width
@@ -137,162 +147,277 @@ Column {
   }
 
   Section {
-    visible: root.enabledDisplays.length > 1
     title: "ARRANGEMENT"
-
-    Caption {
-      objectName: "arrangementNote"
-      width: parent.width
-      visible: root.overlap !== null
-      text: root.overlapStays ? Model.overlapText(root.labels, root.overlap) : "Reading the displays…"
-    }
+    visible: root.boxes.length > 1
 
     Item {
-      id: arrangement
-      visible: root.overlap === null
+      id: desk
+
+      // The display under the hand, where it is, and where it would land.
+      property string held: ""
+      property var landing: null
+      // How the boxes are drawn: still while one is held.
+      property var still: null
+      readonly property var view: still || Model.fit(root.boxes, width, height)
+      readonly property bool drawn: !root.clash || root.looks > 1
+
+      function hold(name) {
+        still = name === "" ? null : Model.fit(root.boxes, width, height, name)
+        held = name
+        landing = null
+      }
+
       width: parent.width
-      height: Style.space(140)
+      height: Style.space(240)
+
+      Caption {
+        anchors.centerIn: parent
+        visible: !desk.drawn
+        text: "Reading the displays…"
+      }
 
       Repeater {
-        objectName: "arrangementBoxes"
-        model: root.overlap === null ? Model.layout(root.enabledDisplays, arrangement.width, arrangement.height) : []
-        delegate: Rectangle {
-          id: screen
-          required property var modelData
-          // A hair apart, so two displays edge to edge read as two.
-          readonly property int hair: 1
-          x: modelData.x + hair
-          y: modelData.y + hair
-          width: Math.max(2, modelData.width - 2 * hair)
-          height: Math.max(2, modelData.height - 2 * hair)
-          radius: Style.smallRadius
-          color: Qt.alpha(Commons.Color.foreground, 0.06)
-          border.width: modelData.focused ? Style.chosenBorderWidth : 1
-          border.color: modelData.focused ? Commons.Color.accent : Qt.alpha(Commons.Color.foreground, 0.25)
+        model: ScriptModel { values: desk.drawn ? root.boxes.map(one => one.name) : [] }
 
-          Text {
+        delegate: CursorSurface {
+          id: box
+          required property string modelData
+          readonly property var at: root.boxes.find(one => one.name === modelData) || ({ x: 0, y: 0, w: 0, h: 0 })
+          readonly property var display: root.displays.find(one => one.name === modelData) || ({})
+          readonly property string port: " (" + modelData + ")"
+          readonly property string title: root.labels[modelData] || ""
+          readonly property bool isHeld: desk.held === modelData
+          readonly property bool isChosen: root.d.name === modelData
+          // Where in it the hand took hold, as a share of it, and where the
+          // hand is.
+          property point grip: Qt.point(0, 0)
+          property point hand: Qt.point(0, 0)
+          // It glides to a new place and size, but not to its first, nor
+          // behind the hand.
+          property bool shown: false
+          property bool glides: false
+          Timer { running: true; interval: 50; onTriggered: box.shown = box.glides = true }
+
+          // A hair apart, so that two edge to edge read as two.
+          x: isHeld ? Math.max(0, Math.min(desk.width - width, hand.x - grip.x * width)) : desk.view.x + at.x * desk.view.scale + 1
+          y: isHeld ? Math.max(0, Math.min(desk.height - height, hand.y - grip.y * height)) : desk.view.y + at.y * desk.view.scale + 1
+          z: isHeld ? 2 : 1
+          width: Math.max(2, at.w * desk.view.scale - 2)
+          height: Math.max(2, at.h * desk.view.scale - 2)
+          radius: Style.smallRadius
+          opacity: isHeld ? 0.8 : 1
+          restColor: Qt.alpha(Commons.Color.foreground, 0.08)
+          fillState: activeFocus ? "focus" : isChosen ? "selected" : pointer.containsMouse ? "hover-cursor" : ""
+          edgeState: activeFocus ? "focus" : isChosen ? "selected" : "normal"
+          fade: Style.motion.quick
+          Behavior on x { enabled: box.glides; NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
+          Behavior on y { enabled: box.glides; NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
+          Behavior on width { enabled: box.shown; NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
+          Behavior on height { enabled: box.shown; NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic } }
+
+          activeFocusOnTab: true
+          Accessible.role: Accessible.Button
+          Accessible.name: title + (isChosen ? ", chosen" : "")
+          Accessible.description: "The arrow keys move it"
+          Keys.onPressed: event => {
+            const where = { [Qt.Key_Left]: "left-of", [Qt.Key_Right]: "right-of", [Qt.Key_Up]: "above", [Qt.Key_Down]: "below" }[event.key]
+            if (where) root.place(modelData, Model.moved(root.boxes, modelData, where, root.free))
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) root.chosen = modelData
+            else return
+            event.accepted = true
+          }
+
+          Column {
             anchors.centerIn: parent
             width: parent.width - Style.space(8)
-            text: root.labels[screen.modelData.name] || screen.modelData.name
-            color: Commons.Color.foreground
-            font.family: Style.font.family
-            font.pixelSize: Style.font.bodySmall
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
+            spacing: Style.space(2)
+            Text {
+              width: parent.width
+              text: box.title.replace(box.port, "")
+              textFormat: Text.PlainText
+              horizontalAlignment: Text.AlignHCenter
+              wrapMode: Text.Wrap
+              maximumLineCount: box.height < Style.space(46) ? 1 : 2
+              elide: Text.ElideRight
+              color: Commons.Color.foreground
+              font.family: Style.font.family
+              font.pixelSize: Style.font.bodySmall
+            }
+            Caption {
+              width: parent.width
+              visible: text !== ""
+              text: [box.title.endsWith(box.port) ? box.modelData : "", box.display.main === true ? "Main" : ""].filter(Boolean).join("  ·  ")
+              horizontalAlignment: Text.AlignHCenter
+            }
           }
-        }
-      }
-    }
-  }
 
-  Repeater {
-    model: root.displays
+          MouseArea {
+            id: pointer
+            anchors.fill: parent
+            hoverEnabled: true
+            preventStealing: true
+            cursorShape: box.isHeld ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            onPressed: mouse => box.grip = Qt.point(mouse.x / width, mouse.y / height)
+            onPositionChanged: mouse => {
+              if (!pressed) return
+              if (!box.isHeld && Math.abs(mouse.x - box.grip.x * width) + Math.abs(mouse.y - box.grip.y * height) < Style.space(6)) return
+              box.hand = mapToItem(desk, mouse.x, mouse.y)
+              if (!box.isHeld) {
+                box.glides = false
+                desk.hold(box.modelData)
+              }
+              desk.landing = Model.land(root.boxes, box.modelData, (box.hand.x - desk.view.x) / desk.view.scale - box.grip.x * box.at.w,
+                (box.hand.y - desk.view.y) / desk.view.scale - box.grip.y * box.at.h, root.free)
+            }
+            onReleased: {
+              root.chosen = box.modelData
+              box.forceActiveFocus()
+              letGo(desk.landing)
+            }
+            onCanceled: letGo(null)
 
-    delegate: Section {
-      id: section
-      required property var modelData
-      readonly property var d: modelData
-      readonly property string resolution: d.width + "x" + d.height
-      readonly property var others: root.enabledDisplays.filter(function (o) { return o.name !== section.d.name })
-      // The display Position is next to, picked where there are several.
-      property string otherName: ""
-      readonly property var other: Model.pick(others, otherName)
-
-      width: root.width
-      title: (root.labels[d.name] || d.name).toUpperCase()
-
-      Toggle {
-        width: parent.width
-        visible: root.displays.length > 1
-        // Never the only display on.
-        enabled: !(section.d.enabled && root.enabledDisplays.length === 1)
-        opacity: enabled ? 1 : 0.5
-        label: "Use this display"
-        checked: section.d.enabled
-        onClicked: root.set(section.d, checked ? "off" : "on")
-      }
-
-      Line {
-        visible: section.d.enabled
-        label: "Resolution"
-        Dropdown {
-          options: Model.resolutions(section.d.modes)
-          value: section.resolution
-          onChanged: function (value) {
-            var mode = Model.modeAt(section.d.modes, value, section.d.refresh)
-            if (mode !== "" && value !== section.resolution) root.set(section.d, "mode", mode)
-          }
-        }
-      }
-
-      Line {
-        visible: section.d.enabled
-        label: "Refresh rate"
-        Dropdown {
-          id: rateChoice
-          readonly property string current: Model.rateValue(section.d.modes, section.resolution, section.d.refresh)
-          options: Model.rates(section.d.modes, section.resolution)
-          value: current
-          onChanged: function (value) { if (value !== rateChoice.current) root.set(section.d, "mode", value) }
-        }
-      }
-
-      Line {
-        visible: section.d.enabled
-        label: "Scale"
-        detail: "Looks like " + section.d.logicalWidth + "\u00a0×\u00a0" + section.d.logicalHeight
-        ButtonGroup {
-          id: scaleChoice
-          options: Model.scaleOptions(section.d.scales, section.d.scale)
-          value: Model.scaleValue(section.d.scales, section.d.scale)
-          onChanged: function (value) { if (value !== scaleChoice.value) root.set(section.d, "scale", value) }
-        }
-      }
-
-      Line {
-        visible: section.d.enabled
-        label: "Rotation"
-        ButtonGroup {
-          id: rotationChoice
-          options: Model.rotations
-          value: Model.rotation(section.d.transform)
-          onChanged: function (value) { if (value !== rotationChoice.value) root.set(section.d, "rotate", value) }
-        }
-      }
-
-      Line {
-        visible: section.d.enabled && section.other !== null
-        label: "Position"
-        detail: section.other ? "Next to " + (root.labels[section.other.name] || section.other.name) : ""
-        Row {
-          spacing: Style.space(8)
-          Dropdown {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: section.others.length > 1
-            options: section.others.map(function (o) { return { value: o.name, label: root.labels[o.name] || o.name } })
-            value: section.other ? section.other.name : ""
-            onChanged: function (value) { section.otherName = value }
-          }
-          ButtonGroup {
-            id: placeChoice
-            anchors.verticalCenter: parent.verticalCenter
-            options: Model.places
-            value: Model.relation(section.d, section.other)
-            onChanged: function (value) {
-              if (section.other && value !== placeChoice.value) root.set(section.d, "position", value, section.other.name)
+            function letGo(landing) {
+              if (!box.isHeld) return
+              box.glides = true
+              root.place(box.modelData, landing)
+              desk.hold("")
             }
           }
         }
       }
 
-      Line {
-        visible: section.d.saved
-        label: "Defaults"
-        Button { text: "Restore"; bordered: true; onClicked: root.command(["nova-monitor", "reset", section.d.name], null) }
+      // Where the one held lands.
+      Rectangle {
+        readonly property var at: root.boxes.find(one => one.name === desk.held) || null
+        visible: desk.landing !== null && at !== null
+        x: visible ? desk.view.x + desk.landing.x * desk.view.scale + 1 : 0
+        y: visible ? desk.view.y + desk.landing.y * desk.view.scale + 1 : 0
+        width: at ? at.w * desk.view.scale - 2 : 0
+        height: at ? at.h * desk.view.scale - 2 : 0
+        radius: Style.smallRadius
+        color: Qt.alpha(Commons.Color.accent, 0.12)
+        border.width: 1
+        border.color: Qt.alpha(Commons.Color.accent, 0.6)
       }
+    }
+  }
+
+  Section {
+    title: root.displays.length > 1 ? "SETTINGS" : (root.labels[root.d.name] || "").toUpperCase()
+    visible: root.displays.length > 0
+
+    Line {
+      label: "Display"
+      visible: root.displays.length > 1
+      Dropdown {
+        options: root.displays.map(one => ({ value: one.name, label: root.labels[one.name] }))
+        value: root.d.name || ""
+        onChanged: value => root.chosen = value
+      }
+    }
+
+    Toggle {
+      width: parent.width
+      // Never the only one on.
+      visible: root.displays.length > 1 && !(root.on && root.onCount === 1)
+      label: "Use this display"
+      checked: root.on
+      onClicked: root.set(checked ? "off" : "on")
+    }
+
+    Line {
+      label: "Use as"
+      visible: root.on && root.onCount > 1 && typeof root.d.mirror === "string"
+      Dropdown {
+        options: Model.uses(root.displays, root.d, root.labels)
+        value: root.d.mirror || (root.d.main ? "main" : "off")
+        onChanged: use => {
+          if (use === value) return
+          if (use !== "main" || root.d.main) root.set("mirror", [use === "main" ? "off" : use])
+          else root.set("main", [], root.displays.reduce((all, one, i) => Object.assign(all, { ["displays." + i + ".main"]: one === root.d }), {}))
+        }
+      }
+    }
+
+    Line {
+      label: "Resolution"
+      visible: root.on
+      Dropdown {
+        options: Model.resolutions(root.d.modes)
+        value: root.d.width + "x" + root.d.height
+        onChanged: value => {
+          const mode = Model.modeAt(root.d.modes, value, root.d.refresh)
+          if (mode !== "" && value !== root.d.width + "x" + root.d.height) root.set("mode", [mode])
+        }
+      }
+    }
+
+    Line {
+      id: rate
+      readonly property var rates: Model.rates(root.d.modes, root.d.width + "x" + root.d.height)
+      label: "Refresh rate"
+      visible: root.on
+      detail: rates.length < 2 ? Model.hz(root.d.refresh || 0) : ""
+      Dropdown {
+        visible: rate.rates.length > 1
+        options: rate.rates
+        value: Model.rateValue(root.d.modes, root.d.width + "x" + root.d.height, root.d.refresh)
+        onChanged: mode => { if (mode !== value) root.set("mode", [mode]) }
+      }
+    }
+
+    Line {
+      label: "Variable refresh rate"
+      visible: root.on && typeof root.d.vrr === "string"
+      ButtonGroup {
+        options: Model.vrrs
+        value: root.d.vrr || ""
+        onChanged: when => { if (when !== value) root.set("vrr", [when]) }
+      }
+    }
+
+    Line {
+      label: "Scale"
+      visible: root.on && !root.d.mirrorOf
+      detail: "Looks like " + root.d.logicalWidth + "\u00a0×\u00a0" + root.d.logicalHeight
+      ButtonGroup {
+        options: Model.scaleOptions(root.d.scales, root.d.scale)
+        value: Model.scaleValue(root.d.scales, root.d.scale)
+        onChanged: scale => { if (scale !== value) root.setKept("scale", [scale], { ["displays." + root.displays.indexOf(root.d) + ".scale"]: Number(scale) }) }
+      }
+    }
+
+    Line {
+      label: "Rotation"
+      visible: root.on
+      ButtonGroup {
+        options: Model.rotations
+        value: Model.rotation(root.d.transform)
+        onChanged: turn => { if (turn !== value) root.set("rotate", [turn]) }
+      }
+    }
+
+    Line {
+      label: "Closing the lid, plugged in"
+      visible: root.d.internal === true && (root.lid === "sleep" || root.lid === "lock")
+      ButtonGroup {
+        options: [{ value: "sleep", label: "Sleep" }, { value: "lock", label: "Lock, Keep Running" }]
+        value: root.lid
+        onChanged: does => {
+          if (does === value) return
+          root.lid = does
+          root.run(["nova-power-lid", does], null)
+        }
+      }
+    }
+
+    footer: Button {
+      anchors.right: parent.right
+      visible: root.d.saved === true
+      text: "Restore Defaults"
+      bordered: true
+      tabStop: true
+      onClicked: root.run(["nova-monitor", "reset", root.d.name], null)
     }
   }
 }

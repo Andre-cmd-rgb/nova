@@ -1,23 +1,23 @@
 #!/bin/bash
 
-# nova:summary=Keyboard and mouse: layouts, key repeat, pointer speed, scrolling and tapping
-# nova:args=[--json | layouts <layout[:variant]>... | switch <alts|alt-shift|ctrl-shift|none> | repeat <ms> <per-second> | speed <-1 to 1> | natural-scroll <mouse|touchpad> <on|off> | tap-to-click <on|off>]
+# nova:summary=Keyboard, mouse and touchpad: layouts, key repeat, Caps Lock, speed, scrolling and gestures
+# nova:args=[--json | layouts <layout[:variant]>... | switch <alts|alt-shift|ctrl-shift|none> | caps <caps-lock|ctrl|escape|compose|none> | repeat <ms> <per-second> | speed <mouse|touchpad> <-1 to 1> | natural-scroll <mouse|touchpad> <on|off> | acceleration <on|off> | primary-button <left|right> | tap-to-click <on|off> | right-click <two-fingers|corner> | swipe <3|4|off> | preview <layout[:variant]>]
 
 # What Settings → Keyboard & Mouse changes, and how it is kept. A change is
 # ~/.local/state/nova/input.json, written out as Hyprland settings in
 # toggles/hypr/input-settings.lua, which loads after ~/.config/nova/hypr/input.lua
-# and so wins over it for what was set here; Hyprland then reads its config
-# again, which applies it. With no arguments, what is in effect.
+# and so wins over it for what was set here. With no arguments, what is in
+# effect.
 #
 #   nova input layouts us de:nodeadkeys   US, then German without dead keys
 #   nova input switch alt-shift           Alt+Shift goes to the next layout
+#   nova input caps escape                Caps Lock is a second Escape
 #   nova input repeat 300 30              a held key repeats after 300 ms, 30 a second
-#   nova input speed -0.3                 a slower pointer
-#   nova input natural-scroll mouse on    a mouse wheel moves the page as fingers do
+#   nova input speed mouse -0.3           a slower mouse
 #   nova input tap-to-click off           only a press on the touchpad clicks
 #
-# Layouts and variants are xkb's: localectl list-x11-keymap-layouts lists
-# them, and localectl list-x11-keymap-variants <layout> a layout's variants.
+# localectl list-x11-keymap-layouts lists the layouts, and localectl
+# list-x11-keymap-variants <layout> a layout's variants.
 
 set -euo pipefail
 
@@ -25,96 +25,109 @@ STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 SAVED=$STATE_DIR/input.json
 RULES=$STATE_DIR/toggles/hypr/input-settings.lua
 XKB_RULES=${NOVA_XKB_RULES:-/usr/share/X11/xkb/rules/evdev.lst}
-# Where US is put ahead of a non-Latin first layout (chosen), and which
-# layouts those are (its NON_LATIN line).
-KEYBOARD=${NOVA_PATH:-/usr/share/nova}/default/hypr/keyboard.lua
+KEYSYMS=/usr/include/xkbcommon/xkbcommon-keysyms.h
+DEFAULTS=${NOVA_PATH:-/usr/share/nova}/default/hypr
+
+# The choices' names here and in Settings, and what xkb calls them.
+SWITCHES='{"alts": "grp:alts_toggle", "alt-shift": "grp:alt_shift_toggle", "ctrl-shift": "grp:ctrl_shift_toggle", "none": ""}'
+CAPS='{"caps-lock": "", "ctrl": "ctrl:nocaps", "escape": "caps:escape", "compose": "compose:caps", "none": "caps:none"}'
 
 die() {
   echo "nova-input: $*" >&2
   exit 1
 }
 
-# Its help, by the nova-cmd-help beside it (on PATH or not), beside the
-# file itself, whatever link or relative path ran it: how it is run, from
-# its nova:args line, and the comment under its nova: lines.
 help() {
   local self
   self=$(readlink -f -- "${BASH_SOURCE[0]}")
   "${self%/*}/nova-cmd-help" "$self"
 }
 
-# The keys that switch layouts, by the names Settings and this command use,
-# as xkb's options.
-SWITCHES='{"alts": "grp:alts_toggle", "alt-shift": "grp:alt_shift_toggle", "ctrl-shift": "grp:ctrl_shift_toggle", "none": ""}'
-
 saved() {
   jq -c 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}'
 }
 
-# The Lua for what is kept. Only the shapes this command writes are written
-# out; anything else in the file is left out, as Hyprland would run it.
+# The Lua for what is kept. Hyprland runs it, so only values of the shapes
+# this command writes get through.
 write_rules() {
   local tmp
-  mkdir -p "$(dirname "$RULES")"
+  mkdir -p "${RULES%/*}"
   tmp=$(mktemp "$RULES.XXXXXX")
   {
     echo "-- Written by nova input (Settings → Keyboard & Mouse) from $SAVED; changed there, not here."
-    jq -r --argjson switches "$SWITCHES" '
+    jq -r --argjson switches "$SWITCHES" --argjson caps "$CAPS" '
       def number($low; $high): type == "number" and . >= $low and . <= $high;
       def flag: type == "boolean";
+      def one($names): . as $name | ($name | type) == "string" and ($names | has($name));
       def words: "{ " + (map("\"" + . + "\"") | join(", ")) + " }";
-      (if (.repeat.delay | number(100; 2000)) and (.repeat.rate | number(1; 100))
-       then "hl.config({ input = { repeat_delay = \(.repeat.delay | floor), repeat_rate = \(.repeat.rate | floor) } })" else empty end),
-      (if .speed | number(-1; 1) then "hl.config({ input = { sensitivity = \(.speed) } })" else empty end),
-      (if .naturalScroll.mouse | flag then "hl.config({ input = { natural_scroll = \(.naturalScroll.mouse) } })" else empty end),
-      (if .naturalScroll.touchpad | flag then "hl.config({ input = { touchpad = { natural_scroll = \(.naturalScroll.touchpad) } } })" else empty end),
-      (if .tapToClick | flag then "hl.config({ input = { touchpad = { tap_to_click = \(.tapToClick) } } })" else empty end),
-      (if (.layouts | type) == "array" and (.layouts | length >= 1 and length <= 4)
-         and all(.layouts[]; type == "string" and test("^[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)?$"))
-       then (.layouts | map(split(":"))) as $pairs
-         | (.switch as $name | if ($name | type) == "string" and ($switches | has($name)) then "\"" + $switches[$name] + "\"" else "nil" end) as $switch
-         | "hl.config({ input = require(\"default.hypr.keyboard\").chosen(\($pairs | map(.[0]) | words), \($pairs | map(.[1] // "") | words), \($switch)) })"
-       else empty end)
+      def table: "{ " + join(", ") + " }";
+      [ (if (.repeat.delay | number(100; 2000)) and (.repeat.rate | number(1; 100))
+         then "repeat_delay = \(.repeat.delay | floor)", "repeat_rate = \(.repeat.rate | floor)" else empty end),
+        (.mouse.speed | select(number(-1; 1)) | "sensitivity = \(.)"),
+        (.mouse.acceleration | select(flag) | "accel_profile = \"\(if . then "adaptive" else "flat" end)\""),
+        (.mouse.natural | select(flag) | "natural_scroll = \(.)"),
+        (.mouse.leftHanded | select(flag) | "left_handed = \(.)"),
+        ([ (.touchpad.natural | select(flag) | "natural_scroll = \(.)"),
+           (.touchpad.tap | select(flag) | "tap_to_click = \(.)"),
+           (.touchpad.corner | select(flag) | "clickfinger_behavior = \(not)") ]
+         | select(length > 0) | "touchpad = " + table) ] as $input
+      # The mouse settings are every pointing device'\''s; the touchpad keeps its own.
+      | [ (.touchpad.speed | select(number(-1; 1)) | "sensitivity = \(.)"),
+          (.mouse.acceleration | select(. == false) | "accel_profile = \"adaptive\"") ] as $touchpad
+      | (select($input != []) | "hl.config({ input = \($input | table) })"),
+        (select($touchpad != []) | .touchpad.name | select(type == "string" and test("^[A-Za-z0-9 _./:()&+,-]+$"))
+         | "hl.device(\(["name = \"\(.)\""] + $touchpad | table))"),
+        (if (.layouts | type) == "array" and (.layouts | length >= 1 and length <= 4)
+           and all(.layouts[]; type == "string" and test("^[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)?$"))
+         then (.layouts | map(split(":"))) as $pairs
+           | (if .switch | one($switches) then "\"\($switches[.switch])\"" else "nil" end) as $switch
+           | "hl.config({ input = require(\"default.hypr.keyboard\").chosen(\($pairs | map(.[0]) | words), \($pairs | map(.[1] // "") | words), \($switch)) })"
+         else empty end),
+        (select(.caps | one($caps)) | "local options = {\(($caps[.caps] | select(. != "") | "\"\(.)\"") // "")}
+for option in tostring(hl.get_config(\"input.kb_options\") or \"\"):gmatch(\"[^,]+\") do
+  if not option:match(\"^caps:\") and not option:match(\"^ctrl:%a*caps$\") and option ~= \"compose:caps\" then options[#options + 1] = option end
+end
+hl.config({ input = { kb_options = table.concat(options, \",\") } })"),
+        (.touchpad.swipe | select(. == 0 or . == 3 or . == 4) | "if nova.swipe then nova.swipe(\(.)) end")
     ' "$SAVED"
   } >"$tmp"
   mv "$tmp" "$RULES"
 }
 
 # <program>, jq with its options after it, run on what is kept; kept, written
-# out, and applied.
-#
-# One change at a time: another read between this one's read and its write
-# would be lost. A Hyprland that cannot be told (none running, as on a
-# console) reads it all the same as it starts.
+# out, and applied. One at a time: a change between another's read and its
+# write would be lost.
 change() { # program [jq option...]
-  local program=$1 next tmp held
+  local program=$1 tmp held
   shift
   mkdir -p "$STATE_DIR"
   exec {held}>>"${XDG_RUNTIME_DIR:-$STATE_DIR}/nova-input.lock"
   flock -w 10 "$held" || die "another change is still being made; try again"
-  next=$(saved | jq -c "$program" "$@")
   tmp=$(mktemp "$SAVED.XXXXXX")
-  printf '%s\n' "$next" >"$tmp"
+  saved | jq -c "$program" "$@" >"$tmp"
   mv "$tmp" "$SAVED"
   write_rules
   exec {held}>&-
   reload_hyprland >/dev/null 2>&1 || echo "nova-input: kept; Hyprland takes it as it starts" >&2
 }
 
-# Hyprland reads its config again: the one this session names, or from a
-# text console, which names none, the first one running.
+# From a text console, which names no Hyprland, the first one running.
 reload_hyprland() {
-  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-    hyprctl reload
-  else
-    hyprctl -i 0 reload
-  fi
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then hyprctl reload; else hyprctl -i 0 reload; fi
 }
 
-# The layouts keyboard.lua counts as non-Latin, a word each.
+# The layouts keyboard.lua puts US ahead of, a word each.
 non_latin() {
-  sed -n 's/^local NON_LATIN = "\(.*\)"$/\1/p' "$KEYBOARD" 2>/dev/null || true
+  sed -n 's/^local NON_LATIN = "\(.*\)"$/\1/p' "$DEFAULTS/keyboard.lua" 2>/dev/null || true
 }
+
+# How many fingers swipe between workspaces as Nova comes; nothing where its
+# input.lua has no nova.swipe to change that with.
+swipe_default() {
+  sed -n 's/^nova\.swipe(\([034]\))$/\1/p' "$DEFAULTS/input.lua" 2>/dev/null || true
+}
+
+touchpad_name() { nova-hw-touchpad 2>/dev/null || true; }
 
 # Whether xkb has <layout>, or <variant> of it.
 known() { # layout [variant]
@@ -125,47 +138,52 @@ known() { # layout [variant]
     END { exit !found }' "$XKB_RULES"
 }
 
-on_off() { # word
-  case $1 in
-    on) echo true ;;
-    off) echo false ;;
-    *) return 1 ;;
-  esac
+need_layout() { # layout[:variant]
+  [[ $1 =~ ^([A-Za-z0-9_-]+)(:([A-Za-z0-9_-]+))?$ ]] || die "no layout '$1'"
+  known "${BASH_REMATCH[1]}" || die "xkb has no layout '${BASH_REMATCH[1]}'; localectl list-x11-keymap-layouts lists them"
+  [[ -z ${BASH_REMATCH[3]} ]] || known "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" ||
+    die "xkb has no variant '${BASH_REMATCH[3]}' of '${BASH_REMATCH[1]}'; localectl list-x11-keymap-variants ${BASH_REMATCH[1]} lists them"
 }
 
-# What is in effect: Hyprland's settings as it has them now, else what is
-# kept here, else Nova's; whether there is a touchpad; and the layouts
-# keyboard.lua puts US ahead of, for Settings to do as it does.
+# What is in effect: Hyprland's settings as it has them, else what is kept
+# here, else Nova's. touchpad is null on a computer without one.
 cmd_json() {
-  local live touchpad=false option asked=()
-  for option in kb_layout kb_variant kb_options repeat_delay repeat_rate sensitivity natural_scroll touchpad:natural_scroll touchpad:tap_to_click; do
+  local live option asked=()
+  for option in kb_layout kb_variant kb_options repeat_delay repeat_rate sensitivity accel_profile left_handed natural_scroll \
+    touchpad:natural_scroll touchpad:tap_to_click touchpad:clickfinger_behavior; do
     asked+=("getoption input:$option")
   done
   live=$(IFS=';' && hyprctl -j --batch "${asked[*]}" 2>/dev/null |
-    jq -sc 'map({key: .option, value: (if has("str") then .str elif has("int") then .int elif has("float") then .float else .bool end)}) | from_entries' 2>/dev/null) ||
-    live='{}'
+    jq -sc 'map({key: .option | ltrimstr("input:"), value: (if has("str") then .str elif has("int") then .int elif has("float") then .float else .bool end)}) | from_entries' 2>/dev/null) || live=''
   [[ -n $live ]] || live='{}'
-  nova-hw-touchpad >/dev/null 2>&1 && touchpad=true
-  jq -nc --argjson live "$live" --argjson saved "$(saved)" --argjson switches "$SWITCHES" --argjson touchpad "$touchpad" \
-    --arg nonLatin "$(non_latin)" '
+  jq -nc --argjson live "$live" --argjson saved "$(saved)" --argjson switches "$SWITCHES" --argjson caps "$CAPS" \
+    --arg touchpad "$(touchpad_name)" --arg swipe "$(swipe_default)" --arg nonLatin "$(non_latin)" '
     def either($key; $kept; $kind; $fallback): if $live | has($key) then $live[$key] elif ($kept | type) == $kind then $kept else $fallback end;
-    ($live["input:kb_layout"] // "" | split(",")) as $layouts
-    | ($live["input:kb_variant"] // "" | split(",")) as $variants
+    def name($names; $fallback): . as $on | $names | to_entries | map(select(.value == $on)) | first.key // $fallback;
+    def hundredths: . * 100 | round / 100;
+    ($live.kb_variant // "" | split(",")) as $variants
+    | ($live.kb_options // "" | split(",")) as $options
+    | either("sensitivity"; $saved.mouse.speed; "number"; 0) as $speed
     | {
-        layouts: (if $live | has("input:kb_layout")
-                  then [range($layouts | length) as $i | $layouts[$i] + (if ($variants[$i] // "") != "" then ":" + $variants[$i] else "" end)]
+        layouts: (if $live.kb_layout then $live.kb_layout | split(",") | to_entries
+                    | map(.value + (if ($variants[.key] // "") != "" then ":" + $variants[.key] else "" end))
                   elif ($saved.layouts | type) == "array" then $saved.layouts else [] end),
-        switch: (if $live | has("input:kb_options")
-                 then ($live["input:kb_options"] | split(",") | map(select(startswith("grp:"))) | first // "") as $on
-                   | ($switches | to_entries | map(select(.value == $on)) | first.key // "other")
+        switch: (if $live.kb_options then $options | map(select(startswith("grp:"))) | first // "" | name($switches; "other")
                  else $saved.switch // "none" end),
-        repeat: {delay: either("input:repeat_delay"; $saved.repeat.delay; "number"; 250),
-                 rate: either("input:repeat_rate"; $saved.repeat.rate; "number"; 40)},
-        speed: (either("input:sensitivity"; $saved.speed; "number"; 0) * 100 | round / 100),
-        naturalScroll: {mouse: either("input:natural_scroll"; $saved.naturalScroll.mouse; "boolean"; false),
-                        touchpad: either("input:touchpad:natural_scroll"; $saved.naturalScroll.touchpad; "boolean"; true)},
-        tapToClick: either("input:touchpad:tap_to_click"; $saved.tapToClick; "boolean"; true),
-        touchpad: $touchpad,
+        caps: (if $live.kb_options then $options | map(select(test("^caps:|^ctrl:[a-z]*caps$|^compose:caps$"))) | first // "" | name($caps; "other")
+               else $saved.caps // "caps-lock" end),
+        repeat: {delay: either("repeat_delay"; $saved.repeat.delay; "number"; 250),
+                 rate: either("repeat_rate"; $saved.repeat.rate; "number"; 40)},
+        mouse: {speed: ($speed | hundredths),
+                acceleration: (if $live | has("accel_profile") then $live.accel_profile != "flat" else $saved.mouse.acceleration != false end),
+                natural: either("natural_scroll"; $saved.mouse.natural; "boolean"; false),
+                leftHanded: either("left_handed"; $saved.mouse.leftHanded; "boolean"; false)},
+        touchpad: (if $touchpad == "" then null else {
+                speed: ($saved.touchpad.speed // $speed | hundredths),
+                natural: either("touchpad:natural_scroll"; $saved.touchpad.natural; "boolean"; true),
+                tap: either("touchpad:tap_to_click"; $saved.touchpad.tap; "boolean"; true),
+                corner: (if $live | has("touchpad:clickfinger_behavior") then $live["touchpad:clickfinger_behavior"] | not else $saved.touchpad.corner == true end),
+                swipe: (if $swipe == "" then null else $saved.touchpad.swipe // ($swipe | tonumber) end)} end),
         nonLatin: ($nonLatin | split(" ") | map(select(. != "")))
       }'
 }
@@ -174,34 +192,37 @@ cmd_show() {
   cmd_json | jq -r '
     def onoff: if . then "on" else "off" end;
     "Layouts: \(.layouts | join(", ") | if . == "" then "none known" else . end), switched with \(.switch)",
+    "Caps Lock: \(.caps)",
     "Key repeat: after \(.repeat.delay) ms, \(.repeat.rate) a second",
-    "Pointer speed: \(.speed)",
-    "Natural scrolling: mouse \(.naturalScroll.mouse | onoff), touchpad \(.naturalScroll.touchpad | onoff)",
-    "Tap to click: \(.tapToClick | onoff)"'
+    (.mouse | "Mouse: speed \(.speed), acceleration \(.acceleration | onoff), natural scrolling \(.natural | onoff), primary button \(if .leftHanded then "right" else "left" end)"),
+    (.touchpad | objects | "Touchpad: speed \(.speed), natural scrolling \(.natural | onoff), tap to click \(.tap | onoff), right click \(if .corner then "corner" else "two-fingers" end), swipe \(if .swipe == 0 then "off" else .swipe // "off" end)")'
 }
 
 cmd_layouts() {
-  local word
+  local word first
   (($# >= 1 && $# <= 4)) || die "one layout to four: nova input layouts us de:nodeadkeys"
-  for word in "$@"; do
-    [[ $word =~ ^([A-Za-z0-9_-]+)(:([A-Za-z0-9_-]+))?$ ]] || die "no layout '$word'"
-    known "${BASH_REMATCH[1]}" || die "xkb has no layout '${BASH_REMATCH[1]}'; localectl list-x11-keymap-layouts lists them"
-    [[ -z ${BASH_REMATCH[3]} ]] || known "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" ||
-      die "xkb has no variant '${BASH_REMATCH[3]}' of '${BASH_REMATCH[1]}'; localectl list-x11-keymap-variants ${BASH_REMATCH[1]} lists them"
-  done
+  for word in "$@"; do need_layout "$word"; done
   [[ $(printf '%s\n' "$@" | sort | uniq -d) == "" ]] || die "a layout is named twice"
-  # xkb's four at most is with the US that a non-Latin first one gets ahead
-  # of it, when there is none among them to move up.
-  if [[ $# == 4 && " $(non_latin) " == *" ${1%%:*} "* ]]; then
-    for word in "$@"; do [[ ${word%%:*} != us ]] || break; done
-    [[ ${word%%:*} == us ]] || die "${1%%:*} first gets US ahead of it, and xkb takes four layouts at most: name three, or US among the four"
+  # The US that keyboard.lua puts ahead of a non-Latin first one is one of xkb's four.
+  first=${1%%:*}
+  if [[ $# == 4 && " $(non_latin) " == *" $first "* && " ${*%%:*} " != *" us "* ]]; then
+    die "$first first gets US ahead of it, and xkb takes four layouts at most: name three, or US among the four"
   fi
   change '.layouts = $ARGS.positional' --args "$@"
 }
 
+named() { # names word what
+  jq -e --arg name "$2" 'has($name)' <<<"$1" >/dev/null || die "$3 takes $(jq -r 'keys_unsorted | .[:-1] + ["or " + .[-1]] | join(", ")' <<<"$1")"
+}
+
 cmd_switch() {
-  jq -e --arg name "${1:-}" 'has($name)' <<<"$SWITCHES" >/dev/null || die "switch takes alts, alt-shift, ctrl-shift or none"
+  named "$SWITCHES" "${1:-}" switch
   change '.switch = $name' --arg name "$1"
+}
+
+cmd_caps() {
+  named "$CAPS" "${1:-}" caps
+  change '.caps = $name' --arg name "$1"
 }
 
 cmd_repeat() {
@@ -210,21 +231,81 @@ cmd_repeat() {
   change '.repeat = {delay: $delay, rate: $rate}' --argjson delay "$((10#$1))" --argjson rate "$((10#$2))"
 }
 
+# Hyprland's own speed is every pointing device's, the touchpad's too: with
+# one there, its speed as it was is kept for it alone.
 cmd_speed() {
-  [[ ${1:-} =~ ^-?(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$ ]] || die "speed takes -1 (slowest) to 1 (fastest), 0 as the device comes"
-  change '.speed = ($speed | tonumber | . * 100 | round / 100)' --arg speed "$1"
+  local name
+  [[ ${1:-} == mouse || ${1:-} == touchpad ]] && [[ ${2:-} =~ ^-?(0(\.[0-9]{1,2})?|1(\.0{1,2})?)$ ]] ||
+    die "speed takes mouse or touchpad, and -1 (slowest) to 1 (fastest), 0 as the device comes"
+  name=$(touchpad_name)
+  [[ $1 == mouse || -n $name ]] || die "there is no touchpad"
+  change '(if $name != "" then .touchpad.name = $name | .touchpad.speed //= $before else . end) | .[$device].speed = $speed' \
+    --arg device "$1" --argjson speed "$(jq -n "${2} * 100 | round / 100")" --arg name "$name" --argjson before "$(cmd_json | jq '.touchpad.speed // 0')"
+}
+
+# A setting that is on or off: where it is kept, and its two words there.
+cmd_flag() { # path off-word on-word word usage
+  local on
+  case $4 in
+    "$2") on=false ;;
+    "$3") on=true ;;
+    *) die "$5" ;;
+  esac
+  change 'setpath($path | split("."); $on) | if $name != "" then .touchpad.name = $name else . end' --arg path "$1" --argjson on "$on" --arg name "$(touchpad_name)"
 }
 
 cmd_natural_scroll() {
-  local on
-  [[ ${1:-} == mouse || ${1:-} == touchpad ]] && on=$(on_off "${2:-}") || die "natural-scroll takes mouse or touchpad, and on or off"
-  change '.naturalScroll[$device] = $on' --arg device "$1" --argjson on "$on"
+  [[ ${1:-} == mouse || ${1:-} == touchpad ]] || die "natural-scroll takes mouse or touchpad, and on or off"
+  cmd_flag "$1.natural" off on "${2:-}" "natural-scroll takes mouse or touchpad, and on or off"
 }
 
-cmd_tap_to_click() {
-  local on
-  on=$(on_off "${1:-}") || die "tap-to-click takes on or off"
-  change '.tapToClick = $on' --argjson on "$on"
+cmd_swipe() {
+  [[ ${1:-} =~ ^(3|4|off)$ ]] || die "swipe takes 3 or 4 fingers, or off"
+  [[ -n $(swipe_default) ]] || die "this version of Nova's Hyprland settings cannot change the swipe"
+  change '.touchpad.swipe = $fingers' --argjson fingers "${1/off/0}"
+}
+
+# The characters a layout types, for Settings to draw it: the four rows of a
+# keyboard, each key's alone and with Shift, as JSON. xkb's names for them
+# are in libxkbcommon's own header.
+cmd_preview() {
+  need_layout "${1:-}"
+  local layout=${1%%:*} variant=''
+  [[ $1 != *:* ]] || variant=${1#*:}
+  xkbcli compile-keymap --layout "$layout" --variant "$variant" 2>/dev/null | awk '
+    BEGIN {
+      split("grave 0060 acute 00b4 circumflex 005e tilde 007e diaeresis 00a8 abovering 02da caron 02c7 cedilla 00b8 breve 02d8 macron 00af ogonek 02db doubleacute 02dd abovedot 02d9 belowdot 002e", dead, " ")
+      for (i = 1; i in dead; i += 2) dead_code["dead_" dead[i]] = dead[i + 1]
+    }
+    FNR == NR {
+      if ($1 != "#define") next
+      value[substr($2, 9)] = $3
+      if (match($0, /U\+[0-9A-F]+/)) code[$3] = substr($0, RSTART + 2, RLENGTH - 2)
+      next
+    }
+    function typed(name) {
+      gsub(/[ \t]/, "", name)
+      if (name ~ /^U[0-9A-F]+$/) name = substr(name, 2)
+      else if (name ~ /^dead_/) name = dead_code[name]
+      else name = code[value[name]]
+      return length(name) == 4 ? "\"\\u" name "\"" : "\"\""
+    }
+    match($0, /key <[A-Z0-9]+>/) { key = substr($0, RSTART + 5, RLENGTH - 6) }
+    key != "" && match($0, /\[[ \t]+[^]]*\]/) {
+      n = split(substr($0, RSTART + 1, RLENGTH - 2), symbols, ",")
+      types[key] = "[" typed(symbols[1]) "," (n > 1 ? typed(symbols[2]) : "\"\"") "]"
+      key = ""
+    }
+    END {
+      split("TLDE AE01 AE02 AE03 AE04 AE05 AE06 AE07 AE08 AE09 AE10 AE11 AE12/AD01 AD02 AD03 AD04 AD05 AD06 AD07 AD08 AD09 AD10 AD11 AD12/AC01 AC02 AC03 AC04 AC05 AC06 AC07 AC08 AC09 AC10 AC11 BKSL/LSGT AB01 AB02 AB03 AB04 AB05 AB06 AB07 AB08 AB09 AB10", rows, "/")
+      for (r = 1; r <= 4; r++) {
+        printf "%s[", r == 1 ? "[" : ","
+        n = split(rows[r], keys, " ")
+        for (k = 1; k <= n; k++) printf "%s%s", k == 1 ? "" : ",", keys[k] in types ? types[keys[k]] : "[\"\",\"\"]"
+        printf "]"
+      }
+      print "]"
+    }' "$KEYSYMS" -
 }
 
 main() {
@@ -233,10 +314,16 @@ main() {
     --json) cmd_json ;;
     layouts) cmd_layouts "${@:2}" ;;
     switch) cmd_switch "${@:2}" ;;
+    caps) cmd_caps "${@:2}" ;;
     repeat) cmd_repeat "${@:2}" ;;
     speed) cmd_speed "${@:2}" ;;
     natural-scroll) cmd_natural_scroll "${@:2}" ;;
-    tap-to-click) cmd_tap_to_click "${@:2}" ;;
+    acceleration) cmd_flag mouse.acceleration off on "${2:-}" "acceleration takes on or off" ;;
+    primary-button) cmd_flag mouse.leftHanded left right "${2:-}" "primary-button takes left or right" ;;
+    tap-to-click) cmd_flag touchpad.tap off on "${2:-}" "tap-to-click takes on or off" ;;
+    right-click) cmd_flag touchpad.corner two-fingers corner "${2:-}" "right-click takes two-fingers or corner" ;;
+    swipe) cmd_swipe "${@:2}" ;;
+    preview) cmd_preview "${@:2}" ;;
     -h | --help | help) help ;;
     *)
       echo "nova-input: no command '$1'; try nova input --help" >&2

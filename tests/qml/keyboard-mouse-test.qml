@@ -21,12 +21,12 @@ ShellRoot {
     // As evdev.lst has them, a model and an option around them.
     const listing = [
       "! model", "  pc105           Generic 105-key PC", "",
-      "! layout", "  us              English (US)", "  de              German", "  ru              Russian", "",
+      "! layout", "  us              English (US)", "  de              German", "  ru              Russian", "  custom          A user-defined custom Layout", "",
       "! variant", "  intl            us: English (US, intl., with dead keys)", "  nodeadkeys      de: German (no dead keys)", "",
       "! option", "  grp:alts_toggle      Both Alts together", ""
     ].join("\n")
     const known = Model.layouts(listing)
-    check(same(known.map(k => k.value), ["us", "us:intl", "de", "de:nodeadkeys", "ru"]), "layouts and variants, by name, and no model or option: " + known.map(k => k.value))
+    check(same(known.map(k => k.value), ["us", "us:intl", "de", "de:nodeadkeys", "ru"]), "layouts and variants, by name, and no model, option or empty custom one: " + known.map(k => k.value))
     check(known[3].name === "German (no dead keys)", "a variant by its own name")
     check(Model.layouts("").length === 0 && Model.layouts(undefined).length === 0, "no list, no layouts")
 
@@ -54,6 +54,8 @@ ShellRoot {
 
     check(same(Model.switches("alts").map(s => s.value), ["alts", "alt-shift", "ctrl-shift", "none"]), "the keys Settings offers")
     check(Model.switches("other").slice(-1)[0].label === "Custom", "and one of the user's own, as Custom")
+
+    check(Model.caps("ctrl").length === 5 && Model.caps("other").slice(-1)[0].value === "other", "what Caps Lock does, and Custom for one of the user's own")
 
     check(Model.speedText(0) === "Normal" && Model.speedText(0.04) === "Normal" && Model.speedText(-0.3) === "Slower" && Model.speedText(1) === "Faster", "the pointer's speed in words")
 

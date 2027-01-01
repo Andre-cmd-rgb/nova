@@ -21,7 +21,7 @@ setup() {
   for tool in lpadmin cupsenable cupsdisable cupsaccept lp cancel lpoptions lpinfo; do
     stub "$tool" ''
   done
-  groups_are 'andre wheel'
+  groups_are 'kim wheel'
   quiet lpstat 'echo "system default destination: Office"'
   cat >"$SCRATCH/bin/ipptool" <<'EOF'
 #!/bin/bash
@@ -60,9 +60,9 @@ quiet() { # name body
   chmod +x "$SCRATCH/bin/$1"
 }
 
-# id: the login, andre, and <groups> as his.
+# id: the login, kim, and <groups> as theirs.
 groups_are() { # groups
-  quiet id "if [[ \$1 == -un ]]; then echo andre; else echo '$1'; fi"
+  quiet id "if [[ \$1 == -un ]]; then echo kim; else echo '$1'; fi"
 }
 
 calls() { cat "$CALLS" 2>/dev/null || true; }
@@ -107,6 +107,7 @@ two_printers() {
   [ "$(jq -r '.printers | map(.name) | join(",")' <<<"$output")" = "Office,Hall" ]
   [ "$(jq -r '.default' <<<"$output")" = Office ]
   [ "$(jq -r '.admin.allowed' <<<"$output")" = true ]
+  [ "$(jq -r '.service' <<<"$output")" = on ]
   [ "$(jq -c '.printers[0].reasons' <<<"$output")" = '["media-empty-error","toner-low-warning"]' ]
   [ "$(jq -c '.printers[1].reasons' <<<"$output")" = '[]' ]
   [ "$(jq -r '.printers[0] | [.info, .location, .model, .uri, .state, .accepting] | join("|")' <<<"$output")" = 'Office laser|Hall|Acme Laser 9|ipp://acme.local/ipp/print|4|true' ]
@@ -122,13 +123,41 @@ two_printers() {
   [ "$(jq -r '.printers[0].jobs[1].name' <<<"$output")" = $'a&b "x"\ttab' ]
 }
 
-@test "CUPS out of reach is said, with nothing on standard output" {
+@test "CUPS on but out of reach is said, with nothing on standard output" {
   rm "$SCRATCH/bin/ipptool"
   stub ipptool 'exit 1'
+  quiet systemctl 'exit 0'
   run --separate-stderr "$helper" list
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [[ $stderr == *"CUPS cannot be reached"* ]]
+}
+
+@test "CUPS that is not on is no error: no printers, and the service said to be off" {
+  rm "$SCRATCH/bin/ipptool"
+  stub ipptool 'exit 1'
+  quiet systemctl 'exit 3'
+  run --separate-stderr "$helper" list
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(jq -c '[.printers, .service, .admin.allowed]' <<<"$output")" = '[[],"off",true]' ]
+}
+
+@test "start: CUPS on now and at each start, for one password" {
+  stub pkexec ''
+  run "$helper" start
+  [ "$status" -eq 0 ]
+  [ "$(calls)" = "pkexec [systemctl] [enable] [--now] [cups.socket]" ]
+}
+
+@test "follow: CUPS is asked to say what happens, and its signals are followed" {
+  quiet systemctl 'exit 0'
+  plist Get-Subscriptions successful-ok
+  stub dbus-monitor ''
+  run "$helper" follow
+  [ "$status" -eq 0 ]
+  grep -q 'ATTR uri notify-recipient-uri dbus://' "$SCRATCH/request-Create-Printer-Subscriptions.test"
+  [ "$(calls | tail -1)" = "dbus-monitor [--system] [--profile] [type='signal',interface='org.cups.cupsd.Notifier']" ]
 }
 
 @test "a printer's name that an option, a path or a space could come out of is refused before anything runs" {
@@ -153,17 +182,17 @@ two_printers() {
 @test "admin: the groups cups-files.conf names, or Arch's when it cannot be read" {
   run "$helper" admin
   [ "$(jq -c . <<<"$output")" = '{"allowed":true,"groups":["sys","root","wheel"]}' ]
-  groups_are 'andre audio'
+  groups_are 'kim audio'
   run "$helper" admin
   [ "$(jq -r '.allowed' <<<"$output")" = false ]
   printf 'SystemGroup printadmin\nSystemGroup lp\n' >"$NOVA_PRINTERS_CUPS_FILES"
-  groups_are 'andre lp'
+  groups_are 'kim lp'
   run "$helper" admin
   [ "$(jq -c . <<<"$output")" = '{"allowed":true,"groups":["printadmin","lp"]}' ]
 }
 
 @test "without the rights, adding, removing, pausing and looking for printers say so and run nothing" {
-  groups_are 'andre audio'
+  groups_are 'kim audio'
   local words
   for words in "add Office ipp://x/ everywhere" "remove Office" "pause Office" "resume Office" "discover" "drivers"; do
     # shellcheck disable=SC2086
@@ -244,7 +273,7 @@ lpoptions [-p] [Office] [-o] [print-color-mode=monochrome]" ]
   [ "$(jq -r '.jobs | length' <<<"$output")" -eq 2 ]
   # The printer's name is in the request as a variable, not as text.
   grep -q 'ipp://localhost/printers/\$ENV\[NOVA_PRINTER\]' "$SCRATCH/request-Get-Printer-Attributes.test"
-  [ "$(cat "$SCRATCH/env-Get-Printer-Attributes")" = $'NOVA_PRINTER=Office\nNOVA_REQUESTER=andre' ]
+  [ "$(cat "$SCRATCH/env-Get-Printer-Attributes")" = $'NOVA_PRINTER=Office\nNOVA_REQUESTER=kim' ]
 }
 
 @test "discover: a device for each address, driverless where IPP does it, the generic backends left out" {
@@ -299,11 +328,11 @@ OUT'
   local operation
   for operation in CUPS-Get-Printers Get-Jobs; do
     grep -qxF '  ATTR name requesting-user-name $ENV[NOVA_REQUESTER]' "$SCRATCH/request-$operation.test"
-    grep -qxF 'NOVA_REQUESTER=andre' "$SCRATCH/env-$operation"
+    grep -qxF 'NOVA_REQUESTER=kim' "$SCRATCH/env-$operation"
   done
   run "$helper" authenticate Office 12 <<<$'printer-user\nsecret'
   [ "$(grep -c requesting-user-name "$SCRATCH/request-CUPS-Authenticate-Job.test")" -eq 1 ]
-  grep -qxF 'NOVA_REQUESTER=andre' "$SCRATCH/env-CUPS-Authenticate-Job"
+  grep -qxF 'NOVA_REQUESTER=kim' "$SCRATCH/env-CUPS-Authenticate-Job"
 }
 
 @test "a job held for a password says so after CUPS restarts, when only what it is held until says it" {
@@ -311,13 +340,13 @@ OUT'
   plist Get-Jobs successful-ok \
     '<dict><key>job-id</key><integer>12</integer><key>job-name</key><string>a.pdf</string><key>job-state</key><integer>4</integer>
      <key>job-state-reasons</key><string>job-hold-until-specified</string><key>job-hold-until</key><string>auth-info-required</string>
-     <key>job-originating-user-name</key><string>andre</string></dict>' \
+     <key>job-originating-user-name</key><string>kim</string></dict>' \
     '<dict><key>job-id</key><integer>13</integer><key>job-name</key><string>b.pdf</string><key>job-state</key><integer>4</integer>
      <key>job-state-reasons</key><string>job-hold-until-specified</string><key>job-hold-until</key><string>indefinite</string>
-     <key>job-originating-user-name</key><string>andre</string></dict>' \
+     <key>job-originating-user-name</key><string>kim</string></dict>' \
     '<dict><key>job-id</key><integer>14</integer><key>job-name</key><string>c.pdf</string><key>job-state</key><integer>4</integer>
      <key>job-state-reasons</key><string>cups-held-for-authentication</string><key>job-hold-until</key><string>auth-info-required</string>
-     <key>job-originating-user-name</key><string>andre</string></dict>'
+     <key>job-originating-user-name</key><string>kim</string></dict>'
   run "$helper" list
   [ "$(jq -c '.printers[0].jobs | map(.reasons)' <<<"$output")" = '[["cups-held-for-authentication"],["job-hold-until-specified"],["cups-held-for-authentication"]]' ]
   grep -q 'job-hold-until' "$SCRATCH/request-Get-Jobs.test"

@@ -5,12 +5,9 @@ import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 
 // Set hours, every day: from one time of day to another, each picked on the
-// half hour, and shown on the bar clock's hours (<twentyFour>); a pick is
-// sent as a command takes it, "22:00". A time set otherwise (with a
-// command) is offered too, in its place. A pick sends its own end alone, "from" or "to", and
-// the command takes the other from where it is kept: Settings reads its
-// state back only once every change has run, so a second pick before then
-// would otherwise send the first one's end as it was.
+// half hour and shown as the bar clock has its hours. A pick sends its own end
+// alone, "from" or "to", as a command takes it ("22:00"). A time set by hand
+// is offered too.
 Line {
   id: hours
 
@@ -20,10 +17,10 @@ Line {
   signal picked(string end, string time)
 
   function times(current) {
-    var list = []
-    for (var minutes = 0; minutes < 24 * 60; minutes += 30) list.push(ClockFormat.written(minutes))
+    const list = []
+    for (let minutes = 0; minutes < 24 * 60; minutes += 30) list.push(ClockFormat.written(minutes))
     if (list.indexOf(current) < 0) list.push(current)
-    return list.sort().map(function (time) { return { value: time, label: ClockFormat.shownTime(time, hours.twentyFour) } })
+    return list.sort().map(time => ({ value: time, label: ClockFormat.shownTime(time, hours.twentyFour) }))
   }
 
   label: "Hours"
@@ -35,7 +32,7 @@ Line {
       width: Style.space(96)
       options: hours.times(hours.from)
       value: hours.from
-      onChanged: function (value) { if (value !== hours.from) hours.picked("from", value) }
+      onChanged: value => { if (value !== hours.from) hours.picked("from", value) }
     }
     Text {
       anchors.verticalCenter: parent.verticalCenter
@@ -49,7 +46,7 @@ Line {
       width: Style.space(96)
       options: hours.times(hours.to)
       value: hours.to
-      onChanged: function (value) { if (value !== hours.to) hours.picked("to", value) }
+      onChanged: value => { if (value !== hours.to) hours.picked("to", value) }
     }
   }
 }

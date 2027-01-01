@@ -2,15 +2,16 @@ import QtQuick
 import Quickshell
 import "plugins/settings/DisplaysModel.js" as Model
 
-// The Displays page's choices, from `nova monitor list --json` objects: a
-// 1440p display with two rates at its own resolution, the resolution and
-// rate a change asks for, scales in percent, where one display sits next to
-// another, the arrangement drawn small, two displays over each other in the
-// listing, the events that have the displays read again, and the clock on a
-// change.
+// Displays' choices from `nova monitor list --json`, and its arrangement: drawn
+// small, and where a display dragged or moved by the arrow keys lands.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
+  }
+
+  function same(got, want, what) {
+    const sorted = value => JSON.stringify(value, (key, one) => one && typeof one === "object" && !Array.isArray(one) ? Object.keys(one).sort().reduce((all, name) => { all[name] = one[name]; return all }, {}) : one)
+    check(sorted(got) === sorted(want), what + (sorted(got) === sorted(want) ? "" : ": got " + sorted(got)))
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
@@ -41,40 +42,43 @@ ShellRoot {
     check(Model.rotation(0) === "0" && Model.rotation(1) === "90" && Model.rotation(3) === "270", "Hyprland's turns as degrees")
     check(Model.rotation(4) === "", "a flipped display is none of the page's rotations")
 
-    var panel = { name: "eDP-1", label: "Built-in Display", enabled: true, focused: true, x: 0, y: 0, logicalWidth: 1920, logicalHeight: 1200 }
-    var dell = { name: "DP-2", label: "Dell Inc. DELL U2724D", enabled: true, focused: false, x: 1920, y: 0, logicalWidth: 2560, logicalHeight: 1440 }
-    check(Model.relation(dell, panel) === "right-of" && Model.relation(panel, dell) === "left-of", "side by side")
-    check(Model.relation({ x: 0, y: 1200, logicalWidth: 1920, logicalHeight: 1080 }, panel) === "below", "one under the other")
-    check(Model.relation({ x: 0, y: 0, logicalWidth: 1920, logicalHeight: 1080 }, panel) === "", "mirrored, overlapping, neither")
-    check(Model.relation(dell, null) === "", "and next to nothing, nowhere")
+    const panel = { name: "eDP-1", label: "Built-in Display", enabled: true, focused: true, x: 0, y: 0, logicalWidth: 1920, logicalHeight: 1200 }
+    const dell = { name: "DP-2", label: "Dell Inc. DELL U2724D", enabled: true, focused: false, x: 1920, y: 0, logicalWidth: 2560, logicalHeight: 1440 }
+    check(Model.pick([panel, dell], "DP-2") === dell && Model.pick([dell, panel], "") === panel && Model.pick([], "x") === null, "the display chosen, else the one in use")
 
-    check(Model.pick([panel, dell], "DP-2") === dell && Model.pick([panel, dell], "") === panel && Model.pick([], "x") === null, "the display Position is next to")
+    same(["Dell Inc. DELL U2724D", "Lenovo Group Limited L27h-4A", "Samsung Electric Company S34J55x", "LG Electronics LG ULTRAFINE", "Built-in Display"].map(Model.shortName),
+      ["Dell U2724D", "Lenovo L27h-4A", "Samsung S34J55x", "LG ULTRAFINE", "Built-in Display"], "a display by the name on its box")
+    same(Model.labels([panel, dell, { name: "DP-3", label: dell.label }]), { "eDP-1": "Built-in Display", "DP-2": "Dell U2724D (DP-2)", "DP-3": "Dell U2724D (DP-3)" },
+      "two of one model told apart by their connectors")
+    const uses = more => Model.uses([panel, dell, { name: "DP-3", enabled: false }], Object.assign({}, dell, more), { "eDP-1": "Built-in Display" }).map(one => one.value)
+    same([uses({}), uses({ main: true }), uses({ mirror: "eDP-1" })], [["main", "off", "eDP-1"], ["main", "eDP-1"], ["off", "eDP-1"]],
+      "it can be made the main one or mirror another that is on; the main one stays that until another is, and one that mirrors shows its own first")
 
-    var twin = { name: "DP-3", label: "Dell Inc. DELL U2724D" }
-    var names = Model.labels([panel, dell, twin])
-    check(names["eDP-1"] === "Built-in Display" && names["DP-2"] === "Dell Inc. DELL U2724D (DP-2)" && names["DP-3"] === "Dell Inc. DELL U2724D (DP-3)", "two of one model told apart by their connectors")
+    const two = Model.arranged([panel, dell, { name: "HDMI-A-1", enabled: false, logicalWidth: 0, logicalHeight: 0, x: 0, y: 0 }])
+    same(two.map(one => one.name), ["eDP-1", "DP-2"], "only the displays that are on are arranged")
+    same(Model.arranged([panel, Object.assign({}, dell, { mirrorOf: "0" })]).length, 1, "and not one that shows another's picture")
+    same(Model.fit(two, 704, 288), { scale: 0.1, x: 128, y: 72 }, "drawn to scale and centred, with room at each side")
+    same(Model.fit(two, 960, 432, "DP-2"), { scale: 0.1, x: 256, y: 144 }, "and more while one is held, for all of it to land there")
+    same([Model.fit([], 100, 100).scale, Model.fit(two, 0, 100).scale], [0, 0], "nothing to draw, or nowhere to draw it")
 
-    var drawn = Model.layout([panel, dell, { name: "HDMI-A-1", enabled: false, logicalWidth: 0, logicalHeight: 0, x: 0, y: 0 }], 448, 200)
-    check(drawn.length === 2, "only the displays that are on are drawn")
-    check(drawn[0].x === 0 && Math.abs(drawn[1].x - 192) < 0.001 && Math.abs(drawn[1].width - 256) < 0.001, "to scale, side by side: " + drawn[1].x + ", " + drawn[1].width)
-    check(Math.abs(drawn[0].y - 28) < 0.001 && Math.abs(drawn[1].height - 144) < 0.001, "and centred in the box: " + drawn[0].y)
-    check(drawn[0].focused === true && drawn[1].focused === false, "with the one in use marked")
-    // mirrorOf is the id Hyprland gives the display shown, not its name: the
-    // panel's is most often 0, a string as nova monitor lists it.
-    check(Model.layout([panel, Object.assign({}, dell, { mirrorOf: "0" })], 448, 200).length === 1, "one showing another's picture is that one's box")
-    check(Model.layout([], 100, 100).length === 0 && Model.layout([panel], 0, 100).length === 0, "nothing to draw, or nowhere to draw it")
+    const at = landing => landing && landing.places
+    same(at(Model.land(two, "DP-2", -2500, 30, true)), { "eDP-1": { x: 2560, y: 0 }, "DP-2": { x: 0, y: 0 } }, "dragged to the other side, it lands edge to edge, in line with the top")
+    same(at(Model.land(two, "DP-2", 1930, 10, true)), null, "let go about where it was, nothing changes")
+    same(at(Model.land(two, "DP-2", 1920, 600, true)), { "eDP-1": { x: 0, y: 0 }, "DP-2": { x: 1920, y: 600 } }, "lower down the edge, it stays there")
+    same(at(Model.land(two, "DP-2", 1920, 600, false)), null, "but where only edges in line can be set")
+    same(at(Model.land(two, "DP-2", 1920, 5000, true)), { "eDP-1": { x: 0, y: 0 }, "DP-2": { x: 1440, y: 1200 } }, "never so far along that the two hardly touch")
+    same(at(Model.land(two, "DP-2", 60, 1100, true)), { "eDP-1": { x: 0, y: 0 }, "DP-2": { x: 0, y: 1200 } }, "let go over the other, it lands beside it")
+    same(Model.land([two[0]], "eDP-1", 5, 5, true), null, "one alone has nowhere to go")
 
-    // Two displays on over each other: never a layout Hyprland keeps, so the
-    // page reads them again rather than draw it.
-    check(Model.overlap([panel, dell]) === null, "side by side, none over another")
-    check(JSON.stringify(Model.overlap([dell, Object.assign({}, panel, { x: 1920 })])) === '["DP-2","eDP-1"]', "two at one place, over each other")
-    check(Model.overlap([dell, Object.assign({}, panel, { x: 1920, mirrorOf: "1" })]) === null, "one showing the other's picture is not over it")
-    check(Model.overlap([dell, Object.assign({}, panel, { x: 1920, enabled: false, logicalWidth: 0, logicalHeight: 0 })]) === null, "nor one that is off")
-    check(Model.overlap([panel, { name: "DP-2", enabled: true, x: 1919, y: 1199, logicalWidth: 10, logicalHeight: 10 }]) !== null
-      && Model.overlap([panel, { name: "DP-2", enabled: true, x: 1920, y: 0, logicalWidth: 10, logicalHeight: 10 }]) === null, "a pixel over is over; edge to edge is not")
-    check(Model.overlapText({ "eDP-1": "Built-in Display", "DP-2": "Lenovo Group Limited L27h-4A" }, ["DP-2", "eDP-1"])
-      === "The arrangement can't be shown: Lenovo Group Limited L27h-4A and Built-in Display are reported on top of each other. Choose where one goes with Position below.",
-      "and said in words where it stays")
+    const row = ["A", "B", "C"].map((name, i) => ({ name: name, x: i * 100, y: 0, w: 100, h: 100 }))
+    const last = Model.land(row, "B", 300, 0, true)
+    same([last.places, last.x], [{ A: { x: 0, y: 0 }, C: { x: 100, y: 0 }, B: { x: 200, y: 0 } }, 300], "taken out from between two, they close up, and it is drawn beside the one it joins")
+    same(row.map(one => one.x), [0, 100, 200], "and the boxes given stay as they were")
+    same([Model.moved(two, "DP-2", "left-of", true), Model.moved(two, "DP-2", "below", false)].map(at),
+      [{ "eDP-1": { x: 2560, y: 0 }, "DP-2": { x: 0, y: 0 } }, { "eDP-1": { x: 0, y: 0 }, "DP-2": { x: 0, y: 1200 } }], "the arrow keys move it to that side of the one beside it")
+    same(Model.moved(two, "DP-2", "right-of", true).places, null, "where it is already: nothing")
+
+    same([two, [two[0], Object.assign({}, two[1], { x: 1919 })]].map(Model.anyOver), [false, true], "edge to edge is not over each other; a pixel over is")
     check(["monitoradded", "monitoraddedv2", "monitorremoved", "monitorremovedv2", "configreloaded"].every(function (n) { return Model.displaysEvent(n, "") })
       && Model.displaysEvent("custom", "nova-displays"), "the events that mean the displays are read again")
     check(!Model.displaysEvent("workspace", "2") && !Model.displaysEvent("custom", "other") && !Model.displaysEvent("focusedmon", "DP-5,2"), "and not others")

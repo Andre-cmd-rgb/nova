@@ -1,60 +1,43 @@
 .pragma library
 
-// The rules of Settings' Printers page, apart from its QML: what a printer's
-// state and reasons say in plain words, how its ink, its paper and its jobs
-// read, and how a device found is named. `nova-printers` gives the data
-// (IPP's own: printer-state 3 idle, 4 printing, 5 stopped; reasons such as
-// media-empty-error, with -error, -warning or -report on the end).
+// Printers' rules, apart from its QML: what `nova-printers` says, in plain
+// words. Its states are IPP's own: 3 idle, 4 printing, 5 stopped; and its
+// reasons, such as media-empty-error.
 
 // A reason without its severity: "media-empty-error" is "media-empty".
 function keyword(reason) {
   return String(reason).replace(/-(error|warning|report)$/, "")
 }
 
-function has(reasons, words) {
-  return (reasons || []).some(function (r) { return words.indexOf(keyword(r)) >= 0 })
+function has(printer, words) {
+  return (printer.reasons || []).some(r => words.indexOf(keyword(r)) >= 0)
 }
 
-// The job being printed, if any, as a printer's jobs list it (state 5).
-function printing(printer) {
-  var jobs = printer.jobs || []
-  for (var i = 0; i < jobs.length; i++) if (jobs[i].state === 5) return jobs[i]
-  return null
-}
+// What needs someone at the printer, the most pressing first.
+const PROBLEMS = [
+  ["Can’t be reached", ["offline"]],
+  ["Paper jam", ["media-jam"]],
+  ["Cover open", ["cover-open", "door-open", "interlock-open"]],
+  ["Out of paper", ["media-empty", "media-needed"]],
+  ["Out of ink or toner", ["toner-empty", "marker-supply-empty"]]
+]
 
 // What a printer is doing, in a few plain words, and how much it matters:
 // tone is "problem" (needs the user), "warning" (will soon), "busy",
 // "quiet" (paused, not taking jobs) or "ready".
 function status(printer) {
-  var reasons = printer.reasons || []
-  if (has(reasons, ["offline"])) return { text: "Can’t be reached", tone: "problem" }
-  if (has(reasons, ["media-jam"])) return { text: "Paper jam", tone: "problem" }
-  if (has(reasons, ["cover-open", "door-open", "interlock-open"])) return { text: "Cover open", tone: "problem" }
-  if (has(reasons, ["media-empty", "media-needed"])) return { text: "Out of paper", tone: "problem" }
-  if (has(reasons, ["toner-empty", "marker-supply-empty"])) return { text: "Out of ink or toner", tone: "problem" }
-  if (has(reasons, ["paused", "moving-to-paused"])) return { text: "Paused", tone: "quiet" }
+  const problem = PROBLEMS.find(one => has(printer, one[1]))
+  if (problem) return { text: problem[0], tone: "problem" }
+  if (has(printer, ["paused", "moving-to-paused"])) return { text: "Paused", tone: "quiet" }
   if (printer.state === 5) return { text: "Stopped", tone: "problem" }
   if (printer.accepting === false) return { text: "Not accepting documents", tone: "quiet" }
-  var low = has(reasons, ["toner-low", "marker-supply-low"]) ? "Low on ink or toner"
-    : has(reasons, ["media-low"]) ? "Low on paper" : ""
+  const low = has(printer, ["toner-low", "marker-supply-low"]) ? "Low on ink or toner" : has(printer, ["media-low"]) ? "Low on paper" : ""
   if (printer.state === 4) {
-    var job = printing(printer)
-    var text = job && job.name ? "Printing “" + job.name + "”" : "Printing"
+    const job = (printer.jobs || []).find(one => one.state === 5)
+    const text = job && job.name ? "Printing “" + job.name + "”" : "Printing"
     return { text: low ? text + "  ·  " + low : text, tone: "busy" }
   }
-  if (low) return { text: low, tone: "warning" }
-  return { text: "Ready", tone: "ready" }
-}
-
-// The printer's make and model, and where it is, for under its name.
-function kind(printer) {
-  var parts = []
-  var model = String(printer.model || "").trim()
-  var info = String(printer.info || "").trim()
-  if (model && model !== "Unknown") parts.push(model)
-  else if (info && info !== printer.name) parts.push(info)
-  if (printer.location) parts.push(printer.location)
-  return parts.join("  ·  ")
+  return low ? { text: low, tone: "warning" } : { text: "Ready", tone: "ready" }
 }
 
 // A job's state in words: IPP's job-state 3 pending, 4 held, 5 processing,
@@ -82,23 +65,10 @@ function levelOf(marker) {
   return level >= 0 && level <= 100 ? level : -1
 }
 
-function levelText(marker) {
-  var level = levelOf(marker)
-  return level < 0 ? "" : level + "%"
-}
-
 // The bar's colour: the marker's own, and the page's foreground where the
 // printer gives none or one that is not a colour (several in one cartridge).
 function markerColor(marker, fallback) {
   return /^#[0-9a-fA-F]{6}$/.test(marker.color || "") ? marker.color : fallback
-}
-
-// Black and the darkest colours vanish on a dark page, and white on a light
-// one: the bar is drawn over a track and outlined by the caller; this says
-// whether a colour is too close to the background to see without it.
-function brightness(color) {
-  var n = parseInt(String(color).slice(1), 16)
-  return (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000
 }
 
 // ---- paper, sides and colour ---------------------------------------------------
@@ -118,22 +88,15 @@ function paperName(keyword) {
   return w.replace(/\.0+$/, "") + " × " + h.replace(/\.0+$/, "") + " " + (unit === "in" ? "in" : "mm")
 }
 
-// The paper sizes a printer takes, in the order it lists them, once each,
-// as { value, label }.
+// The paper sizes a printer takes, in the order it lists them, as
+// { value, label }. Two keywords can share a name (the same size in inches
+// and millimetres): the first stays.
 function papers(supported) {
-  var seen = {}
-  var list = []
-  var named = {}
-  ;(supported || []).forEach(function (keyword) {
-    var label = paperName(keyword)
-    if (!label || seen[keyword]) return
-    seen[keyword] = true
-    // Two keywords can share a name (the same size in inches and millimetres):
-    // the first stays.
-    if (named[label]) return
-    named[label] = true
-    list.push({ value: keyword, label: label })
-  })
+  const list = []
+  for (const keyword of supported || []) {
+    const label = paperName(keyword)
+    if (label && !list.some(one => one.label === label)) list.push({ value: keyword, label: label })
+  }
   return list.slice(0, 40)
 }
 
@@ -161,10 +124,8 @@ function colors(supported) {
 // A choice's options: the printer's own setting first ("Default (A4)"),
 // then each of <choices>.
 function withDefault(choices, own) {
-  var label = ""
-  choices.forEach(function (c) { if (c.value === own) label = c.label })
-  var first = { value: "default", label: label ? "Default (" + label + ")" : "Default" }
-  return [first].concat(choices)
+  const set = choices.find(c => c.value === own)
+  return [{ value: "default", label: set ? "Default (" + set.label + ")" : "Default" }].concat(choices)
 }
 
 // What a choice is set to, as the dropdown's value.
@@ -212,43 +173,25 @@ function deviceText(device) {
   return [model, how].filter(function (s) { return s }).join("  ·  ")
 }
 
-// The devices not yet printers: one a printer was added with is left out, and
-// one found twice (a USB printer, and the driverless address ipp-usb gives
-// it) stays once, the driverless one. Those that work without a driver come
-// first.
+// The devices not yet printers, those that work without a driver first. One
+// found twice (a USB printer, and the driverless address ipp-usb gives it)
+// stays once, the driverless one.
 function newDevices(devices, printers) {
-  var used = {}
-  ;(printers || []).forEach(function (p) { used[p.uri] = true })
-  var fresh = (devices || []).filter(function (d) { return !used[d.uri] })
-  var driverless = {}
-  fresh.forEach(function (d) { if (d.driverless) driverless[d.info || d.uri] = true })
-  var seen = {}
-  var kept = fresh.filter(function (d) {
-    var key = d.info || d.uri
-    if (!d.driverless && driverless[key]) return false
-    if (seen[key + (d.driverless ? "|1" : "|0")]) return false
-    seen[key + (d.driverless ? "|1" : "|0")] = true
-    return true
-  })
-  return kept.filter(function (d) { return d.driverless }).concat(kept.filter(function (d) { return !d.driverless }))
+  const fresh = (devices || []).filter(d => !(printers || []).some(p => p.uri === d.uri))
+  const sorted = fresh.filter(d => d.driverless).concat(fresh.filter(d => !d.driverless))
+  const called = d => d.info || d.uri
+  return sorted.filter((d, i) => sorted.findIndex(one => called(one) === called(d)) === i)
 }
 
 // The drivers whose names have every word typed, up to <limit>.
 function matchingDrivers(drivers, text, limit) {
-  var words = String(text).toLowerCase().split(/\s+/).filter(function (w) { return w })
-  var out = []
-  for (var i = 0; i < (drivers || []).length && out.length < (limit || 100); i++) {
-    var name = drivers[i].name.toLowerCase()
-    if (words.every(function (w) { return name.indexOf(w) >= 0 })) out.push(drivers[i])
-  }
-  return out
+  const words = String(text).toLowerCase().split(/\s+/)
+  return (drivers || []).filter(d => words.every(w => d.name.toLowerCase().indexOf(w) >= 0)).slice(0, limit)
 }
 
 // The driver to offer for a device: IPP Everywhere (-m everywhere) when it
 // talks IPP, else the first of the drivers CUPS lists for its make and model
 // (the best fit comes first).
 function recommended(device, drivers) {
-  if (device.driverless) return { id: "everywhere", name: "Works without a driver", driverless: true }
-  var best = (drivers || [])[0]
-  return best ? { id: best.id, name: best.name, driverless: false } : null
+  return device.driverless ? { id: "everywhere", name: "Works without a driver" } : (drivers || [])[0] || null
 }

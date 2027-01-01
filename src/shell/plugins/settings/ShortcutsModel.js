@@ -1,8 +1,11 @@
 .pragma library
 
-// The rules of Settings' Keyboard Shortcuts page, apart from its QML: the
-// keys pressed for a new shortcut, as Hyprland writes them, and the
-// shortcuts `nova shortcuts --json` lists, by section.
+// Keyboard Shortcuts' rules, apart from its QML: the keys pressed for a new
+// shortcut, as Hyprland writes them, and the list `nova shortcuts --json`
+// gives: { shortcuts, yours, file, changes, problem }.
+
+// The list as it was last read, which the page opens with.
+const last = { listing: null }
 
 // Qt's modifiers as Hyprland names them, in the order Nova writes them, and
 // as their key caps say.
@@ -74,43 +77,58 @@ function cancels(key, modifiers) {
   return key === ESCAPE && held(modifiers).length === 0
 }
 
-// The shortcuts in sections, in the order the list has them: [{ name,
-// shortcuts }]. The sections are the config's (nova.section), so one Nova adds
-// shows without a change here.
+// The shortcuts in sections, the config's own (nova.section), in the order the
+// list has them: [{ name, shortcuts }].
 function sections(shortcuts) {
   const found = []
   for (const shortcut of shortcuts || []) {
-    let section = found.find(s => s.name === shortcut.section)
-    if (!section) {
-      section = { name: String(shortcut.section || ""), shortcuts: [] }
-      found.push(section)
-    }
+    const name = String(shortcut.section || "")
+    let section = found.find(s => s.name === name)
+    if (!section) found.push(section = { name: name, shortcuts: [] })
     section.shortcuts.push(shortcut)
   }
   return found
 }
 
-// Whether any shortcut is not as Nova has it.
-function changed(shortcuts) {
-  return (shortcuts || []).some(s => s.state !== "default")
+// The shortcuts <typed> finds: each word starts a word of what one does or of
+// its section, or is a key of it, so that "super w" and "close" both find
+// Close window.
+function matching(shortcuts, typed) {
+  const words = String(typed || "").toLowerCase().split(/[\s+]+/).filter(word => word !== "")
+  return (shortcuts || []).filter(shortcut => {
+    const said = ((shortcut.section || "") + " " + shortcut.description).toLowerCase().split(/\s+/)
+    const caps = (shortcut.caps || []).map(cap => cap.toLowerCase())
+    return words.every(word => caps.indexOf(word) >= 0 || (word.length > 1 && caps.concat(said).some(one => one.startsWith(word))) || said.indexOf(word) >= 0)
+  })
+}
+
+function capsText(caps) {
+  return (caps || []).join(" + ")
+}
+
+// The shortcut other than <id> on <keys>, or the keys of the user's own
+// config that are, which have no id; null for none.
+function holder(listing, id, keys) {
+  const has = one => String(one.keys || "").toUpperCase() === keys.toUpperCase()
+  return (listing.shortcuts || []).find(one => one.id !== id && has(one)) || (listing.yours || []).find(has) || null
+}
+
+// The shortcut a refusal says has the keys already; null where it says none.
+function named(listing, refusal) {
+  const said = /already used for “(.*)”\.$/.exec(String(refusal))
+  return said ? (listing.shortcuts || []).find(one => one.description === said[1]) || null : null
 }
 
 // Whether Restore All Defaults has anything to do: a shortcut changed, a
 // file of changes (one with a mistake changes none), or a problem to clear.
 function restorable(listing) {
-  return changed(listing.shortcuts) || listing.changes === true || String(listing.problem || "") !== ""
+  return (listing.shortcuts || []).some(s => s.state !== "default") || listing.changes === true || String(listing.problem || "") !== ""
 }
 
-// What a row says under its name: why its last change was refused, else
-// whether Hyprland does not have its keys (it refused them, and the
-// shortcut is on the keys it comes with), else what is not as Nova has it.
+// What a row says under its name.
 function detail(shortcut, refusal) {
   if (refusal) return refusal
   if (shortcut.taken === false) return "Hyprland has not taken these keys"
-  switch (shortcut.state) {
-  case "changed": return "Comes as " + (shortcut.defaultCaps || []).join(" + ")
-  case "off": return "Off"
-  case "removed": return "Unbound in your Hyprland config"
-  default: return ""
-  }
+  if (shortcut.state === "changed") return "Default: " + capsText(shortcut.defaultCaps)
+  return shortcut.state === "removed" ? "Unbound in your Hyprland config" : ""
 }

@@ -1,8 +1,6 @@
 .pragma library
 
-// The rules of Settings' Keyboard & Mouse page, apart from its QML: xkb's
-// layouts by name, the chosen ones as they are added, moved and taken out,
-// and the words for the switch and the pointer's speed.
+// Keyboard & Mouse's rules, apart from its QML.
 
 // xkb's layouts and their variants, from its list of them (evdev.lst), each
 // { value, name }: "de" or "de:nodeadkeys", and "German (no dead keys)", by
@@ -21,7 +19,8 @@ function layouts(listing) {
     const entry = section === "layout" ? /^\s+(\S+)\s+(.*\S)/.exec(line)
       : section === "variant" ? /^\s+(\S+)\s+(\S+):\s+(.*\S)/.exec(line)
       : null
-    if (!entry) continue
+    // "custom" is a place for one made by hand, which draws and types nothing.
+    if (!entry || entry[1] === "custom") continue
     if (section === "layout") found.push({ value: entry[1], name: entry[2] })
     else found.push({ value: entry[2] + ":" + entry[1], name: entry[3] })
   }
@@ -75,16 +74,31 @@ function room(list, nonLatin) {
   return 4 - ahead(list, nonLatin).length
 }
 
-// The keys that go to the next layout, as nova input names them. One set by
-// hand in input.lua that is none of them is shown as Custom.
-function switches(current) {
-  const offered = [
-    { value: "alts", label: "Left Alt + Right Alt" },
-    { value: "alt-shift", label: "Alt+Shift" },
-    { value: "ctrl-shift", label: "Ctrl+Shift" },
-    { value: "none", label: "None" }
-  ]
+// A choice among <offered>, and Custom for one set by hand in input.lua that
+// is none of them.
+function withCustom(offered, current) {
   return current === "other" ? offered.concat([{ value: "other", label: "Custom" }]) : offered
+}
+
+// The keys that go to the next layout.
+function switches(current) {
+  return withCustom([
+    { value: "alts", label: "Left Alt + Right Alt" },
+    { value: "alt-shift", label: "Alt + Shift" },
+    { value: "ctrl-shift", label: "Ctrl + Shift" },
+    { value: "none", label: "None" }
+  ], current)
+}
+
+// What Caps Lock does.
+function caps(current) {
+  return withCustom([
+    { value: "caps-lock", label: "Caps Lock" },
+    { value: "ctrl", label: "Ctrl" },
+    { value: "escape", label: "Escape" },
+    { value: "compose", label: "Compose" },
+    { value: "none", label: "Nothing" }
+  ], current)
 }
 
 // The pointer's speed, -1 to 1, in words.

@@ -4,41 +4,30 @@ import qs.Commons
 import qs.Ui
 import "KeyboardModel.js" as Model
 
-// Keyboard & Mouse's page in Settings, over `nova input`: the keyboard's
-// layouts, in order, and the keys that go from one to the next; how a held
-// key repeats; the pointer's speed and which way a mouse wheel scrolls; and
-// on a touchpad, its scrolling and whether a tap clicks. A change applies at
-// once, and is kept over ~/.config/nova/hypr/input.lua. The touchpad's own switch
-// is the menu's and its key's. The first layout is the one each session
-// starts with; one without Latin letters gets US ahead of it, so that Nova's
-// keys work.
+// Keyboard & Mouse, over `nova input`. The first layout is the one each
+// session starts with; one without Latin letters gets US ahead of it, so
+// that Nova's keys work.
 Column {
   id: root
   spacing: Style.space(22)
 
-  // `nova input --json`, as `nova-settings state` reads it.
-  property var input: ({})
-  // Where the sheet that adds a layout opens: the window.
+  // `nova input --json`.
+  property var info: ({})
+  property var run: null
   property Item overlayParent: null
-  // A `nova input` command, which the window runs and then reads the state.
-  // <changes>: what it sets, by its path in what this view was given, which
-  // Settings shows at once (SettingsState); null for none.
-  signal command(var argv, var changes)
 
-  readonly property var layouts: sent || input.layouts || []
-  readonly property var repeat: input.repeat || ({ delay: 250, rate: 40 })
-  readonly property var scrolling: input.naturalScroll || ({})
-  // The layouts keyboard.lua puts US ahead of.
-  readonly property var nonLatin: input.nonLatin || []
+  readonly property var layouts: sent || info.layouts || []
+  readonly property var nonLatin: info.nonLatin || []
+  readonly property var repeat: info.repeat || ({ delay: 250, rate: 40 })
+  readonly property var mouse: info.mouse || ({})
+  readonly property var touchpad: info.touchpad || ({})
 
-  // xkb's layouts and their variants, by name, read once.
+  // xkb's layouts and their variants, by name.
   property var known: []
 
-  // The layouts as last sent, as Hyprland will have them, shown ahead of the
-  // state: Settings reads it back only once every change has run, and a
-  // second change before then builds on the first, not on the layouts from
-  // before it. Dropped as the state has them, or after three seconds
-  // without (a change refused), as a slider's knob goes back.
+  // The layouts as last sent, which a second change before the state is read
+  // back builds on. Dropped once the state has them, or after three seconds
+  // without (a change refused).
   property var sent: null
 
   function setLayouts(list) {
@@ -46,10 +35,10 @@ Column {
     if (next.length === 0) return
     sent = next
     settle.restart()
-    command(["nova-input", "layouts"].concat(next), null)
+    run(["nova-input", "layouts"].concat(next), null)
   }
 
-  onInputChanged: if (sent && JSON.stringify(input.layouts || []) === JSON.stringify(sent)) sent = null
+  onInfoChanged: if (sent && JSON.stringify(info.layouts || []) === JSON.stringify(sent)) sent = null
 
   Timer {
     id: settle
@@ -61,6 +50,33 @@ Column {
     path: "/usr/share/X11/xkb/rules/evdev.lst"
     printErrors: false
     onLoaded: root.known = Model.layouts(text())
+  }
+
+  // A switch: sets <path> as its command does.
+  component Setting: Toggle {
+    property var argv: []
+    property string path: ""
+    width: parent ? parent.width : 0
+    onClicked: root.run(["nova-input"].concat(argv, checked ? "off" : "on"), { [path]: !checked })
+  }
+
+  component Speed: Line {
+    id: speedLine
+    property string device: ""
+    property real speed: 0
+    label: "Speed"
+    detail: Model.speedText(slider.knobAt / 10)
+    LevelSlider {
+      id: slider
+      width: Style.space(220)
+      from: -10
+      to: 10
+      wheelStep: 1
+      whole: true
+      notches: 3
+      value: Math.round(speedLine.speed * 10)
+      onLetGo: at => root.run(["nova-input", "speed", speedLine.device, String(Math.round(at) / 10)], { [speedLine.device + ".speed"]: Math.round(at) / 10 })
+    }
   }
 
   Section {
@@ -78,66 +94,74 @@ Column {
           spacing: Style.space(8)
           visible: root.layouts.length > 1
           Button {
+            anchors.verticalCenter: parent.verticalCenter
             iconText: "\u{F0143}"
             tooltipText: "Move up"
             bordered: true
+            tabStop: true
             enabled: row.index > 0
             opacity: enabled ? 1 : 0.4
             onClicked: root.setLayouts(Model.moved(root.layouts, row.index, -1))
           }
           Button {
+            anchors.verticalCenter: parent.verticalCenter
             iconText: "\u{F0140}"
             tooltipText: "Move down"
             bordered: true
+            tabStop: true
             enabled: row.index < root.layouts.length - 1
             opacity: enabled ? 1 : 0.4
             onClicked: root.setLayouts(Model.moved(root.layouts, row.index, 1))
           }
           Button {
+            anchors.verticalCenter: parent.verticalCenter
             text: "Remove"
             bordered: true
+            tabStop: true
             onClicked: root.setLayouts(Model.moved(root.layouts, row.index, 0))
           }
         }
       }
     }
 
-    // settings-rows: shown with no layouts, when Next layout hides too and the section stands bare
-    Caption {
-      width: parent.width
-      visible: root.layouts.length === 0
-      text: "No layouts found"
-    }
-
     Line {
       visible: root.layouts.length > 1
       label: "Next layout"
       Dropdown {
-        options: Model.switches(root.input.switch)
-        value: root.input.switch || "none"
-        onChanged: function (value) {
-          if (value !== "other" && value !== root.input.switch) root.command(["nova-input", "switch", value], { switch: value })
-        }
+        options: Model.switches(root.info.switch)
+        value: root.info.switch || "none"
+        onChanged: value => { if (value !== "other" && value !== root.info.switch) root.run(["nova-input", "switch", value], { switch: value }) }
       }
     }
 
-    // xkb takes four at most, the US a non-Latin first one gets among them.
+    // xkb takes four at most.
     footer: Button {
       anchors.right: parent.right
       text: "Add Layout…"
       bordered: true
+      tabStop: true
       visible: Model.room(root.layouts, root.nonLatin) > 0
-      onClicked: sheet.open("")
+      onClicked: sheet.open()
     }
   }
 
   Section {
-    title: "KEY REPEAT"
+    title: "KEYS"
 
+    Line {
+      label: "Caps Lock key"
+      Dropdown {
+        options: Model.caps(root.info.caps)
+        value: root.info.caps || "caps-lock"
+        onChanged: value => { if (value !== "other" && value !== root.info.caps) root.run(["nova-input", "caps", value], { caps: value }) }
+      }
+    }
+
+    // Each of the two sends the other where its knob is, not as the state
+    // had it, which is read back only once every change has run.
     Line {
       label: "Delay until repeat"
       detail: delay.knobAt * 50 + " ms"
-      // In steps of 50 ms.
       LevelSlider {
         id: delay
         width: Style.space(220)
@@ -146,9 +170,7 @@ Column {
         wheelStep: 1
         whole: true
         value: Math.round(Number(root.repeat.delay) / 50)
-        // With the rate where its knob is, not as the state had it: Settings
-        // reads the state back only once every change has run.
-        onLetGo: at => root.command(["nova-input", "repeat", String(Math.round(at) * 50), String(Math.round(rate.knobAt))],
+        onLetGo: at => root.run(["nova-input", "repeat", String(Math.round(at) * 50), String(Math.round(rate.knobAt))],
           { "repeat.delay": Math.round(at) * 50, "repeat.rate": Math.round(rate.knobAt) })
       }
     }
@@ -164,72 +186,94 @@ Column {
         wheelStep: 5
         whole: true
         value: Number(root.repeat.rate)
-        onLetGo: at => root.command(["nova-input", "repeat", String(delay.knobAt === delay.value ? root.repeat.delay : Math.round(delay.knobAt) * 50), String(Math.round(at))],
+        onLetGo: at => root.run(["nova-input", "repeat", String(delay.knobAt === delay.value ? root.repeat.delay : Math.round(delay.knobAt) * 50), String(Math.round(at))],
           { "repeat.rate": Math.round(at) })
       }
     }
   }
 
   Section {
-    title: "POINTER"
+    title: "MOUSE"
 
-    Line {
-      label: "Speed"
-      detail: Model.speedText(speed.knobAt / 10)
-      // In tenths, -1 to 1.
-      LevelSlider {
-        id: speed
-        width: Style.space(220)
-        from: -10
-        to: 10
-        wheelStep: 1
-        whole: true
-        notches: 3
-        value: Math.round(Number(root.input.speed || 0) * 10)
-        onLetGo: at => root.command(["nova-input", "speed", String(Math.round(at) / 10)], { speed: Math.round(at) / 10 })
-      }
+    Speed {
+      device: "mouse"
+      speed: root.mouse.speed || 0
     }
 
-    Toggle {
-      width: parent.width
-      label: "Natural scrolling with a mouse"
-      checked: root.scrolling.mouse === true
-      onClicked: root.command(["nova-input", "natural-scroll", "mouse", checked ? "off" : "on"], { "naturalScroll.mouse": !checked })
+    Setting {
+      label: "Pointer acceleration"
+      checked: root.mouse.acceleration !== false
+      argv: ["acceleration"]
+      path: "mouse.acceleration"
+    }
+
+    Setting {
+      label: "Natural scrolling"
+      checked: root.mouse.natural === true
+      argv: ["natural-scroll", "mouse"]
+      path: "mouse.natural"
+    }
+
+    Line {
+      label: "Primary button"
+      ButtonGroup {
+        options: [{ value: "left", label: "Left" }, { value: "right", label: "Right" }]
+        value: root.mouse.leftHanded === true ? "right" : "left"
+        onChanged: side => { if (side !== value) root.run(["nova-input", "primary-button", side], { "mouse.leftHanded": side === "right" }) }
+      }
     }
   }
 
   Section {
     title: "TOUCHPAD"
-    visible: root.input.touchpad === true
+    visible: !!root.info.touchpad
 
-    Toggle {
-      width: parent.width
-      label: "Natural scrolling"
-      checked: root.scrolling.touchpad !== false
-      onClicked: root.command(["nova-input", "natural-scroll", "touchpad", checked ? "off" : "on"], { "naturalScroll.touchpad": !checked })
+    Speed {
+      device: "touchpad"
+      speed: root.touchpad.speed || 0
     }
 
-    Toggle {
-      width: parent.width
+    Setting {
+      label: "Natural scrolling"
+      checked: root.touchpad.natural !== false
+      argv: ["natural-scroll", "touchpad"]
+      path: "touchpad.natural"
+    }
+
+    Setting {
       label: "Tap to click"
-      checked: root.input.tapToClick !== false
-      onClicked: root.command(["nova-input", "tap-to-click", checked ? "off" : "on"], { tapToClick: !checked })
+      checked: root.touchpad.tap !== false
+      argv: ["tap-to-click"]
+      path: "touchpad.tap"
+    }
+
+    Line {
+      label: "Right click"
+      ButtonGroup {
+        options: [{ value: "two-fingers", label: "Two Fingers" }, { value: "corner", label: "Bottom Right Corner" }]
+        value: root.touchpad.corner === true ? "corner" : "two-fingers"
+        onChanged: way => { if (way !== value) root.run(["nova-input", "right-click", way], { "touchpad.corner": way === "corner" }) }
+      }
+    }
+
+    Line {
+      label: "Swipe between workspaces"
+      visible: typeof root.touchpad.swipe === "number"
+      ButtonGroup {
+        options: [{ value: "3", label: "Three Fingers" }, { value: "4", label: "Four Fingers" }, { value: "off", label: "Off" }]
+        value: root.touchpad.swipe ? String(root.touchpad.swipe) : "off"
+        onChanged: fingers => { if (fingers !== value) root.run(["nova-input", "swipe", fingers], { "touchpad.swipe": Number(fingers) || 0 }) }
+      }
     }
   }
 
-  // The layouts to add, found by name or code as they are typed, the ones
-  // chosen already left out: Up and Down move along them, Return adds the
-  // one lit.
-  PickSheet {
+  KeyboardSheet {
     id: sheet
     parent: root.overlayParent
     anchors.fill: parent
     z: 100
-    title: "Add a Layout"
-    choices: root.known
-    match: (choices, typed) => Model.matching(choices, typed, root.layouts)
-    emptyText: "Could not load layouts."
-    nothingText: "No layouts found"
+    known: root.known
+    chosen: root.layouts
     onPicked: value => root.setLayouts(root.layouts.concat([value]))
   }
 }
