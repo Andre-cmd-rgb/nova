@@ -37,7 +37,21 @@ die() {
 property() { busctl --system --json=short get-property "${ppd[@]}" "$1" 2>/dev/null; }
 active() { property ActiveProfile | jq -r .data; }
 offered() { property Profiles | jq -r '.data[].Profile.data'; }
-apply() { busctl --system set-property "${ppd[@]}" ActiveProfile s "$1"; }
+choose() { busctl --system set-property "${ppd[@]}" ActiveProfile s "$1"; }
+held() { property ActiveProfileHolds | jq -e '.data | length > 0' >/dev/null; }
+
+# While a program holds a mode (game-performance, the end of a dictation), the
+# daemon takes no note of that same one being chosen, and goes back to the one
+# before as the program ends. Another chosen first ends the hold.
+apply() {
+  local other
+  if [[ $(active) == "$1" ]]; then
+    held || return 0
+    other=$(grep -vxFm 1 -- "$1" <<<"$modes") || return 0
+    choose "$other"
+  fi
+  choose "$1"
+}
 
 # The modes on offer, asked for once.
 modes=$(offered || true)
@@ -79,7 +93,7 @@ restore() {
   # The first time in a session; one a power cut kept from ending is older.
   mkdir -p "$kept"
   (set -o noclobber; printf '%s\n' "$last" >"$before") 2>/dev/null || true
-  [[ $last == "$mode" ]] || apply "$mode"
+  apply "$mode"
 }
 
 case ${1:-} in
@@ -120,7 +134,7 @@ case $#:${1:-} in
   1:restore) restore ;;
   1:end)
     mode=$(cat "$before" 2>/dev/null || true)
-    if available "$mode" && [[ $(active) != "$mode" ]]; then apply "$mode"; fi
+    ! available "$mode" || apply "$mode"
     rm -f "$before" "$stretch"
     ;;
   *) usage ;;

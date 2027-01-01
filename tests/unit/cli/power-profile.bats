@@ -18,7 +18,8 @@ case "$*" in
   *get-property*) [[ -n $OFFERED ]] || exit 1 ;;&
   *get-property*' Profiles') jq -nc '{data: ($ARGS.positional | map({Profile: {type: "s", data: .}}))}' --args $OFFERED ;;
   *get-property*' ActiveProfile') jq -nc --arg now "$(<"$ACTIVE")" '{type: "s", data: $now}' ;;
-  *set-property*) echo "${*: -1}" >"$ACTIVE" ;;
+  *get-property*' ActiveProfileHolds') jq -nc --arg held "$(cat "$ACTIVE.held" 2>/dev/null)" '{data: (if $held == "" then [] else [{}] end)}' ;;
+  *set-property*) [[ ${*: -1} == "$(<"$ACTIVE")" ]] || { echo "${*: -1}" >"$ACTIVE"; rm -f "$ACTIVE.held"; } ;;
 esac
 EOT
   chmod +x "$SCRATCH/bin/busctl"
@@ -87,6 +88,22 @@ active() { cat "$ACTIVE"; }
   echo power-saver >"$ACTIVE"
   nova-power-profile end
   [ "$(active)" = power-saver ]
+}
+
+# As power-profiles-daemon has it: a hold keeps the mode chosen before it, and
+# the same mode chosen while it lasts changes nothing.
+hold() { cp "$ACTIVE" "$ACTIVE.held"; echo "$1" >"$ACTIVE"; }
+release() { [[ ! -e $ACTIVE.held ]] || mv "$ACTIVE.held" "$ACTIVE"; }
+
+@test "plugged in during a game that holds full power, it stays after the game" {
+  unplug
+  hold performance
+  plug
+  release
+  [ "$(active)" = performance ]
+  # Nothing held: nothing is set that is already so.
+  plug
+  [ "$(active)" = performance ]
 }
 
 @test "what is on offer, and what is not" {
