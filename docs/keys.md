@@ -189,3 +189,5 @@ The rest of this page is made from Nova's own list of keys.
 | Super+D | Dictation (hold to speak, tap for hands-free) |
 
 <!-- /keys -->
+
+Dictation is there only with its package, [nova-dictation](using.md#dictation).
