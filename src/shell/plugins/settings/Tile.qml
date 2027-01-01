@@ -16,7 +16,7 @@ Item {
   signal picked()
 
   readonly property bool isTile: true
-  readonly property bool lit: parent ? parent.at === tile : false
+  readonly property bool lit: parent ? parent.keyed && parent.at === tile : false
 
   function take() {
     if (!chosen) picked()
@@ -85,5 +85,5 @@ Item {
   }
 
   HoverHandler { id: pointer; cursorShape: Qt.PointingHandCursor }
-  TapHandler { onTapped: tile.take() }
+  TapHandler { onTapped: tile.parent.clicked(tile) }
 }

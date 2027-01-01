@@ -97,6 +97,8 @@ Column {
     same(found(list, pages, "week"), ["Privacy", ">Forget location after (A Week)"], "an option finds its row, which says so")
     same(found(list, pages, "wake"), ["Privacy", "Wake on camera", ">Wake word"], "a row that may not show now comes after one that does")
     same(found(list, pages, "sound"), [">Sound"], "a page by its name")
+    const many = Array.from("qwertyuiopasdfghjklz").map(id => ({ id: id, label: id, icon: "", views: [], words: ["same"] }))
+    same(Search.find({ pages: {}, forms: {} }, many, "same").rows.map(row => row.page).join(""), "qwertyuiopasdfghjklz", "pages as good in the sidebar's order")
     same([found(list, pages, "xyzzy"), found(list, pages, "  ")], [[], []], "nothing for nothing")
     real()
   }

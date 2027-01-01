@@ -289,8 +289,9 @@ function find(read, pages, query) {
     const shown = tidy(hits)
     if (rank < 99 || shown.length) groups.push({ page: page, rank: rank, hits: shown, best: Math.min(rank, ...shown.map(hit => hit.rank)) })
   }
-  // The sort keeps the sidebar's order among pages as good.
-  groups.sort((a, b) => a.best - b.best)
+  // Pages as good stay in the sidebar's order: QML's sort does not keep it.
+  groups.forEach((group, i) => { group.at = i })
+  groups.sort((a, b) => a.best - b.best || a.at - b.at)
 
   const rows = []
   let best = -1

@@ -68,7 +68,7 @@ Column {
     let view = null
     try {
       const made = Qt.createComponent(Qt.resolvedUrl(name + ".qml"))
-      view = made.createObject(page)
+      view = made.status === Component.Ready ? made.createObject(page) : null
       if (!view) throw new Error(made.errorString())
       const section = view.section || OldViews.sectionOf(name) || names[0] || ""
       const run = (argv, changes) => page.run(argv, Asked.under(section, changes))

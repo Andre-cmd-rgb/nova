@@ -46,6 +46,7 @@ Item {
     args = ({})
     if (!settle()) return
     reveal.stop()
+    settingsState.failure = ""
     flick.contentY = 0
     if (window.visible) Qt.callLater(settingsState.load)
   }
@@ -98,6 +99,7 @@ Item {
     } catch (notJson) {}
     sidebar.query = ""
     reveal.stop()
+    settingsState.failure = ""
     // A window shows on the workspace it is opened on: one open on another
     // is opened anew here.
     if (window.visible && elsewhere()) close()

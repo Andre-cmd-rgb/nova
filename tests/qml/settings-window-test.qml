@@ -112,7 +112,13 @@ ShellRoot {
       same(row("CPU").checked, true, "a click shows the change at once")
       waiter.when(() => row("CPU") && !row("CPU").checked && section(row("CPU")).failure !== "", "one that fails goes back, and says so under its section", () => {
         same(section(row("Transparent")).failure, "", "and under no other")
-        unread()
+        const before = readCount().length
+        settings.close()
+        settings.open(JSON.stringify({ page: "bar" }))
+        waiter.when(() => readCount().length > before && row("Transparent"), "opened again", () => {
+          same(text("That did not work"), null, "Settings has forgotten it")
+          unread()
+        })
       })
     })
   }
@@ -124,6 +130,7 @@ ShellRoot {
     settings.page = "apps"
     waiter.when(() => row("Could not read all of this page"), "a page says what it could not read", () => {
       same(row("Web browser") !== null, true, "and shows its rows all the same")
+      same(text("That did not work"), null, "and the page left took its failure with it")
       stateFile.setText(JSON.stringify(whole))
       hand.mouseClick(shown(item => item.text === "Try Again" && item.clicked !== undefined))
       waiter.when(() => !row("Could not read all of this page"), "until it can", leaving)
@@ -158,7 +165,7 @@ ShellRoot {
   }
 
   function lacking(page) {
-    settings.allPages = settings.allPages.concat([{ id: "lacking", label: "Lacking", group: 9, views: ["NoSuchView", "AboutView"], sections: ["about"], words: [] }])
+    settings.allPages = settings.allPages.concat([{ id: "lacking", label: "Lacking", icon: "", group: 9, views: ["NoSuchView", "AboutView"], sections: ["about"], words: [] }])
     settings.page = "lacking"
     waiter.when(() => row("Could not read all of this page") && row("Computer"), "a part that does not open takes no other with it", searching)
   }

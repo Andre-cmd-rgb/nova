@@ -118,6 +118,11 @@ ShellRoot {
 
     same(control(apps, "Editor").options.map(one => one.label), ["VS Code", "Zed"], "Default Apps: the editors by name, Zed once")
     same([control(apps, "Editor").value, control(apps, "Terminal").options.map(one => one.label)], ["zed", ["Foot"]], "and the one set, listed or not")
+    apps.info = { browsers: [], terminals: ["foot"] }
+    same([control(apps, "Web browser").currentLabel(), control(apps, "Terminal").currentLabel()], ["None installed", "Not set"], "or that there is none")
+    test.ran = []
+    control(apps, "Terminal").changed("")
+    same(test.ran, [], "which sets nothing")
 
     same([about.nova, about.memory(33285996544), about.disk(1000204886016)], ["2.0.0-rc.1", "32 GB", "1.0 TB"], "About: a release by its name, sizes as the box has them")
     const details = about.details()

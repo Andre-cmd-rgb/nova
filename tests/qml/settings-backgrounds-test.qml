@@ -125,6 +125,7 @@ ShellRoot {
     hand.mouseClick(tile("ours", "/n/nord.jpg"))
     hand.mouseClick(tile("yours", "/p/sea.jpg"))
     same(ran, ["nova-theme set miasma", "nova-theme bg set /p/sea.jpg"], "Return and a click choose one; the one in use sets nothing")
+    same(ringed(), ["Nord", "nord.jpg"], "and a click takes the keys' ring away")
     button("Show All of Nova's").clicked()
     same([files("novas").length, files("novas").slice(0, 4)], [36, ["/n/adaptive.jpg", "/n/adaptive+wave.jpg", "/n/adaptive+depth.jpg", "/n/catppuccin.jpg"]],
       "all of Nova's when asked for, each theme's together")

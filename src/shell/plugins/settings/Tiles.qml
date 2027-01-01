@@ -9,8 +9,10 @@ Grid {
 
   property int across: 6
   readonly property var all: Array.from(children).filter(child => child.isTile === true)
-  // The tile the keys are at; null without the focus.
+  // The tile the keys are at, null without the focus; ringed once they are
+  // used, and not for a click.
   property Item at: null
+  property bool keyed: false
 
   readonly property real gap: Style.space(12)
   readonly property int cell: Math.max(1, Math.floor((width - (columns - 1) * gap) / columns))
@@ -22,8 +24,18 @@ Grid {
   columnSpacing: columns > 1 ? Math.floor((width - columns * cell) / (columns - 1)) : 0
 
   activeFocusOnTab: all.length > 0
-  onActiveFocusChanged: at = activeFocus ? all.find(tile => tile.chosen) || all[0] || null : null
+  onActiveFocusChanged: {
+    keyed = activeFocus
+    at = activeFocus ? all.find(tile => tile.chosen) || all[0] || null : null
+  }
   Accessible.role: Accessible.List
+
+  function clicked(tile) {
+    forceActiveFocus()
+    at = tile
+    keyed = false
+    tile.take()
+  }
 
   Keys.onPressed: event => {
     const by = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : event.key === Qt.Key_Up ? -columns : event.key === Qt.Key_Down ? columns : 0
@@ -31,6 +43,7 @@ Grid {
     if (by) at = all[all.indexOf(at) + by] || at
     else if (takes && at) at.take()
     else return
+    keyed = true
     event.accepted = true
   }
 }
