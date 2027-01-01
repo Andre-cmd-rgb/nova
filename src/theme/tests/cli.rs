@@ -912,6 +912,17 @@ fn by_daylight_the_adaptive_theme_is_light_by_day_and_dark_by_night() {
     s.ok(&["refresh"]);
     assert_eq!(s.color("mode"), "dark");
     assert_eq!(s.switches(), switches + 1);
+
+    // With no place known, it is day when the clock says so.
+    fs::remove_file(s.root.join("place")).unwrap();
+    for (sun, mode) in [(noon, "light"), (midnight, "dark")] {
+        let minutes = (sun * 4.0) as i32;
+        let sign = if minutes < 0 { '-' } else { '+' };
+        let (hours, rest) = (minutes.abs() / 60, minutes.abs() % 60);
+        s.stub("date", &format!("echo {sign}{hours:02}{rest:02}"));
+        s.ok(&["refresh"]);
+        assert_eq!(s.color("mode"), mode);
+    }
 }
 
 #[test]

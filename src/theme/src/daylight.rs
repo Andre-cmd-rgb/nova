@@ -15,7 +15,8 @@ pub struct Sun {
 }
 
 /// The sun now, where the weather's place or the time zone is, as the night
-/// light has it. With neither, as at the equator: from six to six, UTC.
+/// light has it. With neither, as on the equator where it is this time of day:
+/// from six to six by the clock.
 pub fn now() -> Sun {
     static LAST: Mutex<Option<Sun>> = Mutex::new(None);
     let time = SystemTime::now()
@@ -26,27 +27,37 @@ pub fn now() -> Sun {
     if let Some(sun) = last.filter(|sun| time < sun.until as f64) {
         return sun;
     }
-    let place = Command::new("nova-nightlight-place")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-        .unwrap_or_default();
-    let sun = sun(
-        time,
-        degrees(&place, "latitude"),
-        degrees(&place, "longitude"),
-    );
+    let place = said("nova-nightlight-place", &[]);
+    let (latitude, longitude) = degrees(&place, "latitude")
+        .zip(degrees(&place, "longitude"))
+        .unwrap_or_else(|| (0.0, clock(said("date", &["+%z"]).trim())));
+    let sun = sun(time, latitude, longitude);
     *last = Some(sun);
     sun
 }
 
-/// The number `"<key>":` has in a line of JSON, 0 for none.
-fn degrees(json: &str, key: &str) -> f64 {
-    let number = |rest: &str| rest.split([',', '}']).next()?.trim().parse().ok();
-    json.split_once(&format!("\"{key}\":"))
-        .and_then(|(_, rest)| number(rest))
-        .unwrap_or(0.0)
+/// What a command says, nothing where it cannot run.
+fn said(program: &str, args: &[&str]) -> String {
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+/// The number `"<key>":` has in a line of JSON.
+fn degrees(json: &str, key: &str) -> Option<f64> {
+    let (_, rest) = json.split_once(&format!("\"{key}\":"))?;
+    rest.split([',', '}']).next()?.trim().parse().ok()
+}
+
+/// The longitude where the sun is as the clock has it, by what the clock is
+/// from UTC: +0530 is 82.5 degrees.
+fn clock(offset: &str) -> f64 {
+    let offset: f64 = offset.parse().unwrap_or(0.0);
+    ((offset / 100.0).trunc() + offset % 100.0 / 60.0) * 15.0
 }
 
 /// The sunrise equation, good to a minute or two. Where the sun does not set,
@@ -156,8 +167,11 @@ mod tests {
     #[test]
     fn reads_the_place() {
         let place = "{\"latitude\":-36.85,\"longitude\":174.7667,\"name\":\"Auckland\"}\n";
-        assert_eq!(degrees(place, "latitude"), -36.85);
-        assert_eq!(degrees(place, "longitude"), 174.7667);
-        assert_eq!(degrees("", "latitude"), 0.0);
+        assert_eq!(degrees(place, "latitude"), Some(-36.85));
+        assert_eq!(degrees(place, "longitude"), Some(174.7667));
+        assert_eq!(degrees("", "latitude"), None);
+        assert_eq!(clock("+0530"), 82.5);
+        assert_eq!(clock("-0930"), -142.5);
+        assert_eq!(clock(""), 0.0);
     }
 }
