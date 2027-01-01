@@ -210,11 +210,10 @@ QtObject {
   // ---------------------------------------------------------------- controls
   //
   // A control's states: normal, hover-cursor (under the pointer or a panel's
-  // cursor), selected, focus (the keyboard's), pressed; and selection, for
-  // text. A state is a share of the control's own ink over what it is on;
-  // Border has the edges.
+  // cursor), selected, focus (the keyboard's), pressed. A state is a share of
+  // the control's own ink over what it is on; Border has the edges.
 
-  readonly property var _fills: ({ "normal": 0.04, "hover-cursor": 0.08, "focus": 0.08, "selected": 0.18, "pressed": 0.22, "selection": 0.35 })
+  readonly property var _fills: ({ "normal": 0.04, "hover-cursor": 0.08, "focus": 0.08, "selected": 0.18, "pressed": 0.22 })
 
   function fill(state, ink) {
     return Util.alpha(ink || Commons.Color.foreground, _fills[state] ?? 0)
@@ -225,7 +224,6 @@ QtObject {
   function focusFillFor(ink) { return fill("focus", ink) }
   function selectedFillFor(ink) { return fill("selected", ink) }
   function pressedFillFor(ink) { return fill("pressed", ink) }
-  function selectionFillFor(ink) { return fill("selection", ink) }
   function hoverStateColor(ink) { return ink || Commons.Color.foreground }
   function selectedStateColor(ink) { return ink || Commons.Color.foreground }
   function normalBorderFor(ink) { return Border.edge("normal", ink) }
@@ -237,7 +235,8 @@ QtObject {
 
   readonly property color hoverFill: hoverFillFor(Commons.Color.foreground)
   readonly property color selectedFill: selectedFillFor(Commons.Color.foreground)
-  readonly property color selectionFill: selectionFillFor(Commons.Color.foreground)
+  // Under text that is selected, in every field.
+  readonly property color selectionFill: Util.alpha(Commons.Color.accent, 0.35)
   // A control that is off for now.
   readonly property real disabledOpacity: 0.45
 }

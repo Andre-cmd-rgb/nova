@@ -318,10 +318,9 @@ Item {
               color: view.ink.text
               selectionColor: view.ink.selection
               selectedTextColor: view.ink.text
-              cursorDelegate: Rectangle {
-                width: Style.space(2)
+              cursorDelegate: Caret {
                 visible: field.cursorVisible && field.dotted
-                color: view.ink.text
+                color: view.ink.borderActive
               }
 
               Accessible.role: Accessible.EditableText

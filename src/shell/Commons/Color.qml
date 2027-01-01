@@ -213,7 +213,7 @@ QtObject {
     property color textError: colors.ink("lock", "text-error", colors.urgent)
     property color borderActive: colors.paint("lock", "border-active", colors.accent, 1.0, "border-alpha")
     property color borderError: colors.paint("lock", "border-error", colors.urgent, 1.0, "border-alpha")
-    property color selection: colors.paint("lock", "selection", colors.accent, 0.45)
+    property color selection: colors.paint("lock", "selection", colors.accent, 0.35)
   }
 
   // The image picker has no card: its scrim is the wash over the whole

@@ -10,6 +10,7 @@ BarWidgetService BarWidgetService.qml
 BorderSurface BorderSurface.qml
 Button Button.qml
 ButtonGroup ButtonGroup.qml
+Caret Caret.qml
 CentredGlyph CentredGlyph.qml
 ConfirmDialog ConfirmDialog.qml
 CursorSurface CursorSurface.qml

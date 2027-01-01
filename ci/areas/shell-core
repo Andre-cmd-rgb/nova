@@ -32,6 +32,7 @@ tests/qml/run
 tests/qml/install.mk
 tests/qml/lib/*
 tests/qml/stubs/*
+tests/qml/caret-*
 tests/qml/choice-*
 tests/qml/draw-on-change-*
 tests/qml/pill-size-*
