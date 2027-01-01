@@ -25,19 +25,21 @@ PanelWindow {
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
   exclusionMode: ExclusionMode.Ignore
 
+  readonly property size area: look.sizeOf(window)
+
   // The card opens centred. The first key typed, or a menu walked into, pins
   // its top where it is: from then on it grows and shrinks downward, to no
   // more than the height it opened with, or the usual one where that is more.
   property int pinnedTop: -1
   property int rowsCap: -1
-  readonly property int top: pinnedTop >= 0 ? pinnedTop : Math.max(Style.gapsOut, Math.round((height - cardHeight) / 2))
+  readonly property int top: pinnedTop >= 0 ? pinnedTop : Math.max(Style.gapsOut, Math.round((area.height - cardHeight) / 2))
   // Eight rows, as the menu at its top has.
   readonly property int usual: look.rowHeight * 8 + look.rowGap * 7
 
   function pin() {
     if (!visible || pinnedTop >= 0) return
     const most = Math.max(rowsHeight, menu.choosing ? 0 : usual)
-    pinnedTop = Math.min(top, Math.max(Style.gapsOut, height - Style.gapsOut - around - most))
+    pinnedTop = Math.min(top, Math.max(Style.gapsOut, area.height - Style.gapsOut - around - most))
     rowsCap = most
   }
 
@@ -46,7 +48,7 @@ PanelWindow {
     rowsCap = -1
   }
 
-  readonly property int cardWidth: Math.min(menu.choosing && menu.chooser.width > 0 ? Style.space(menu.chooser.width) : look.width, width - Style.gapsOut * 2)
+  readonly property int cardWidth: Math.min(menu.choosing && menu.chooser.width > 0 ? Style.space(menu.chooser.width) : look.width, area.width - Style.gapsOut * 2)
   // What the card has besides its rows.
   readonly property int around: look.padding * 2 + look.headerHeight + look.headerGap
   readonly property int rowsHeight: MenuModel.listHeight(menu.rows, roomForRows(), look.rows)
@@ -56,7 +58,7 @@ PanelWindow {
   // it, where it reads as a page; a chooser may ask for less. Not from <top>:
   // the centred top comes from the card's height, which this decides.
   function roomForRows() {
-    let room = Math.min(height - (pinnedTop >= 0 ? pinnedTop : Style.gapsOut) - Style.gapsOut - around, Math.round(height * 0.7))
+    let room = Math.min(area.height - (pinnedTop >= 0 ? pinnedTop : Style.gapsOut) - Style.gapsOut - around, Math.round(area.height * 0.7))
     if (rowsCap >= 0) room = Math.min(room, rowsCap)
     if (menu.choosing && menu.chooser.maxHeight > 0) room = Math.min(room, Style.space(menu.chooser.maxHeight))
     return room

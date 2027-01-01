@@ -136,11 +136,16 @@ ShellRoot {
     menu.press(key(Qt.Key_Delete))
     check(menu.asking && menu.asking.label === "Nova Test", "Delete on an app asks first")
     const question = Array.from(menu.data).map(object => object.question).find(Boolean)
-    check(question.width === 1280 && question.height === 720, "over the whole screen, as a short menu has no room for it (" + question.width + " by " + question.height + ")")
-    menu.press(key(Qt.Key_Escape))
-    check(menu.asking === null && menu.opened && calls().length === 1, "Escape keeps it")
-    menu.press(key(Qt.Key_Delete))
-    menu.press(key(Qt.Key_Return, "\r"))
+    waiter.when(() => question.width === 1280 && question.height === 720, "over the whole screen, as a short menu has no room for it", () => {
+      menu.press(key(Qt.Key_Escape))
+      check(menu.asking === null && menu.opened && calls().length === 1, "Escape keeps it")
+      menu.press(key(Qt.Key_Delete))
+      menu.press(key(Qt.Key_Return, "\r"))
+      uninstalls()
+    })
+  }
+
+  function uninstalls() {
     waiter.when(() => calls().length === 2, "Return uninstalls it", () => {
       check(calls()[1] === "nova-remove-launcher-entry nova-test Nova Test", "by its entry (" + calls()[1] + ")")
       run('mkdir -p ~/Documents/"Tax 2026" ~/.hidden ~/node_modules/x; touch ~/Documents/"Tax 2026"/"Tax return.pdf" ~/Documents/Recipe.txt ~/.hidden/taxi ~/node_modules/x/tax', files)

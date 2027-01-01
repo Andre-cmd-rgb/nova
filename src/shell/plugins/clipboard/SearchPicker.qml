@@ -27,6 +27,7 @@ PanelWindow {
   property Item dialog: null
 
   readonly property Menu.MenuLook look: Menu.MenuLook {}
+  readonly property size area: look.sizeOf(picker)
   property alias card: card
   property alias headerEnd: header.end
   default property alias content: found.data
@@ -85,8 +86,8 @@ PanelWindow {
   BorderSurface {
     id: card
     anchors.centerIn: parent
-    width: Math.min(picker.cardWidth, picker.width - Style.gapsOut * 2)
-    height: Math.min(picker.look.padding * 2 + picker.look.headerHeight + picker.look.headerGap + picker.contentHeight, picker.height - Style.gapsOut * 2)
+    width: Math.min(picker.cardWidth, picker.area.width - Style.gapsOut * 2)
+    height: Math.min(picker.look.padding * 2 + picker.look.headerHeight + picker.look.headerGap + picker.contentHeight, picker.area.height - Style.gapsOut * 2)
     radius: picker.look.radius
     color: picker.look.paper
     frame: picker.look.frame

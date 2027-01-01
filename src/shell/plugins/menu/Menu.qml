@@ -87,9 +87,9 @@ Item {
     asking = null
     walked = []
     window.unpin()
+    if (!choosing) source.askGuards()
     enter(id)
     opened = true
-    if (!choosing) source.askGuards()
     Qt.callLater(window.takeKeys)
   }
 
@@ -126,7 +126,11 @@ Item {
   Connections {
     target: source
     function onUpdated() {
-      if (!plugin.opened) return
+      if (!plugin.opened) {
+        // The first opening finds its rows there.
+        if (source.ready && plugin.rows.length === 0) plugin.relist()
+        return
+      }
       if (!source.catalog.items.has(plugin.here)) plugin.here = "root"
       plugin.relist(true)
       if (!plugin.answerAwaited || source.calculating) return

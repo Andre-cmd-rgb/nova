@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 
@@ -42,13 +43,20 @@ QtObject {
   readonly property int glyphGap: Style.space(12)
   readonly property int lineGap: Style.space(2)
 
+  // The size of <window> or, until the compositor has given it one, of the
+  // screen it will fill: it is laid out once, and drawn right at once.
+  function sizeOf(window) {
+    const screen = window.screen || Quickshell.screens[0]
+    return window.height > 0 || !screen ? Qt.size(window.width, window.height) : Qt.size(screen.width, screen.height)
+  }
+
   // Scrolls <list> to show its row <at>, and the next one's peek past it: a
   // row flush with the edge would hide that there is more.
   function reveal(list, at) {
     if (at >= list.count) return
     list.positionViewAtIndex(at, ListView.Contain)
     const row = list.itemAtIndex(at)
-    if (!row) return
+    if (!row || list.height < row.height) return
     const margin = peek + rowGap
     const lowest = list.originY + list.contentHeight - list.height
     const shown = Math.max(row.y + row.height + margin - list.height, Math.min(list.contentY, row.y - margin))

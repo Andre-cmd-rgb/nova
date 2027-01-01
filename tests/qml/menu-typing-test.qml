@@ -5,13 +5,13 @@ import Quickshell.Io
 import "lib"
 import "plugins/menu"
 
-// The menu as it is opened and typed into: it is drawn within 50 ms of the key,
-// and its results within a frame or two of a letter, with the apps of a full
-// computer. And its list as a search is typed, a key at a time, and taken back:
-// a row still listed keeps its delegate, rather than every row being made again
-// at each key; the rows stand in the order the search gives them, the cursor's
-// lit, the list at its top; and the answer to a sum is the same row as the sum
-// changes, with the new answer on it.
+// The menu as it is opened and typed into: it is drawn as soon as an empty
+// window would be, and its results within a frame or two of a letter, with the
+// apps of a full computer. And its list as a search is typed, a key at a time,
+// and taken back: a row still listed keeps its delegate, rather than every row
+// being made again at each key; the rows stand in the order the search gives
+// them, the cursor's lit, the list at its top; and the answer to a sum is the
+// same row as the sum changes, with the new answer on it.
 ShellRoot {
   id: test
 
@@ -100,48 +100,77 @@ ShellRoot {
   // ------------------------------------------------------------------ speed
 
   // From the call the key makes to the frame that shows it, eight times over,
-  // the first one, which makes the window, among them.
+  // the first one, which makes everything, among them. CI draws without a
+  // graphics card, and the computer is busy: an empty window of the same size
+  // is timed beside it, and the menu's own share is what it takes more.
   property var opening: []
   property var typing: []
+  property var bare: []
   property var asked: null
 
-  Connections {
-    target: test.window ? test.window.card.Window.window : null
+  PanelWindow {
+    id: empty
+    visible: false
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusionMode: ExclusionMode.Ignore
+    color: "transparent"
+    Rectangle { id: sheet; anchors.fill: parent; color: "black" }
+  }
+
+  component Frames: Connections {
     function onFrameSwapped() {
-      if (!test.asked) return
+      if (!test.asked || test.asked.window !== target) return
       const asked = test.asked
       test.asked = null
       asked.into.push(Date.now() - asked.at)
       Qt.callLater(asked.then)
     }
   }
+  Frames { target: test.window ? test.window.card.Window.window : null }
+  Frames { target: sheet.Window.window }
 
-  function timed(into, act, then) {
-    asked = { at: Date.now(), into: into, then: then }
+  // <act> shows something new in the window <item> is in.
+  function timed(into, item, act, then) {
+    const at = Date.now()
+    asked = null
     act()
+    asked = { at: at, window: item.Window.window, into: into, then: then }
   }
 
   function middle(times) { return times.slice().sort((a, b) => a - b)[Math.floor(times.length / 2)] }
 
   function opened() {
-    timed(opening, () => menu.open("{}"), () => {
+    timed(bare, sheet, () => empty.visible = true, () => {
+      empty.visible = false
+      rest.then = opens
+      rest.restart()
+    })
+  }
+
+  function opens() {
+    timed(opening, window.card, () => menu.open("{}"), () => {
       const letters = ["s", "c", "set", "p"]
-      timed(typing, () => menu.filter(letters[typing.length % letters.length]), () => {
+      timed(typing, window.card, () => menu.filter(letters[typing.length % letters.length]), () => {
         menu.close()
-        if (opening.length < 8) return rest.restart()
-        check(middle(opening) < 50, "the menu is drawn within 50 ms of the key (" + opening.join(", ") + " ms)")
-        check(middle(typing) < 50, "and what a letter finds as soon (" + typing.join(", ") + " ms)")
+        if (opening.length < 8) {
+          rest.then = opened
+          return rest.restart()
+        }
+        const own = middle(opening) - middle(bare)
+        check(own < 25, "the menu is drawn as soon as a window can be (" + opening.join(", ") + " ms; an empty one " + bare.join(", ") + " ms)")
+        check(middle(typing) < 50, "and what a letter finds within 50 ms (" + typing.join(", ") + " ms)")
         menu.open("{}")
         waiter.when(() => menu.rows.length > 3 && window.list.count === menu.rows.length, "the menu lists its rows", searched)
       })
     })
   }
 
-  // Closed, the window is taken off the screen before it is opened again.
+  // Closed, a window is taken off the screen before the next is opened.
   Timer {
     id: rest
+    property var then: null
     interval: 100
-    onTriggered: test.opened()
+    onTriggered: then()
   }
 
   function searched() {

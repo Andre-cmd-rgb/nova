@@ -124,7 +124,15 @@ Item {
     const script = MenuModel.guardScript(catalog, known)
     if (!script) return
     guards.command = ["bash", "-c", script]
-    guards.running = true
+    start.restart()
+  }
+
+  // Once the menu that asks is on the screen: starting a program takes the
+  // shell a few milliseconds.
+  Timer {
+    id: start
+    interval: 50
+    onTriggered: guards.running = true
   }
 
   Process {

@@ -73,6 +73,7 @@ ShellRoot {
     const cells = grid()
     const rows = Math.floor(cells.height / cells.cellHeight)
     const peek = cells.height - rows * cells.cellHeight
+    check(cells.contentY === cells.originY && picker.cursor === 0, "it opens at its top")
     const left = cells.x
     const right = cells.parent.width - cells.x - cells.width
     check(rows === 8 && peek > 10 && peek < cells.cellHeight / 2 + 2 && Math.abs(left - right) <= 1, "eight rows and a peek at the next, as far from the one side of the card as from the other (" + rows + " rows and " + peek + ", " + left + " and " + right + ")")
