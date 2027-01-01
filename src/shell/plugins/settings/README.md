@@ -41,7 +41,9 @@ read them in `Component.onCompleted`:
 | `width` | |
 
 A view that runs a change itself says so with `readonly property bool changing`:
-left or closed meanwhile, it is destroyed once that is false.
+left or closed meanwhile, it is destroyed once that is false. A `Process` says
+that it runs only once it has started, so start it before the change is taken
+off the view's own list.
 
 Of a view's signals Settings hears three: `discoveryStarted()`, and the
 Bluetooth scan stops once the page is gone; `finished()`, and the page is read

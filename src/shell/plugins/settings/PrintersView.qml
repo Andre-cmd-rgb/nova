@@ -142,8 +142,8 @@ Column {
     if (actor.running || queue.length === 0) return
     actor.failure = queue[0].failure
     actor.command = queue[0].argv
-    queue = queue.slice(1)
     actor.running = true
+    queue = queue.slice(1)
   }
 
   Process {

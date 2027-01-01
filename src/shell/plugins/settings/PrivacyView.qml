@@ -76,8 +76,8 @@ Column {
       return
     }
     changer.command = ["nova-privacy"].concat(changes[0])
-    changes = changes.slice(1)
     changer.running = true
+    changes = changes.slice(1)
   }
   function allow(name, on) {
     change([on ? "allow" : "deny", chosen, name], Model.changed(listing, chosen, name, on))

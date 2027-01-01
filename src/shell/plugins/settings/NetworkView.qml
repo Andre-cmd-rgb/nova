@@ -72,8 +72,8 @@ Section {
       return read()
     }
     setter.command = ["nova-dns"].concat(next)
-    next = []
     setter.running = true
+    next = []
   }
 
   Process {
