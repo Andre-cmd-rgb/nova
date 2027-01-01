@@ -252,8 +252,11 @@ impl<'a> CalendarSync<'a> {
         deleted.extend(gone);
         let failed = |_: io::Error| self.file_error();
         let mut text = read_file(&self.path).map_err(failed)?;
-        // Once more for each time the shell writes the file meanwhile.
-        for _ in 0..6 {
+        // Once more for each time the shell writes the file meanwhile. What
+        // never got into the file is not in the state either: at the next
+        // sync it would look deleted here.
+        let mut tries = 0;
+        loop {
             let merged = self.merge(text.as_deref(), &fetched, &deleted)?;
             fetched.clear();
             deleted.clear();
@@ -261,9 +264,13 @@ impl<'a> CalendarSync<'a> {
                 break;
             }
             let swapped = swap_in(&self.path, &merged, text.as_deref());
-            match swapped.map_err(|_| self.file_error())? {
-                Some(newer) => text = Some(newer),
-                None => break,
+            let Some(newer) = swapped.map_err(|_| self.file_error())? else {
+                break;
+            };
+            text = Some(newer);
+            tries += 1;
+            if tries == 6 {
+                return Err(self.file_error());
             }
         }
         save_state(self.cal.text("id"), &self.state).map_err(|_| self.file_error())?;
