@@ -145,8 +145,6 @@
 0.0 tests/qml/wifi-test.qml
 0.1 tests/qml/wifi-view-test.qml
 12.2 tests/unit/apps/apply.bats
-0.3 tests/unit/apps/flathub-repo.bats
-9.0 tests/unit/apps/store.bats
 2.1 tests/unit/battery/critical.bats
 5.3 tests/unit/battery/info.bats
 4.4 tests/unit/battery/limit.bats
@@ -156,8 +154,6 @@
 2 tests/unit/browser/editors.bats
 53 tests/unit/browser/firefox.bats
 8.7 tests/unit/caffeine/caffeine.bats
-28.8 tests/unit/cli/apps-autoupdate.bats
-28.9 tests/unit/cli/apps.bats
 1.0 tests/unit/cli/audio-volume.bats
 0.9 tests/unit/cli/automount.bats
 2.8 tests/unit/cli/bar.bats
@@ -248,10 +244,8 @@
 0.6 tests/unit/theme/cursor-tools.bats
 113.6 tests/unit/theme/cursor.bats
 3.4 tests/unit/time/time.bats
-25.8 tests/unit/tools/apps-recipes-check.bats
 1.6 tests/unit/tools/check-conflicts.bats
 0.6 tests/unit/tools/doc-paths-check.bats
-2.9 tests/unit/tools/flathub-key-check.bats
 226.0 tests/unit/tools/installed-tree.bats
 2.1 tests/unit/tools/keyring-check.bats
 15.2 tests/unit/tools/lint-cache.bats

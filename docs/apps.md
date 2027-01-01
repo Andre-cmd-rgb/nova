@@ -10,15 +10,7 @@ Open it from the menu. Search, look at an app's pictures, its size and where it 
 
 Apps come from CachyOS's own repositories, or from [Flathub](https://flathub.org), whose apps are kept apart from the rest of the system. Where an app is in both, its page lets you choose.
 
-A terminal does the same:
-
-```sh
-nova apps search video
-nova apps install vlc
-nova apps remove vlc
-```
-
-Octopi, paru and pacman go on working beside it: it is the same system.
+It is the same system as everywhere else in CachyOS: `pacman`, `paru`, `flatpak` and Octopi go on working beside it, and what they install shows there too.
 
 ## Nova's own
 

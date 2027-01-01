@@ -13,6 +13,13 @@ case $PATH in
   *) export PATH="/usr/lib/nova/bin:$PATH" ;;
 esac
 
+# Where Flatpak's apps are, set up or not: its own file says so only at the
+# next login, and the first app would be missing from the menu until then.
+case ":${XDG_DATA_DIRS:=/usr/local/share:/usr/share}:" in
+  *:/var/lib/flatpak/exports/share:*) ;;
+  *) export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:$XDG_DATA_DIRS" ;;
+esac
+
 # What logind knows and the session is not told: Files' search index starts
 # only for a user's session.
 export XDG_SESSION_CLASS=user

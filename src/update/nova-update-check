@@ -100,7 +100,8 @@ if $background; then
 elif $offline; then
   [[ -s $out && -d $lists/sync ]] || exit 0
 elif ! $refresh; then
-  [[ $out -ot $real/local ]] || ((age >= 3600 && EPOCHSECONDS - $(stat -c %Y "$out") >= 60)) || serve
+  [[ $out -ot $real/local || $out -ot /var/lib/flatpak/.changed || $out -ot ${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/.changed ]] ||
+    ((age >= 3600 && EPOCHSECONDS - $(stat -c %Y "$out") >= 60)) || serve
   ((age >= 3600)) || offline=true
 fi
 

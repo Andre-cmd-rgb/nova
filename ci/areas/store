@@ -2,17 +2,8 @@
 ci/areas/store
 src/apps/*
 src/shell/plugins/store/*
-src/cli/bin/nova-apps-*
 data/systemd/user/nova-apps-*
 tests/unit/apps/*
-tests/unit/cli/apps*.bats
 tests/qml/store-*
 tests/qml/stubs/apps
 tests/qml/lib/StoreScene.qml
-# Its list of allowed lines named files of the App Center that are gone.
-tools/lint-cache
-# Gone; named until the change is in nova2.
-tools/apps-recipes-check
-tools/flathub-key-check
-tests/unit/tools/apps-recipes-check.bats
-tests/unit/tools/flathub-key-check.bats
