@@ -9,6 +9,7 @@ import Quickshell.Io
 import Quickshell.Networking
 import "lib"
 import "plugins/panels/network"
+import qs.Commons as Commons
 
 // The network menu, the real Panel.qml on a made-up bar, with made-up networks
 // for NetworkManager's and key presses and clicks (QtTest's) to its window:
@@ -196,7 +197,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, unknown, byItself, silent, moves, hidden, asksForServer, vpn, vpnSecrets, vpnFails, names, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, unknown, byItself, silent, moves, hidden, asksForServer, vpn, vpnSecrets, vpnFails, names, portal, wired, off, blocked, gone, light, large]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -654,5 +655,79 @@ ShellRoot {
         go()
       })
     })
+  }
+
+  // ---- how it looks, in a light theme and with text twice the size -----------
+
+  FileView {
+    id: latte
+    path: Quickshell.env("TEST_PLUGINS") + "/../../themes/catppuccin-latte/colors.toml"
+    blockLoading: true
+  }
+
+  // Words cut with no ellipsis, or over others.
+  function crossed() {
+    const wrong = []
+    const words = all(item => item.truncated !== undefined && String(item.text).trim() !== "").map(item => {
+      const at = item.mapToItem(card.contentItem, 0, 0)
+      return { text: item.text, x: at.x, y: at.y, width: Math.min(item.contentWidth, item.width), height: item.height, lost: !item.truncated && item.contentWidth > item.width + 1 }
+    })
+    words.forEach((a, i) => {
+      if (a.lost) wrong.push(a.text + " is cut")
+      for (const b of words.slice(i + 1)) {
+        if (a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1 && a.y + a.height > b.y + 2 && b.y + b.height > a.y + 2) wrong.push(a.text + " is over " + b.text)
+      }
+    })
+    return wrong
+  }
+
+  // The states with the most in them: a wrong password, and a school's form.
+  function looks(name, then) {
+    stopped.setText("no")
+    manager.backend = NetworkBackendType.NetworkManager
+    manager.devices = { values: [radio, cable] }
+    manager.wifiEnabled = manager.wifiHardwareEnabled = true
+    radio.networks = { values: [next, home, school, far] }
+    panel.open()
+    when(() => row("eduroam") !== null && row("University") !== null, "the rows are there, " + name, () => {
+      picture(name, () => {
+        choose("eduroam")
+        when(() => field("Username, such as name@school.edu")?.activeFocus === true, "a form, " + name, () => {
+          type("ana")
+          press(Qt.Key_Return)
+          type("secret")
+          press(Qt.Key_Return)
+          when(() => says("Join Without Checking"), "with all its fields, " + name, () => {
+            picture(name + "-school", () => {
+              check("no words are cut or over others", crossed(), [])
+              panel.close()
+              panel.open()
+              when(() => field("Password") === null && row("Home") !== null, "opened again, " + name, () => {
+                choose("Home")
+                home.state = ConnectionState.Disconnected
+                home.connectionFailed(ConnectionFailReason.NoSecrets)
+                when(() => field("Password")?.activeFocus === true && row("Home").failed, "a failure, " + name, () => {
+                  picture(name + "-failed", () => {
+                    check("nor there", crossed(), [])
+                    panel.close()
+                    then()
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+  }
+
+  function light() {
+    Commons.Color.loadColors(latte.text())
+    looks("light", go)
+  }
+
+  function large() {
+    Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+    looks("large", go)
   }
 }

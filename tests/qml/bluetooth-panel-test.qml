@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Io
 import "lib"
 import "plugins/panels/bluetooth"
+import qs.Commons as Commons
 
 // The Bluetooth menu, the real Panel.qml on a made-up bar, with made-up
 // devices for BlueZ's and key presses and clicks (QtTest's) to its window:
@@ -165,7 +166,7 @@ ShellRoot {
     camera.running = true
   }
 
-  property var steps: [none, finds, opens, stays, refused, connects, forgets, names, closes, off, blocked]
+  property var steps: [none, finds, opens, stays, refused, connects, forgets, names, closes, off, blocked, light, large]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -313,6 +314,36 @@ ShellRoot {
         when(() => called("nova-bluetooth-power on"), "as asked", go)
       })
     })
+  }
+
+  FileView {
+    id: latte
+    path: Quickshell.env("TEST_PLUGINS") + "/../../themes/catppuccin-latte/colors.toml"
+    blockLoading: true
+  }
+
+  // With all there is to say: a battery, a failure, a long name.
+  function looks(name, then) {
+    events.setText("idx 0 type 2 op 0 soft 0 hard 0\n")
+    radio.enabled = true
+    late.deviceName = "A phone with a very long name of its owner's"
+    panel.close()
+    panel.open()
+    when(() => row("Keyboard K380") !== null && switches().length === 1, "the rows are there, " + name, () => {
+      card.reveal(row("Keyboard K380"))
+      choose("Keyboard K380")
+      when(() => row("Keyboard K380").failed, "one fails, " + name, () => picture(name, then))
+    })
+  }
+
+  function light() {
+    Commons.Color.loadColors(latte.text())
+    looks("light", go)
+  }
+
+  function large() {
+    Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+    looks("large", go)
   }
 
   function blocked() {
