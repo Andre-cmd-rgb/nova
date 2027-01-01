@@ -201,14 +201,16 @@ Column {
     Item {
       id: chart
 
+      // Apart from `columns`, which follows a change of range a moment later.
+      readonly property var days: (root.record.week || {}).days || []
       readonly property var columns: {
-        if (root.weekly) return (root.record.week || {}).days || []
+        if (root.weekly) return days
         const hours = (root.record.today || {}).hours || []
         return Array.from({ length: 24 }, (_, hour) => hours[hour] || null)
       }
       readonly property real gap: root.weekly ? Style.space(12) : Style.space(3)
       readonly property real step: (width + gap) / Math.max(1, columns.length)
-      readonly property real peak: root.weekly ? Math.max(20, ...columns.map(day => day.used)) : 100
+      readonly property real peak: root.weekly ? Math.max(20, ...days.map(day => day.used)) : 100
       property int pointed: -1
       property int walked: -1
       readonly property int at: pointed >= 0 ? pointed : activeFocus ? walked : -1
@@ -217,7 +219,7 @@ Column {
       // all of them.
       readonly property var said: at >= 0 ? words(at) : summary
       readonly property var summary: {
-        const spells = root.weekly ? columns : [root.spell]
+        const spells = root.weekly ? days : [root.spell]
         const awake = spells.reduce((sum, spell) => sum + (spell.awake || 0), 0)
         if (awake <= 0) return ["Not on battery", root.weekly ? "In the last 7 days" : "Today"]
         const used = spells.reduce((sum, spell) => sum + spell.used, 0)
@@ -226,7 +228,7 @@ Column {
 
       function when(index) {
         if (!root.weekly) return ClockFormat.hourOf(index, root.twentyFour)
-        return Qt.formatDate(new Date(columns[index].date + "T12:00"), "dddd")
+        return days[index] ? Qt.formatDate(new Date(days[index].date + "T12:00"), "dddd") : ""
       }
 
       // The hour's charge, or the day, and what it was spent on.
