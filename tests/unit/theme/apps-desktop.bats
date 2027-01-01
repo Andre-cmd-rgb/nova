@@ -205,6 +205,26 @@ fake_icons() {
   [ "$(find "$look/share/icons" -mindepth 1 -maxdepth 1 -name 'Nova-*' | wc -l)" = 2 ]
 }
 
+# The folders of a theme are made once, by its accent's name, and then kept.
+@test "a theme set while the one before is on its way mixes the two nowhere" {
+  fake_icons
+  local first second at=$theme accent
+  render gruvbox
+  second=$SCRATCH/second
+  mv "$theme" "$second"
+  render tokyo-night
+  accent=$(key accent)
+  first=$SCRATCH/first
+  mv "$theme" "$first"
+  ln -s "$first" "$at"
+  # As soon as the script has read the colours.
+  stub flock "ln -sfn '$second' '$at'"
+  "$desktop/qt" "$at"
+  grep -qF "$accent" "$look/share/icons/Nova-${accent#\#}-dark/48x48/places/folder.svg"
+  grep -qxF "Theme[\$i]=Nova-${accent#\#}-dark" "$look/etc/kdeglobals"
+  diff <(sed -n 's/\[\$i\]//; /^BackgroundNormal=/p' "$first/kdeglobals") <(sed -n 's/\[\$i\]//; /^BackgroundNormal=/p' "$look/etc/kdeglobals")
+}
+
 @test "KDE's keys are locked, and the scheme beside them is a plain one" {
   render tokyo-night
   "$desktop/qt" "$theme"

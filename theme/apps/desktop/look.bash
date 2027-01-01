@@ -11,7 +11,9 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-theme=${1:?the folder of the theme}
+# The folder itself and not the link to it, which the next theme takes: a file
+# of two themes' colours would keep them, by the name of one.
+theme=$(realpath -- "${1:?the folder of the theme}")
 look=${XDG_STATE_HOME:-$HOME/.local/state}/nova/look
 live=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/look
 config=${XDG_CONFIG_HOME:-$HOME/.config}
