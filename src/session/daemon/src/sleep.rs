@@ -31,13 +31,13 @@ use crate::common::{write_atomically, Context};
 use crate::say;
 
 pub const DUTY: &str = "sleep-lock";
-const LOGIND: &str = "org.freedesktop.login1";
+pub const LOGIND: &str = "org.freedesktop.login1";
 const PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
-const SESSION: &str = "org.freedesktop.login1.Session";
+pub const SESSION: &str = "org.freedesktop.login1.Session";
 const UPOWER: &str = "org.freedesktop.UPower";
 const UPOWER_PATH: &str = "/org/freedesktop/UPower";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+pub const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// The file the shell watches to hear of a new logind, which knows nothing of
 /// the lock's hint (LockedHint.qml).
@@ -138,22 +138,9 @@ impl Watch<'_> {
         }
     }
 
-    /// The session this runs for: the one Hyprland was started in, which its
-    /// start hands to the user manager, or else logind's "auto".
     fn find_session(&mut self) {
-        let name = match self.ctx.login.as_str() {
-            "" => "auto",
-            login => login,
-        };
-        let asked = [Value::str(name)];
-        let path = match self.bus.call(LOGIND, PATH, MANAGER, "GetSession", &asked) {
-            Ok(answer) => answer.first().and_then(Value::as_str).map(str::to_owned),
-            Err(e) => {
-                say!(DUTY, "logind knows no session \"{name}\": {e}");
-                None
-            }
-        };
-        self.session = path.map(|path| {
+        let path = own_session(self.bus, self.ctx).inspect_err(|e| say!(DUTY, "{e}"));
+        self.session = path.ok().map(|path| {
             let watch = self.signal(LOGIND, Some(&path), PROPERTIES, "PropertiesChanged", |_| {
                 Some(Event::Session)
             });
@@ -304,8 +291,24 @@ fn new_logind(ctx: &Context) {
     }
 }
 
+/// logind's path for the session this runs for: the one Hyprland was started
+/// in, which its start hands to the user manager, or else logind's "auto".
+pub fn own_session(logind: &Bus, ctx: &Context) -> Result<String, String> {
+    let name = match ctx.login.as_str() {
+        "" => "auto",
+        login => login,
+    };
+    let unknown = |why: &str| format!("logind knows no session \"{name}\": {why}");
+    let asked = [Value::str(name)];
+    let answer = logind
+        .call(LOGIND, PATH, MANAGER, "GetSession", &asked)
+        .map_err(|e| unknown(&e.to_string()))?;
+    let path = answer.first().and_then(Value::as_str);
+    path.map(str::to_owned).ok_or_else(|| unknown("no path"))
+}
+
 /// Whether a PropertiesChanged names <property> among what changed.
-fn names(message: &Message, property: &str) -> bool {
+pub fn names(message: &Message, property: &str) -> bool {
     let args = message.args().unwrap_or_default();
     let changed = args.get(1).is_some_and(|c| c.get(property).is_some());
     let invalidated = args.get(2).and_then(Value::as_list).unwrap_or_default();

@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Nova under stress, on ci/soak/machine's computer, as root:
+
+  ci/soak/run <group> [<part of a scenario's name>...]
+
+Each scenario is a function in ci/soak/scenarios/<group>.py. Before and after
+it desktop.Watch looks at what must hold: nothing crashed, nothing wrong in
+the log, no process left over, no memory kept, and a shell that answers. One
+that fails gets a new login after it, and leaves its log and its pictures in
+$NOVA_SHOTS/<group>/<scenario>. What is random comes from SOAK_SEED, which is
+printed. The last check is that a logout leaves nothing of Nova running.
+"""
+import glob
+import importlib
+import json
+import os
+import random
+import re
+import shutil
+import sys
+import time
+import traceback
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import desktop as nova  # noqa: E402
+import scenarios  # noqa: E402
+
+SHOTS = os.environ.get("NOVA_SHOTS", "/tmp/nova-shots")
+
+
+class Trial:
+    """What a scenario is handed beside the desktop."""
+
+    def __init__(self, desk, folder, seed):
+        self.desk, self.folder, self.random = desk, folder, random.Random(seed)
+        self.wrong, self.notes, self.pictures = [], [], 0
+
+    def check(self, holds, words):
+        if not holds and words not in self.wrong:
+            self.wrong.append(words)
+        return holds
+
+    def note(self, words):
+        self.notes.append(words)
+
+    def rounds(self, most, seconds):
+        """Counts to <most>, or as far as it gets in <seconds>, and says how
+        far, and the shell's memory along the way: what leaks keeps rising."""
+        began, along = time.monotonic(), []
+
+        def far(words):
+            self.note(words + (f"; the shell's memory along the way: {', '.join(along)} MB" if along else ""))
+        for done in range(most):
+            if most >= 40 and done % (most // 4) == 0:
+                along.append(f"{nova.pss(self.desk.shell()):.0f}")
+            if time.monotonic() - began > seconds:
+                far(f"{done} of {most} rounds in {seconds} s")
+                return
+            yield done
+        far(f"{most} rounds in {time.monotonic() - began:.0f} s")
+
+    def picture(self, desk, name):
+        self.pictures += 1
+        desk.picture(f"{self.folder}/{self.pictures:02}-{name}.jpg")
+
+
+def attempt(desk, group, scenario, seed):
+    about = scenario.about
+    slug = re.sub(r"\W+", "-", about["name"]).strip("-")
+    folder = f"{SHOTS}/{group}/{slug}"
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    os.chmod(folder, 0o1777)
+    for core in os.listdir(nova.CORES):
+        os.remove(f"{nova.CORES}/{core}")
+    trial, numbers, began = Trial(desk, folder, f"{seed} {about['name']}"), "", time.monotonic()
+    mark = nova.Desktop.journal_end()
+    try:
+        if about["login"] is not None or not desk.environment:
+            if desk.environment:
+                desk.logout()
+            about["prepare"](desk)
+            desk.login(**(about["login"] or {}))
+        if about["warm"]:
+            scenarios.open_each(desk)
+            desk.settle()
+        watch = nova.Watch(desk, about["allow"], about["new_shell"], about["grows"])
+        scenario(desk, trial)
+        wrong, numbers = watch.end()
+        trial.wrong += wrong
+    except nova.Broken as broken:
+        trial.wrong.append(str(broken))
+    except Exception:
+        trial.wrong.append("the test itself failed:\n" + traceback.format_exc())
+    took = time.monotonic() - began
+    trial.notes += desk.late
+    desk.late = []
+    known = [what for where, what in nova.KNOWN.items() if any(re.search(where, words, re.S) for words in trial.wrong)]
+    if known:
+        excused = [words for words in trial.wrong if re.search("|".join([*nova.KNOWN, nova.FOLLOWS]), words, re.S)]
+        trial.notes += [f"the shell crashed, and came back: a known crash of {', '.join(known)}", *excused]
+        trial.wrong = [words for words in trial.wrong if words not in excused]
+    print(f"{'FAIL' if trial.wrong else 'KNOWN' if known else 'ok  '} {about['name']} ({took:.0f} s{'; ' + numbers if numbers else ''})", flush=True)
+    for words in trial.notes:
+        print("       " + words.replace("\n", "\n       "))
+    for words in trial.wrong:
+        print("     ✗ " + words.replace("\n", "\n       "), flush=True)
+    if trial.wrong:
+        if desk.environment:
+            desk.picture(folder + "/failed.jpg")
+        with open(folder + "/journal.txt", "w") as file:
+            file.write(nova.run("journalctl", "-q", "--all", "-o", "short-precise", "--after-cursor", mark, timeout=60).stdout[-4_000_000:])
+        for log in glob.glob(f"{nova.RUNTIME}/hypr/*/hyprland.log"):
+            with open(folder + "/hyprland.txt", "w") as file:
+                file.write(nova.read(log)[-1_000_000:])
+        for core in os.listdir(nova.CORES):
+            shutil.move(f"{nova.CORES}/{core}", f"{nova.WORK}/core.{slug}.{core}")
+    if trial.wrong or about["login"] is not None:
+        desk.logout()
+    about["restore"](desk)
+    return {"group": group, "name": about["name"], "wrong": trial.wrong, "notes": trial.notes, "seconds": round(took), "numbers": numbers}
+
+
+def main():
+    group, *names = sys.argv[1:] or sys.exit(__doc__)
+    seed = os.environ.get("SOAK_SEED") or str(random.randrange(10**6))
+    print(f"SOAK_SEED={seed}", flush=True)
+    found = [thing for thing in vars(importlib.import_module("scenarios." + group)).values() if hasattr(thing, "about")]
+    if names:
+        found = [scenario for scenario in found if any(name in scenario.about["name"] for name in names)]
+    desk = nova.Desktop()
+    results = [attempt(desk, group, scenario, seed) for scenario in found]
+    try:
+        if not desk.environment:
+            desk.login()
+        left = desk.logout()
+    except nova.Broken as broken:
+        left = {0: str(broken)}
+    print(f"{'FAIL' if left else 'ok  '} a logout leaves nothing of Nova running")
+    for line in left.values():
+        print("     ✗ still runs: " + line[:200])
+    results.append({"group": group, "name": "a logout leaves nothing running", "wrong": list(left.values()), "notes": [], "seconds": 0, "numbers": ""})
+    with open(f"{SHOTS}/{group}/results.json", "w") as file:
+        json.dump({"seed": seed, "results": results}, file, indent=1)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a") as file:
+            file.write(f"### {group}\n\nSeed {seed}\n\n| | Scenario | Time | Numbers | |\n|---|---|---|---|---|\n")
+            for result in results:
+                more = "<br>".join(line.replace("|", "\\|").replace("\n", "<br>")[:400] for line in (*result["notes"], *result["wrong"]))
+                file.write(f"| {'❌' if result['wrong'] else '✅'} | {result['name']} | {result['seconds']} s | {result['numbers']} | {more} |\n")
+    return 1 if any(result["wrong"] for result in results) else 0
+
+
+sys.exit(main())

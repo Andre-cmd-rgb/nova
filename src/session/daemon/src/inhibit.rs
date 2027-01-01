@@ -14,6 +14,10 @@
 //!
 //! $XDG_RUNTIME_DIR/nova/session-inhibitors lists it, one
 //! "what<TAB>app<TAB>reason" a line, and is gone while nothing is held.
+//!
+//! An app may watch too (CreateMonitor), which browsers and GTK's apps do: it
+//! hears whether the screen is locked, at once and at each change. The end of
+//! the session is not among it: an app with something to lose holds it off.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -26,18 +30,23 @@ use std::time::Duration;
 use nova_sd::{Bus, Error, Interface, Message, Slot, Value, ERROR_INVALID_ARGS};
 
 use crate::common::{remove, write_atomically, Context};
-use crate::filechooser::DUTY;
+use crate::filechooser::{DUTY, PATH};
 use crate::idle::one_line;
-use crate::say;
+use crate::{debug, say};
 
 pub const INTERFACE: &str = "org.freedesktop.impl.portal.Inhibit";
 /// The listing, in the runtime folder.
 pub const LISTING: &str = "session-inhibitors";
 const REQUEST: &str = "org.freedesktop.impl.portal.Request";
+const SESSION: &str = "org.freedesktop.impl.portal.Session";
 const FAILED: &str = "org.freedesktop.portal.Error.Failed";
 
-/// The most requests held at once: each may be an open file here.
+/// The most requests held at once: each may be an open file here. And the
+/// most apps that watch.
 const MOST: usize = 64;
+
+/// The state of a session that is not ending, as a monitor is told it.
+const RUNNING: u32 = 1;
 
 const LOGOUT: u32 = 1;
 const IDLE: u32 = 8;
@@ -53,14 +62,18 @@ const LOGIND: &str = "org.freedesktop.login1";
 const LOGIND_PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 const SAVER: &str = "org.freedesktop.ScreenSaver";
-const SAVER_PATH: &str = "/org/freedesktop/ScreenSaver";
+pub const SAVER_PATH: &str = "/org/freedesktop/ScreenSaver";
 
 /// How long logind and the ScreenSaver are waited for.
 const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The portal's methods, for its object.
 pub fn interface() -> Interface {
-    Interface::new(INTERFACE).method("Inhibit", "ossua{sv}", "")
+    Interface::new(INTERFACE)
+        .method("Inhibit", "ossua{sv}", "")
+        .method("CreateMonitor", "ooss", "u")
+        .method("QueryEndResponse", "o", "")
+        .signal("StateChanged", "oa{sv}")
 }
 
 /// What one request holds, until it is closed.
@@ -79,11 +92,22 @@ struct Hold {
     _request: Slot,
 }
 
+/// An app that watches, until it closes its session.
+struct Monitor {
+    session: String,
+    /// The portal's connection that asked, whose leaving ends it.
+    caller: String,
+    _object: Slot,
+}
+
 /// What comes in while the bus is dispatched, done after.
 enum Event {
     Take(u64),
     Close(u64),
     Gone(String),
+    Watch(u64),
+    Unwatch(u64),
+    Locked(bool),
 }
 
 pub struct Inhibitor {
@@ -91,6 +115,9 @@ pub struct Inhibitor {
     listing: PathBuf,
     data_dirs: Vec<PathBuf>,
     holds: BTreeMap<u64, Hold>,
+    monitors: BTreeMap<u64, Monitor>,
+    /// The ScreenSaver's word of the lock, from the first monitor on.
+    saver: Option<Slot>,
     callers: HashMap<String, Slot>,
     count: u64,
     events: Rc<RefCell<Vec<Event>>>,
@@ -106,6 +133,8 @@ impl Inhibitor {
             listing,
             data_dirs,
             holds: BTreeMap::new(),
+            monitors: BTreeMap::new(),
+            saver: None,
             callers: HashMap::new(),
             count: 0,
             events: Rc::default(),
@@ -119,7 +148,58 @@ impl Inhibitor {
         call: &Message,
         args: Vec<Value>,
     ) -> Result<Vec<Value>, Error> {
-        let [handle, app_id, _window, flags, options] = &args[..] else {
+        match call.member() {
+            Some("CreateMonitor") => self.monitor(bus, call, &args),
+            // An answer to the session's end, which is never asked about.
+            Some("QueryEndResponse") => Ok(vec![]),
+            _ => self.inhibit(bus, call, &args),
+        }
+    }
+
+    /// Puts an object at <path> whose Close is <event>.
+    fn closable(
+        &self,
+        bus: &Bus,
+        path: &str,
+        interface: Interface,
+        event: fn(u64) -> Event,
+        id: u64,
+    ) -> Result<Slot, Error> {
+        let events = Rc::downgrade(&self.events);
+        let close = move |_: &Message, _: Vec<Value>| {
+            if let Some(events) = events.upgrade() {
+                events.borrow_mut().push(event(id));
+            }
+            Ok(vec![])
+        };
+        bus.export(path, vec![interface.method("Close", "", "")], close)
+            .map_err(|_| Error::bus(FAILED, "the request's handle cannot be used"))
+    }
+
+    /// An app that wants to hear of the lock.
+    fn monitor(&mut self, bus: &Bus, call: &Message, args: &[Value]) -> Result<Vec<Value>, Error> {
+        let session = args.get(1).and_then(Value::as_str).unwrap_or_default();
+        if self.monitors.len() >= MOST {
+            return Err(Error::bus(FAILED, "too many apps watch at once"));
+        }
+        let id = self.count + 1;
+        let interface = Interface::new(SESSION).signal("Closed", "");
+        let object = self.closable(bus, session, interface, Event::Unwatch, id)?;
+        self.count = id;
+        let caller = call.sender().unwrap_or_default().to_owned();
+        self.watch(bus, &caller);
+        let monitor = Monitor {
+            session: session.to_owned(),
+            caller,
+            _object: object,
+        };
+        self.monitors.insert(id, monitor);
+        self.events.borrow_mut().push(Event::Watch(id));
+        Ok(vec![Value::Uint32(0)])
+    }
+
+    fn inhibit(&mut self, bus: &Bus, call: &Message, args: &[Value]) -> Result<Vec<Value>, Error> {
+        let [handle, app_id, _window, flags, options] = args else {
             return Err(Error::bus(ERROR_INVALID_ARGS, "no such method"));
         };
         let handle = handle.as_str().unwrap_or_default();
@@ -132,17 +212,7 @@ impl Inhibitor {
             return Err(Error::bus(FAILED, "the request's handle is in use"));
         }
         let id = self.count + 1;
-        let events = Rc::downgrade(&self.events);
-        let close = move |_: &Message, _: Vec<Value>| {
-            if let Some(events) = events.upgrade() {
-                events.borrow_mut().push(Event::Close(id));
-            }
-            Ok(vec![])
-        };
-        let object = vec![Interface::new(REQUEST).method("Close", "", "")];
-        let request = bus
-            .export(handle, object, close)
-            .map_err(|_| Error::bus(FAILED, "the request's handle cannot be used"))?;
+        let request = self.closable(bus, handle, Interface::new(REQUEST), Event::Close, id)?;
         self.count = id;
         let caller = call.sender().unwrap_or_default().to_owned();
         self.watch(bus, &caller);
@@ -179,7 +249,15 @@ impl Inhibitor {
                     Event::Close(id) => self.let_go(bus, |at, _| at == id),
                     Event::Gone(caller) => {
                         self.let_go(bus, |_, hold| hold.caller == caller);
+                        self.monitors.retain(|_, monitor| monitor.caller != caller);
                         self.callers.remove(&caller);
+                    }
+                    Event::Watch(id) => self.begin(bus, id),
+                    Event::Unwatch(id) => drop(self.monitors.remove(&id)),
+                    Event::Locked(locked) => {
+                        for monitor in self.monitors.values() {
+                            tell(bus, monitor, locked);
+                        }
                     }
                 }
             }
@@ -208,6 +286,30 @@ impl Inhibitor {
                 }
             }
             Err(e) => say!(DUTY, "could not watch {caller}: {e}"),
+        }
+    }
+
+    /// Tells monitor <id> whether the screen is locked, and listens for what
+    /// comes after.
+    fn begin(&mut self, bus: &Bus, id: u64) {
+        let yes = |args: &[Value]| args.first().and_then(Value::as_bool) == Some(true);
+        if self.saver.is_none() {
+            let events = Rc::downgrade(&self.events);
+            let heard = move |m: &Message| {
+                if let (Ok(args), Some(events)) = (m.args(), events.upgrade()) {
+                    events.borrow_mut().push(Event::Locked(yes(&args)));
+                }
+            };
+            let (from, at) = (Some(SAVER), Some(SAVER_PATH));
+            match bus.match_signal(from, at, Some(SAVER), Some("ActiveChanged"), heard) {
+                Ok(slot) => self.saver = Some(slot),
+                Err(e) => say!(DUTY, "could not listen for the lock: {e}"),
+            }
+        }
+        let patience = Some(PATIENCE);
+        let now = bus.call_timeout(SAVER, SAVER_PATH, SAVER, "GetActive", &[], patience);
+        if let Some(monitor) = self.monitors.get(&id) {
+            tell(bus, monitor, now.is_ok_and(|answer| yes(&answer)));
         }
     }
 
@@ -241,7 +343,7 @@ impl Inhibitor {
                 Err(e) => say!(DUTY, "the idle is not held for {}: {e}", hold.app),
             }
         }
-        say!(DUTY, "held {} for {}", hold.words().join(", "), hold.app);
+        debug!(DUTY, "held {} for {}", hold.words().join(", "), hold.app);
     }
 
     /// Lets go the holds that <goes> says; logind's locks go with them.
@@ -253,7 +355,7 @@ impl Inhibitor {
             if let Some(cookie) = hold.cookie.take() {
                 let _ = bus.call_no_reply(SAVER, SAVER_PATH, SAVER, "UnInhibit", &[cookie]);
             }
-            say!(DUTY, "let go what {} held", hold.app);
+            debug!(DUTY, "let go what {} held", hold.app);
             false
         });
     }
@@ -277,6 +379,17 @@ impl Inhibitor {
     }
 }
 
+fn tell(bus: &Bus, monitor: &Monitor, locked: bool) {
+    let state = Value::options(vec![
+        ("screensaver-active", Value::Bool(locked)),
+        ("session-state", Value::Uint32(RUNNING)),
+    ]);
+    let words = [Value::path(&monitor.session), state];
+    if let Err(e) = bus.emit_signal(PATH, INTERFACE, "StateChanged", &words) {
+        say!(DUTY, "could not tell an app of the lock: {e}");
+    }
+}
+
 impl Hold {
     fn words(&self) -> Vec<&'static str> {
         let held = KINDS.iter().filter(|(kind, _)| self.what & kind != 0);
@@ -294,7 +407,7 @@ impl Drop for Inhibitor {
 mod tests {
     use super::*;
     use crate::filechooser::{serve, Setup};
-    use crate::testing::{context, duty, wait_until, Service};
+    use crate::testing::{context, duty, lock_session, locked_session, wait_until, Service};
     use nova_sd::poll::{poll, PollFd, POLLOUT};
     use nova_sd::testing::{scratch, PrivateBus};
     use std::any::Any;
@@ -302,37 +415,44 @@ mod tests {
     use std::io::{pipe, PipeWriter};
     use std::os::fd::AsRawFd;
     use std::path::Path;
+    use std::sync::atomic::AtomicBool;
     use std::sync::Mutex;
     use std::thread;
 
     const NAME: &str = "org.freedesktop.impl.portal.desktop.nova";
-    const PATH: &str = "/org/freedesktop/portal/desktop";
 
     /// The locks logind handed out, as "what who why mode", each with the
     /// write end of its pipe: one whose reader is closed everywhere has been
     /// let go.
     type Handed = Arc<Mutex<Vec<(String, PipeWriter)>>>;
 
-    fn logind(address: &str, handed: Handed) -> Service {
+    fn logind(address: &str, handed: Handed, locked: Arc<AtomicBool>) -> Service {
         Service::start(address, move |bus| {
-            let manager = Interface::new(MANAGER).method("Inhibit", "ssss", "h");
-            let inhibit = move |_: &Message, args: Vec<Value>| {
+            let manager = Interface::new(MANAGER)
+                .method("Inhibit", "ssss", "h")
+                .method("GetSession", "s", "o");
+            let answer = move |call: &Message, args: Vec<Value>| {
+                if call.member() == Some("GetSession") {
+                    return Ok(vec![Value::path(crate::testing::SESSION_PATH)]);
+                }
                 let words: Vec<&str> = args.iter().filter_map(Value::as_str).collect();
                 let (read, write) = pipe().unwrap();
                 handed.lock().unwrap().push((words.join(" "), write));
                 Ok(vec![Value::Fd(Arc::new(read.into()))])
             };
-            let object = bus.export(LOGIND_PATH, vec![manager], inhibit).unwrap();
+            let object = bus.export(LOGIND_PATH, vec![manager], answer).unwrap();
+            let session = locked_session(bus, locked);
             assert!(bus.request_name(LOGIND, 0).unwrap());
-            Box::new(object) as Box<dyn Any>
+            Box::new((object, session)) as Box<dyn Any>
         })
     }
 
     struct Portal {
         session: PrivateBus,
         _system: PrivateBus,
-        _logind: Service,
+        logind: Service,
         handed: Handed,
+        locked: Arc<AtomicBool>,
         ctx: Context,
     }
 
@@ -341,7 +461,8 @@ mod tests {
     fn start(dir: &Path) -> Option<Portal> {
         let (session, system) = (PrivateBus::start()?, PrivateBus::start()?);
         let handed = Handed::default();
-        let logind = logind(&system.address, handed.clone());
+        let locked = Arc::<AtomicBool>::default();
+        let logind = logind(&system.address, handed.clone(), locked.clone());
         let mut ctx = context(dir);
         ctx.system = Some(system.address.clone());
         let apps = dir.join("share/applications");
@@ -371,8 +492,9 @@ mod tests {
         Some(Portal {
             session,
             _system: system,
-            _logind: logind,
+            logind,
             handed,
+            locked,
             ctx,
         })
     }
@@ -475,5 +597,59 @@ mod tests {
         wait_until("let go", || {
             portal.listed().is_empty() && portal.locks().is_empty()
         });
+    }
+
+    #[test]
+    fn an_app_that_watches_hears_of_the_lock_until_it_stops() {
+        let dir = scratch("inhibit-monitor");
+        let Some(portal) = start(&dir) else { return };
+        let frontend = portal.frontend();
+        let session = |n: usize| format!("/org/freedesktop/portal/desktop/session/1_9/t{n}");
+        type Heard = Vec<(String, Option<Value>, Option<Value>)>;
+        let heard: Rc<RefCell<Heard>> = Rc::default();
+        let said = heard.clone();
+        let listen = move |m: &Message| {
+            let args = m.args().unwrap_or_default();
+            let session = args.first().and_then(Value::as_str).unwrap_or_default();
+            let state = |key: &str| args.get(1).and_then(|state| state.get(key)).cloned();
+            let (locked, session_is) = (state("screensaver-active"), state("session-state"));
+            said.borrow_mut()
+                .push((session.to_owned(), locked, session_is));
+        };
+        let (from, at) = (Some(NAME), Some(PATH));
+        let _signal = frontend
+            .match_signal(from, at, Some(INTERFACE), Some("StateChanged"), listen)
+            .unwrap();
+        let watch = |n: usize| {
+            let (handle, session) = (Value::path(handle(n)), Value::path(session(n)));
+            let words = [handle, session, Value::str(""), Value::str("")];
+            frontend
+                .call(NAME, PATH, INTERFACE, "CreateMonitor", &words)
+                .unwrap()
+        };
+        let hears = |what: &str, want: &[(usize, bool)]| {
+            let told = |(n, locked): &(usize, bool)| {
+                let (locked, running) = (Value::Bool(*locked), Value::Uint32(1));
+                (session(*n), Some(locked), Some(running))
+            };
+            let want: Heard = want.iter().map(told).collect();
+            wait_until(what, || {
+                frontend.dispatch().unwrap();
+                *heard.borrow() == want
+            });
+            heard.borrow_mut().clear();
+        };
+        assert_eq!(watch(1), [Value::Uint32(0)]);
+        hears("open, as it starts to watch", &[(1, false)]);
+        lock_session(&portal.logind, &portal.locked, true);
+        hears("the lock", &[(1, true)]);
+        let active = frontend.call(SAVER, SAVER_PATH, SAVER, "GetActive", &[]);
+        assert_eq!(active.unwrap(), [Value::Bool(true)]);
+        watch(2);
+        hears("locked, for one that comes now", &[(2, true)]);
+        let first = session(1);
+        frontend.call(NAME, &first, SESSION, "Close", &[]).unwrap();
+        lock_session(&portal.logind, &portal.locked, false);
+        hears("the unlock, told to the other alone", &[(2, false)]);
     }
 }

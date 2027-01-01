@@ -1,5 +1,5 @@
--- Volume, brightness, the keyboard light, the touchpad and media keys. Every
--- one of them works on the lock screen too.
+-- Volume, brightness, the keyboard light, the touchpad, Wi-Fi and media keys.
+-- Every one of them works on the lock screen too.
 
 nova.section("System")
 
@@ -27,6 +27,8 @@ key("keyboard-light-level", "XF86KbdLightOnOff", "Keyboard light level", shell("
 key("touchpad", "XF86TouchpadToggle", "Touchpad on or off", "nova-toggle-touchpad")
 key("touchpad-on", "XF86TouchpadOn", "Touchpad on", "nova-toggle-touchpad on")
 key("touchpad-off", "XF86TouchpadOff", "Touchpad off", "nova-toggle-touchpad off")
+key("wifi", "XF86WLAN", "Wi-Fi on or off", shell("wifi"))
+key("airplane-key", "XF86RFKill", "Wi-Fi on or off", shell("wifi"))
 
 -- With ALT, in finer steps.
 key("volume-up-a-little", "ALT + XF86AudioRaiseVolume", "Volume up a little", shell("volume-up-fine"))

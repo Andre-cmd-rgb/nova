@@ -85,7 +85,7 @@ Panel {
     opened = true
   }
 
-  SystemClock {
+  WallClock {
     id: tick
     precision: ClockFormat.showsSeconds(clock.pattern) ? SystemClock.Seconds : SystemClock.Minutes
     onDateChanged: clock.moveTo(date)

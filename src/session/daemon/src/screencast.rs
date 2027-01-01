@@ -14,7 +14,9 @@
 //! - when it is over: the shared window closed, the screen unplugged, xdph
 //!   gone. xdph only stops sending pictures then, and the others in the call
 //!   look at the last one while the app believes that it shares; here the
-//!   session is closed, which tells it.
+//!   session is closed, which tells it;
+//! - whether the screen is locked. Who is sent the screen sees the lock then,
+//!   but Hyprland would go on sending a window as it is under it.
 //!
 //! A share outlives a restart of this daemon: the file says what to take up.
 
@@ -33,7 +35,7 @@ use nova_sd::{ERROR_FAILED, ERROR_INVALID_ARGS, NAME_QUEUE};
 
 use crate::common::{write_atomically, Context};
 use crate::idle::one_line;
-use crate::{apps, camera, hypr, say};
+use crate::{apps, camera, hypr, idle, inhibit, say};
 
 pub const DUTY: &str = "screen-sharing";
 
@@ -119,6 +121,8 @@ enum Event {
     Closed(String),
     /// A connection left the bus: a desktop portal's, or xdph's.
     Left(String),
+    /// The screen was locked, or opened.
+    Locked(bool),
 }
 
 struct Front {
@@ -131,6 +135,7 @@ struct Front {
     /// How often each app was told no, and when last.
     noes: HashMap<String, (u32, Instant)>,
     count: u64,
+    locked: bool,
     events: Rc<RefCell<VecDeque<Event>>>,
 }
 
@@ -242,6 +247,7 @@ impl Front {
             callers: HashMap::new(),
             noes: HashMap::new(),
             count: 0,
+            locked: false,
             events: Rc::default(),
         }
     }
@@ -500,6 +506,12 @@ impl Front {
                     self.callers.remove(&name);
                     self.end("the desktop portal went", |share| share.caller == name);
                 }
+                Event::Locked(locked) => {
+                    self.locked = locked;
+                    for share in self.shares.values() {
+                        self.hide(share, locked);
+                    }
+                }
             }
         }
     }
@@ -548,7 +560,25 @@ impl Front {
             });
         }
         say!(DUTY, "{} is sent a {}", share.who(), share.kind());
+        if let Some(share) = self.shares.get(session).filter(|_| self.locked) {
+            self.hide(share, true);
+        }
         self.publish();
+    }
+
+    /// Keeps a shared window out of its pictures, where Hyprland puts words in
+    /// its place, or shows it again.
+    fn hide(&self, share: &Share, hidden: bool) {
+        let (Some(hypr), Some(address)) = (&self.ctx.hypr, share.window()) else {
+            return;
+        };
+        let value = if hidden { "1" } else { "unset" };
+        let request = format!(
+            r#"dispatch hl.dsp.window.set_prop({{ window = "address:0x{address}", prop = "no_screen_share", value = "{value}" }})"#
+        );
+        if let Err(e) = hypr::request(hypr, &request) {
+            say!(DUTY, "could not say whether a window is shown: {e}");
+        }
     }
 
     /// The questions <whose> says are no longer asked; a card is taken away.
@@ -596,6 +626,9 @@ impl Front {
     }
 
     fn ended(&self, share: &Share, why: &str) {
+        if self.locked {
+            self.hide(share, false);
+        }
         if !share.nodes.is_empty() {
             let (who, kind) = (share.who(), share.kind());
             say!(DUTY, "{who} is sent no {kind} any more: {why}");
@@ -683,6 +716,14 @@ impl Share {
         }
     }
 
+    /// The address of the window that is shared; the bus gave it, and it goes
+    /// into Hyprland's Lua: nothing but an address does.
+    fn window(&self) -> Option<&str> {
+        let address = self.what.strip_prefix("window:")?;
+        let hex = !address.is_empty() && address.bytes().all(|b| b.is_ascii_hexdigit());
+        hex.then_some(address)
+    }
+
     fn kind(&self) -> &str {
         self.what
             .split_once(':')
@@ -711,6 +752,17 @@ pub fn serve(bus: &Bus, ctx: &Context, data_dirs: Vec<PathBuf>) -> Result<(), St
             Portal(front.clone()),
         )
         .map_err(|e| format!("cannot put the portal for sharing on the bus: {e}"))?;
+    let events = front.borrow().events.clone();
+    let heard = move |signal: &Message| {
+        let args = signal.args().unwrap_or_default();
+        if let Some(locked) = args.first().and_then(Value::as_bool) {
+            events.borrow_mut().push_back(Event::Locked(locked));
+        }
+    };
+    let (saver, at) = (Some(idle::NAME), Some(inhibit::SAVER_PATH));
+    let _lock = bus
+        .match_signal(saver, at, saver, Some("ActiveChanged"), heard)
+        .map_err(|e| format!("cannot listen for the lock: {e}"))?;
     front.borrow_mut().take_up();
     bus.request_name(NAME, NAME_QUEUE)
         .map_err(|e| format!("cannot ask for {NAME}: {e}"))?;
@@ -755,11 +807,11 @@ mod tests {
     use crate::testing::{context, wait_until, Service};
     use nova_sd::testing::{scratch, PrivateBus, Scratch};
     use std::any::Any;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::process::Command;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{mpsc, Arc, Mutex};
     use std::thread;
 
     /// xdph: says what it is asked, and answers SelectSources when told to.
@@ -1166,6 +1218,60 @@ mod tests {
         drop(xdph);
         recorder.hears("Closed whole");
         setup.lists("[]");
+    }
+
+    #[test]
+    fn a_shared_window_is_not_seen_under_the_lock() {
+        let Some(setup) = setup("cast-lock") else {
+            return;
+        };
+        let hyprland = UnixListener::bind(setup.dir.join("hypr/.socket.sock")).unwrap();
+        let (asked, requests) = mpsc::channel();
+        thread::spawn(move || {
+            for stream in hyprland.incoming() {
+                let (mut stream, mut request) = (stream.unwrap(), [0; 1024]);
+                let length = stream.read(&mut request).unwrap();
+                let _ = stream.write_all(b"ok");
+                let _ = asked.send(String::from_utf8_lossy(&request[..length]).into_owned());
+            }
+        });
+        let xdph = Xdph::start(&setup.address);
+        let saver = Bus::connect(&setup.address).unwrap();
+        assert!(saver.request_name(idle::NAME, 0).unwrap());
+        setup.portal();
+        let locks = |now: bool| {
+            let (path, name) = (inhibit::SAVER_PATH, idle::NAME);
+            let words = [Value::Bool(now)];
+            saver
+                .emit_signal(path, name, "ActiveChanged", &words)
+                .unwrap();
+            saver.flush().unwrap();
+        };
+        let asks = |value: &str| {
+            let request = requests.recv_timeout(Duration::from_secs(5)).unwrap();
+            let prop = format!(r#"prop = "no_screen_share", value = "{value}""#);
+            let set = r#"dispatch hl.dsp.window.set_prop({ window = "address:0xabc1", "#;
+            assert_eq!(request, format!("{set}{prop} }})"));
+        };
+        let recorder = Asker::new(&setup.address, "com.example.Recorder");
+        // Nobody's words but an address reach Hyprland, and a screen shows
+        // the lock by itself.
+        recorder.shares(&xdph, "odd", "window:1\" })");
+        recorder.shares(&xdph, "screen", "screen:DP-1");
+        recorder.shares(&xdph, "window", "window:abc1");
+        locks(true);
+        asks("1");
+        locks(false);
+        asks("unset");
+        // One that ends under the lock is no longer hidden for the next.
+        locks(true);
+        asks("1");
+        recorder.close("session", "window");
+        asks("unset");
+        // One let without a card starts hidden.
+        recorder.shares(&xdph, "again", "window:abc1");
+        asks("1");
+        assert!(requests.try_recv().is_err());
     }
 
     #[test]

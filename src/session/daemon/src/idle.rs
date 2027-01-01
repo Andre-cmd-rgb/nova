@@ -6,7 +6,8 @@
 //! the app that asked leaves the bus. While any is held,
 //! $XDG_RUNTIME_DIR/nova/idle-inhibitors lists them, one "app<TAB>reason" a
 //! line, and the shell's idle service, which watches it, counts no one away.
-//! Lock locks the screen.
+//! Lock locks the screen, and ActiveChanged says when it is locked or opened,
+//! by whatever did it: a password manager shuts itself then.
 //!
 //! The journal hears, at debug priority, when an app starts and stops keeping
 //! the screen awake, not each request: a browser asks again with every pause
@@ -22,7 +23,7 @@ use nova_sd::{Bus, Interface, Message, Slot, Value, NAME_QUEUE};
 
 use crate::common::{remove, write_atomically, Context};
 use crate::kind::as_shown;
-use crate::{debug, say};
+use crate::{debug, say, sleep};
 
 pub const DUTY: &str = "idle-inhibitors";
 pub const NAME: &str = "org.freedesktop.ScreenSaver";
@@ -250,6 +251,51 @@ fn watch(held: &Rc<RefCell<Held>>, bus: &Bus, sender: &str) {
     }
 }
 
+/// Whether the screen is locked, as the shell tells logind (LockedHint).
+struct Lock {
+    logind: Bus,
+    /// A session's hint has changed since it was last read.
+    moved: Rc<Cell<bool>>,
+    _signal: Slot,
+}
+
+impl Lock {
+    fn follow(ctx: &Context) -> nova_sd::Result<Lock> {
+        let logind = ctx.system_bus()?;
+        let moved = Rc::new(Cell::new(true));
+        let heard = moved.clone();
+        let rule = nova_sd::rule(&[
+            ("type", "signal"),
+            ("sender", sleep::LOGIND),
+            ("interface", sleep::PROPERTIES),
+            ("member", "PropertiesChanged"),
+            ("arg0", sleep::SESSION),
+        ])?;
+        let signal = logind.add_match(&rule, move |m| {
+            if sleep::names(m, "LockedHint") {
+                heard.set(true);
+            }
+        })?;
+        Ok(Lock {
+            logind,
+            moved,
+            _signal: signal,
+        })
+    }
+
+    /// Whether it is locked now, where that may have changed.
+    fn news(&self, ctx: &Context) -> Option<bool> {
+        if !self.moved.take() {
+            return None;
+        }
+        let session = sleep::own_session(&self.logind, ctx).ok()?;
+        let hint = self
+            .logind
+            .get_property(sleep::LOGIND, &session, sleep::SESSION, "LockedHint");
+        hint.ok()?.as_bool()
+    }
+}
+
 /// Serves the name on <bus> until the bus goes.
 pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
     let path = listing(ctx);
@@ -258,10 +304,12 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
     // A file left by a run that ended holds nothing any more.
     let _ = remove(&path);
     let held = Rc::new(RefCell::new(Held::new(path)));
+    let locked = Rc::new(Cell::new(false));
     let mut objects = Vec::new();
     for object in PATHS {
         let held = held.clone();
         let ctx = ctx.clone();
+        let locked = locked.clone();
         let handler = move |call: &Message, args: Vec<Value>| -> nova_sd::Result<Vec<Value>> {
             let sender = call.sender().unwrap_or_default().to_owned();
             Ok(match (call.member().unwrap_or_default(), args.as_slice()) {
@@ -287,10 +335,11 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
                     ctx.spawn(&["nova-system-lock"], false);
                     vec![]
                 }
-                // The rest of the interface: nothing is ever active, and
-                // SetActive turns nothing on; input is the shell's to see,
-                // and only the shell locks after a while unused.
-                ("GetActive" | "SetActive", _) => vec![Value::Bool(false)],
+                ("GetActive", _) => vec![Value::Bool(locked.get())],
+                // The rest of the interface: SetActive turns nothing on;
+                // input is the shell's to see, and only the shell locks
+                // after a while unused.
+                ("SetActive", _) => vec![Value::Bool(false)],
                 ("GetActiveTime" | "GetSessionIdleTime", _) => vec![Value::Uint32(0)],
                 _ => vec![],
             })
@@ -339,6 +388,9 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
         Err(e) => Err(format!("could not ask for {NAME}: {e}")),
     };
     queue()?;
+    let mut lock = Lock::follow(ctx)
+        .inspect_err(|e| say!(DUTY, "apps will not hear of the lock: {e}"))
+        .ok();
     let mut serving = false;
     let ended = loop {
         if lost.take() {
@@ -354,12 +406,25 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
                 say!(DUTY, "serving {NAME}");
             }
         }
-        let mut fds = [bus.poll_fd()];
-        if let Err(e) = poll(&mut fds, sooner(bus.timeout(), None)) {
+        if let Some(now) = lock.as_ref().and_then(|lock| lock.news(ctx)) {
+            if locked.replace(now) != now {
+                for object in PATHS {
+                    let _ = bus.emit_signal(object, NAME, "ActiveChanged", &[Value::Bool(now)]);
+                }
+            }
+        }
+        let logind = lock.as_ref().map(|lock| &lock.logind);
+        let mut fds = vec![bus.poll_fd()];
+        fds.extend(logind.map(Bus::poll_fd));
+        let wait = sooner(bus.timeout(), logind.and_then(Bus::timeout));
+        if let Err(e) = poll(&mut fds, wait) {
             break format!("could not wait: {e}");
         }
         if let Err(e) = bus.dispatch() {
             break format!("the session bus went: {e}");
+        }
+        if logind.is_some_and(|logind| logind.dispatch().is_err()) {
+            lock = None;
         }
     };
     // Ended, it holds nothing: the shell counts idle time again.
@@ -522,7 +587,7 @@ mod tests {
         app.call(NAME, SAVER, NAME, "UnInhibit", &[cookie]).unwrap();
         assert!(!listing(&ctx).exists());
 
-        // The rest of the interface: nothing is ever active.
+        // The rest of the interface: no lock, and nothing turned on.
         assert_eq!(
             app.call(NAME, SAVER, NAME, "GetActive", &[]).unwrap(),
             vec![Value::Bool(false)]
