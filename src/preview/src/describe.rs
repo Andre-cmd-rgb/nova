@@ -9,6 +9,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
+use nova_sd::json::quote;
+
 #[repr(C)]
 struct GError {
     domain: u32,
@@ -341,69 +343,28 @@ pub fn describe(uri: &str) -> Description {
     out
 }
 
-/// A string as JSON.
-fn json_string(text: &str, out: &mut String) {
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
 impl Description {
     /// The one line of JSON the shell is handed, with the window's <seq>.
     pub fn json(&self, seq: u32) -> String {
-        let mut out = String::from("{");
-        let field = |name: &str, out: &mut String| {
-            if out.len() > 1 {
-                out.push_str(", ");
-            }
-            json_string(name, out);
-            out.push_str(": ");
-        };
-        for (name, value) in [
-            ("uri", &self.uri),
-            ("path", &self.path),
-            ("name", &self.name),
-        ] {
-            field(name, &mut out);
-            json_string(value, &mut out);
-        }
-        field("kind", &mut out);
-        json_string(self.kind, &mut out);
-        field("mime", &mut out);
-        json_string(&self.mime, &mut out);
-        field("type", &mut out);
-        json_string(&self.kind_text, &mut out);
-        field("size", &mut out);
-        out.push_str(&self.size.to_string());
-        field("sizeText", &mut out);
-        json_string(&self.size_text, &mut out);
-        field("items", &mut out);
-        out.push_str(&self.items.to_string());
-        field("icon", &mut out);
-        out.push('[');
-        for (at, name) in self.icon.iter().enumerate() {
-            if at > 0 {
-                out.push_str(", ");
-            }
-            json_string(name, &mut out);
-        }
-        out.push(']');
-        field("drawn", &mut out);
-        out.push_str(if self.drawn { "true" } else { "false" });
-        field("seq", &mut out);
-        out.push_str(&seq.to_string());
-        out.push('}');
-        out
+        let icon: Vec<String> = self.icon.iter().map(|name| quote(name)).collect();
+        format!(
+            concat!(
+                r#"{{"uri":{},"path":{},"name":{},"kind":{},"mime":{},"type":{},"#,
+                r#""size":{},"sizeText":{},"items":{},"icon":[{}],"drawn":{},"seq":{}}}"#
+            ),
+            quote(&self.uri),
+            quote(&self.path),
+            quote(&self.name),
+            quote(self.kind),
+            quote(&self.mime),
+            quote(&self.kind_text),
+            self.size,
+            quote(&self.size_text),
+            self.items,
+            icon.join(","),
+            self.drawn,
+            seq
+        )
     }
 }
 
@@ -509,7 +470,7 @@ mod tests {
         };
         assert_eq!(
             info.json(3),
-            r#"{"uri": "file:///a/\"b\".txt", "path": "/a/\"b\".txt", "name": "\"b\".txt", "kind": "text", "mime": "text/plain", "type": "plain text document", "size": 8, "sizeText": "8 bytes", "items": -1, "icon": ["text-plain", "text-x-generic"], "drawn": false, "seq": 3}"#
+            r#"{"uri":"file:///a/\"b\".txt","path":"/a/\"b\".txt","name":"\"b\".txt","kind":"text","mime":"text/plain","type":"plain text document","size":8,"sizeText":"8 bytes","items":-1,"icon":["text-plain","text-x-generic"],"drawn":false,"seq":3}"#
         );
     }
 
@@ -546,8 +507,9 @@ mod tests {
             assert_eq!(drawn_as_it_is(&path), drawn, "{name}");
         }
         assert!(!drawn_as_it_is(&dir.join("gone.png")));
+        // By the system's MIME database, where there is one.
         let info = describe(&format!("file://{}", dir.join("a.png").display()));
-        assert_eq!((info.kind, info.drawn), ("image", true));
+        assert_eq!(info.drawn, info.mime == "image/png", "{info:?}");
         let info = describe(&format!("file://{}", dir.join("png.tga").display()));
         assert!(!info.drawn);
         let _ = std::fs::remove_dir_all(dir);

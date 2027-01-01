@@ -1,15 +1,12 @@
 #!/bin/bash
-# thumb <kind> <file>: a picture of a file that Qt cannot show as it is, for
-# Quick Look: a PDF's first page (pdftoppm), a video's frame, a song's cover
-# (ffmpeg), or an image Qt does not read (libvips). The path of a PNG in
-# $XDG_RUNTIME_DIR/nova/preview is the whole of what it prints. It exits 1,
-# and prints nothing, for a file that has no picture to show. A picture made
-# once is reused while the file is the same; those older than an hour go.
+# thumb <kind> <file>: prints the path of a PNG of a file Qt does not show as it
+# is: a PDF's first page, a video's frame, a song's cover, or a picture of
+# another format. It exits 1, printing nothing, for one with no picture. One
+# made is used again for an hour, while the file is the same.
 #
-# The file may come from anywhere, and the decoders read every format they
-# know (ffmpeg chooses by what the file holds, not its name), so each runs in
-# nova-sandboxed: that file, a folder of its own to write in, and nothing else
-# of yours, nor the network. The shell then reads only the PNG it made.
+# The file may come from anywhere, and the decoders read every format they know,
+# so each runs in nova-sandboxed: that file, a folder of its own to write in,
+# nothing else of yours, and no network.
 
 set -euo pipefail
 
@@ -29,16 +26,14 @@ if [[ -s $out ]]; then
   exit 0
 fi
 
-# Made in a folder of its own and moved in, so that a picture half written is
-# never one that is read, and the decoder can write nowhere else.
+# Made apart and moved in, so that none is read half written.
 [[ $file == /* ]] || file=$PWD/$file
 work=$(mktemp -d -p "$dir" .making.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 part=$work/picture.png
 sandboxed() { timeout -k 1 10 "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" 2>/dev/null || return 1; }
-# The same, its address space capped at 1 GiB and no core dump, as
-# Commons/picture-copy.sh caps libvips: a picture that says it is huge is
-# refused rather than take gigabytes.
+# The same in 1 GiB, as Commons/picture-copy.sh has it: a picture that says it is
+# huge is refused.
 capped() {
   timeout -k 1 10 prlimit --as=1073741824 --core=0 -- "${NOVA_SANDBOXED:-/usr/lib/nova/bin/nova-sandboxed}" "$file" "$work" "$@" \
     2>/dev/null || return 1
@@ -50,8 +45,7 @@ case $kind in
     sandboxed pdftoppm -png -singlefile -f 1 -l 1 -scale-to 1600 -- "$file" "${part%.png}"
     ;;
   video)
-    # A second in, past a black first frame; a clip shorter than that gives
-    # its first.
+    # A second in, past a black first frame, if it is that long.
     sandboxed ffmpeg -v error -y -ss 1 -i "$file" -frames:v 1 -vf "scale='min(1600,iw)':-2" "$part" || true
     [[ -s $part ]] || sandboxed ffmpeg -v error -y -i "$file" -frames:v 1 -vf "scale='min(1600,iw)':-2" "$part"
     ;;
@@ -59,8 +53,7 @@ case $kind in
     sandboxed ffmpeg -v error -y -i "$file" -an -frames:v 1 -vf "scale='min(1200,iw)':-2" "$part"
     ;;
   image)
-    # Two threads, which stream a picture through in far less than the cap:
-    # with one for each core, as vips has by default, 1 GiB ran out on 16.
+    # With a thread for each core, as vips has it, 1 GiB ran out on 16.
     capped vipsthumbnail "$file" --vips-concurrency=2 --size 2400x2400 -o "$part"
     ;;
   *) exit 1 ;;

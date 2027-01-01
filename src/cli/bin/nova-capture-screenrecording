@@ -1,306 +1,163 @@
 #!/bin/bash
 
-# nova:summary=Start or stop screen recording
-# nova:args=[--fullscreen] [--with-desktop-audio] [--with-microphone-audio] [--resolution=<size>] [--stop-recording]
+# nova:summary=Record the screen, or stop the recording
+# nova:args=[--with-desktop-audio] [--with-microphone-audio] | --stop-recording
 
-# Env: NOVA_SCREENRECORD_USE_PORTAL=true records what the desktop portal
-# offers (gpu-screen-recorder's portal backend) instead of a region picked
-# here: for HDR, a monitor on an external GPU, or a window. It is not the
-# default, as on some setups the portal's frames cannot be imported (EGL
-# DMA-BUF modifiers) and no recording starts.
+# While a recording runs this stops it, whatever it is given; with none,
+# --stop-recording fails, and else the shell asks what to record
+# (plugins/capture) and runs this with --start <screen> <region>, the region
+# in Hyprland's logical pixels, "" for the whole screen.
 #
-# gpu-screen-recorder's errors go where this script's do: into the journal
-# when the desktop starts it, for a report of a recording that failed.
-
-# Run while a recording goes on, this stops it, whatever it is given; with
-# none, --stop-recording fails and anything else starts one. A stopped
-# recording is finished (its first frame cut, its sound evened out), its
-# path printed, and a notification shows it in Files.
-#
-# A recording is made, and finished, in a folder of its own (mktemp's)
-# under ${XDG_STATE_HOME:-~/.local/state}/nova/recordings, and moved into
-# Videos under a name nothing has there (nova-user-dir --publish); nothing
-# reads or writes it in Videos by its name, where an app that may write
-# Videos could have put a link to another file first
-# (~/.ssh/authorized_keys, written over with the video). Not
-# $XDG_RUNTIME_DIR, whose tmpfs (a tenth of the memory) a long recording
-# fills, and the session's sockets with it. One a logout or a crash cut
-# short is moved into Videos as the next starts, and its folder goes once
-# only the recorder's own files were in it. The folders the recordings'
-# folder is in may be links (a home split across disks, ~/.local kept with
-# stow): its real path is taken once, and used from then on. The recordings'
-# folder itself being a link, or no folder of the user's own, nothing is
-# recorded: the folders it led to would be taken for recordings'.
+# A recording is a service of its own: a shell that restarts does not end it,
+# and leaving the desktop does, with what there is saved. It is written as
+# Matroska, which plays however it was cut short, into a folder only Nova
+# uses, then made an MP4 and moved into Videos/Recordings. What a crash left
+# there is saved after the next recording.
 
 set -euo pipefail
 
-desktop=false microphone=false fullscreen=false stop_only=false resolution=""
-for arg; do
-  case $arg in
-    --with-desktop-audio) desktop=true ;;
-    --with-microphone-audio) microphone=true ;;
-    --fullscreen) fullscreen=true ;;
-    --stop-recording) stop_only=true ;;
-    --resolution=*) resolution=${arg#*=} ;;
-  esac
-done
-
-# Videos, or the folder the user's XDG settings name for it; made quietly, as
-# a notification now would be in the recording.
-dir=${NOVA_SCREENRECORD_DIR:-$(nova-user-dir VIDEOS)}
-mkdir -p "$dir"
-# Where each recording's own folder is made, by its real path: the folders
-# it is in followed once, here (realpath -m, for one not made yet), and the
-# folder itself not, so that work_is_own sees a link there.
 work=${XDG_STATE_HOME:-$HOME/.local/state}/nova/recordings
-if [[ ! -L $work ]] && real=$(realpath -m -- "$work"); then work=$real; fi
 
-# The file a recording goes into, for the stop to finish.
-current=${XDG_RUNTIME_DIR:-/tmp}/nova/screenrecord-filename
-
-# The recorder running, as the menu's Stop entry and the bar see it.
-recording() { nova-session-pgrep -f "^gpu-screen-recorder" >/dev/null; }
-indicator() { nova-shell -q nova.indicators refresh || true; }
-
-# The size a monitor is recorded at: the one asked for, or its own (0x0), or
-# 4K for one larger than that.
-monitor_size() {
-  local width=0 height=0
-  if [[ -z $resolution ]]; then
-    read -r width height < <(hyprctl monitors -j | jq -r '.[] | select(.focused == true) | "\(.width) \(.height)"') || true
-  fi
-  if [[ -n $resolution ]]; then
-    echo "$resolution"
-  elif ((width > 3840 || height > 2160)); then
-    echo 3840x2160
-  else
-    echo 0x0
-  fi
+say() { # headline description
+  nova-notification-send -u critical -- "$1" "$2" || true
 }
 
-# What gpu-screen-recorder records, its -w and -s, in $capture: the focused
-# monitor for --fullscreen, the portal's choice, or what is picked. A whole
-# monitor picked is recorded as that monitor, at its own resolution and
-# unscaled; a region, WxH+X+Y, in the logical pixels slurp gives (the
-# recorder scales them itself), at its own size unless one is asked for. 1
-# for a pick given up.
-choose() {
-  local picked
-  if $fullscreen; then
-    capture=(-w "$(nova-hyprland-monitor-focused)" -s "$(monitor_size)")
-  elif [[ ${NOVA_SCREENRECORD_USE_PORTAL:-false} == true ]]; then
-    capture=(-w portal -s "$(monitor_size)")
-  else
-    picked=$(nova-capture-region smart --match-monitor) || return 1
-    if [[ $picked == monitor:* ]]; then
-      capture=(-w "${picked#monitor:}" -s "$(monitor_size)")
-    elif [[ $picked =~ ^(-?[0-9]+),(-?[0-9]+)\ ([0-9]+x[0-9]+)$ ]]; then
-      capture=(-w "${BASH_REMATCH[3]}+${BASH_REMATCH[1]}+${BASH_REMATCH[2]}")
-      if [[ -n $resolution ]]; then capture+=(-s "$resolution"); fi
-    else
-      return 1
+# As the menu and the bar look for it.
+recording() { nova-session-pgrep -f '^gpu-screen-recorder' >/dev/null; }
+
+stop() {
+  nova-session-pgrep --signal INT -f '^gpu-screen-recorder' >/dev/null || return 1
+  local tenths
+  for ((tenths = 0; tenths < 100; tenths++)); do
+    recording || return 0
+    sleep 0.1
+  done
+  nova-session-pgrep --signal KILL -f '^gpu-screen-recorder' >/dev/null || true
+}
+
+# ---- in the service ----------------------------------------------------------
+
+record() { # screen region
+  local own file recorder leaving=false
+  local -a what=(-w "$1")
+  if [[ $2 =~ ^(-?[0-9]+,-?[0-9]+)\ ([0-9]+x[0-9]+)$ ]]; then
+    what=(-w region -region "${BASH_REMATCH[2]}+${BASH_REMATCH[1]/,/+}")
+  fi
+  # Both in one track: most players play only one.
+  if ((${#sound[@]})); then what+=(-a "$(IFS='|'; echo "${sound[*]}")" -ac aac); fi
+
+  mkdir -p "$work"
+  own=$(mktemp -d "$work/XXXXXX")
+  file="$own/Recording $(date '+%Y-%m-%d %H.%M.%S').mkv"
+  # Held until it is saved: no other recording takes it for one cut short.
+  exec {held}<"$own"
+  flock "$held"
+
+  gpu-screen-recorder "${what[@]}" -c mkv -k auto -f 60 -fm cfr -fallback-cpu-encoding yes -v no -o "$file" 2>"$own/said" &
+  recorder=$!
+  trap 'leaving=true; kill -INT "$recorder" 2>/dev/null || true' TERM INT
+  while kill -0 "$recorder" 2>/dev/null && [[ ! -s $file ]]; do sleep 0.1; done
+  nova-shell -q nova.indicators refresh || true
+  # A signal ends a wait before the recorder has.
+  while kill -0 "$recorder" 2>/dev/null; do wait "$recorder" || true; done
+  nova-shell -q nova.indicators refresh || true
+
+  cat -- "$own/said" >&2
+  if [[ ! -s $file ]]; then
+    say "The screen was not recorded" "gpu-screen-recorder said: $(tail -n 1 "$own/said")"
+    rm -rf -- "$own"
+    exit 1
+  fi
+  save "$own" "$leaving"
+  $leaving || cut_short
+}
+
+# The recordings in <folder> moved into Videos; made MP4s first, unless the
+# session is ending and there is no time.
+save() { # folder leaving
+  local raw made dir shown file
+  dir=$(nova-user-dir VIDEOS)/Recordings
+  mkdir -p -- "$dir" 2>/dev/null || true
+  for raw in "$1"/Recording*.mkv; do
+    [[ -f $raw && ! -L $raw ]] || continue
+    made=${raw%.mkv}.mp4
+    if $2 || ! finish "$raw" "$made"; then
+      rm -f -- "$made"
+      made=$raw
     fi
+    mkdir -p "$XDG_RUNTIME_DIR/nova"
+    shown=$(mktemp -d "$XDG_RUNTIME_DIR/nova/capture.XXXXXX")/shown.png
+    # lint-patterns: decoder the recording gpu-screen-recorder has just made
+    $2 || ffmpeg -v error -y -i "$made" -frames:v 1 -vf "scale='min(960,iw)':-2" "$shown" || true
+    if ! file=$(nova-user-dir --publish "$made" "$dir" "${made##*/}"); then
+      [[ $made == "$raw" ]] || rm -f -- "$made"
+      say "The recording could not be saved in $dir" "It is in $1, and is tried again after the next one. See that there is room on the disk."
+      return 0
+    fi
+    rm -rf -- "$1"
+    $2 || nova-shell -q nova.capture show "$shown" "$file" || true
+  done
+}
+
+# The recording as an MP4, its video as it is, less the tenth of a second in
+# which the recorder starts. Its sound is brought to -14 LUFS, and
+# is silent for 400 ms, where the microphone pops as it opens. Behind the
+# apps, in background.slice: this service weighs more than they do, so that
+# no picture is dropped.
+finish() { # recording video
+  local -a sound=()
+  # lint-patterns: decoder the recording gpu-screen-recorder has just made
+  if [[ $(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$1") == *audio* ]]; then
+    sound=(-af "volume=enable='lt(t,0.4)':volume=0,afade=t=in:st=0.4:d=0.05,loudnorm=I=-14:TP=-1.5:LRA=11" -c:a aac)
   fi
+  # lint-patterns: decoder the recording gpu-screen-recorder has just made
+  systemd-run --user --scope --quiet --collect --expand-environment=no --slice=background.slice -- \
+    ffmpeg -v error -y -ss 0.1 -i "$1" -c:v copy "${sound[@]}" -movflags +faststart "$2"
 }
 
-# Whether $work is a folder of the user's own, and no link. One an app that
-# may write ~/.local/state put there, or one made to keep recordings with
-# Videos, would have its target's folders taken for recordings cut short,
-# and emptied. The folders it is in were followed once ($work's real path),
-# a link among them leading to a folder Nova makes there.
-work_is_own() {
-  [[ -d $work && ! -L $work && -O $work ]]
-}
-
-# A recording's folder (one of mktemp's names, its own) emptied of what is
-# made beside the recording, -processed.mp4 and -preview.png, and removed
-# when nothing else is left: a recording not yet in Videos, and anything not
-# the recorder's, stays, and so does the folder.
-own_folder() { # folder
-  [[ ${1##*/} =~ ^[A-Za-z0-9]{6}$ && ${1%/*} == "$work" && -d $1 && ! -L $1 && -O $1 ]] && work_is_own
-}
-clear_out() { # folder
-  rm -f -- "$1"/screenrecording-*-processed.mp4 "$1"/screenrecording-*-preview.png 2>/dev/null || true
-  rmdir -- "$1" 2>/dev/null || true
-}
-
-# The recordings a logout or a crash cut short, in folders no stop holds
-# (one finishing holds its own: stop), moved into Videos as they are.
-leftovers() {
-  local folder left held
-  for folder in "$work"/*/; do
-    folder=${folder%/}
-    # A link to a folder is none of them: its target would be emptied.
-    own_folder "$folder" || continue
+# What a crash or a full disk left, but for what another recording holds.
+cut_short() {
+  local folder held
+  for folder in "$work"/??????; do
+    [[ -d $folder && ! -L $folder ]] || continue
     exec {held}<"$folder"
     if flock -n "$held"; then
-      for left in "$folder"/screenrecording-*.mp4; do
-        [[ -f $left && ! -L $left && $left != *-processed.mp4 ]] || continue
-        nova-user-dir --publish "$left" "$dir" "${left##*/}" >/dev/null || true
-      done
-      clear_out "$folder"
+      save "$folder" false
+      # A recorder that never wrote a picture leaves nothing to save.
+      if [[ -d $folder && -z $(find "$folder" -name 'Recording*' -size +0) ]]; then rm -rf -- "$folder"; fi
     fi
     exec {held}<&-
   done
 }
 
-# No recording, when $work is reached through a link, and why.
-refuse() {
-  nova-notification-send -u critical -- "The screen was not recorded" \
-    "$work is a link, or no folder of yours: a recording is made in a folder of Nova's own, which leads nowhere else." || true
+# ---- asked --------------------------------------------------------------------
+
+action='' screen='' region='' sound=() words=''
+if [[ ${1-} == --start || ${1-} == --in-service ]]; then
+  action=$1 screen=$2 region=$3
+  shift 3
+fi
+for arg; do
+  case $arg in
+    --with-desktop-audio) sound+=(default_output) words+=' sound' ;;
+    --with-microphone-audio) sound+=(default_input) words+=' microphone' ;;
+    --stop-recording) stop; exit ;;
+    *) echo "Usage: nova-capture-screenrecording [--with-desktop-audio] [--with-microphone-audio] | --stop-recording" >&2; exit 2 ;;
+  esac
+done
+
+if [[ $action == --in-service ]]; then
+  record "$screen" "$region"
+elif stop; then
+  exit 0
+elif ! command -v gpu-screen-recorder >/dev/null; then
+  say "Recording the screen needs gpu-screen-recorder" "sudo pacman -S gpu-screen-recorder"
   exit 1
-}
-
-start() {
-  local file pid own
-  local -a capture output sound=()
-  [[ ! -L $work ]] || refuse
-  choose || return 0
-  mkdir -p "$work"
-  work_is_own || refuse
-  chmod 700 "$work"
-  leftovers
-  own=$(mktemp -d "$work/XXXXXX")
-  file=$own/screenrecording-$(date +%Y-%m-%d_%H-%M-%S).mp4
-  output=(-o "$file")
-  # The desktop and the microphone in one track: most players play only one.
-  if $desktop; then sound+=(default_output); fi
-  if $microphone; then sound+=(default_input); fi
-  if ((${#sound[@]})); then output+=(-a "$(IFS='|'; echo "${sound[*]}")" -ac aac); fi
-
-  # -v no: no line a second of how many frames it took.
-  gpu-screen-recorder "${capture[@]}" -k auto -f 60 -fm cfr -fallback-cpu-encoding yes -v no "${output[@]}" &
-  pid=$!
-  # Recording once its file is there; a recorder that ended first failed.
-  while kill -0 "$pid" 2>/dev/null && [[ ! -f $file ]]; do sleep 0.2; done
-  kill -0 "$pid" 2>/dev/null || return 0
-  mkdir -p "${current%/*}"
-  echo "$file" >"$current"
-  indicator
-}
-
-# What ffprobe says of a file, the values alone.
-probe() { # file option...
-  local file=$1
-  shift
-  # lint-patterns: decoder the recording gpu-screen-recorder has just made
-  ffprobe -v error "$@" -of csv=p=0 "$file" 2>/dev/null || true
-}
-
-# The recording made ready, in one pass of ffmpeg: its first frame cut, and
-# its sound, where it has any, brought to -14 LUFS. The video is copied as it
-# is, unless its first frames hold packets to be discarded (the encoder
-# warming up), which a copy cannot cut, as it starts from the keyframe before
-# them: then it is encoded again. The sound is silent for its first 400 ms,
-# which hold the pop of PipeWire opening the microphone (near clipping, at
-# 130 to 200 ms, more than a fade takes off), and fades in over 50 ms, so as
-# not to click, before loudnorm.
-finish() { # file
-  local file=$1 ready=${1%.mp4}-processed.mp4
-  local -a pass=(-y -ss 0.1 -i "$file" -c:v copy)
-  [[ -f $file ]] || return 0
-  if [[ $(probe "$file" -select_streams v:0 -read_intervals %+0.2 -show_entries packet=flags) == *D* ]]; then
-    pass=(-y -ss 0.1 -i "$file" -c:v libx264 -preset veryfast -crf 20)
-  fi
-  if [[ $(probe "$file" -select_streams a -show_entries stream=codec_type) == *audio* ]]; then
-    pass+=(-af "volume=enable='lt(t,0.4)':volume=0,afade=t=in:st=0.4:d=0.05,loudnorm=I=-14:TP=-1.5:LRA=11")
-  fi
-  # Behind the apps, in a scope of its own in background.slice: this runs
-  # where the shell or Hyprland started it, in session.slice, which weighs
-  # ten times an app, and a re-encode takes every CPU for a while
-  # (docs/performance.md). The recorder itself stays there, so that it never
-  # drops a frame. Where systemd makes no scope it runs here.
-  local -a behind=(systemd-run --user --scope --quiet --collect --expand-environment=no --slice=background.slice --)
-  "${behind[@]}" true >/dev/null 2>&1 || behind=()
-  # lint-patterns: decoder the recording gpu-screen-recorder has just made
-  "${behind[@]}" ffmpeg "${pass[@]}" "$ready" -loglevel quiet 2>/dev/null || {
-    rm -f "$ready"
-    return 0
-  }
-  mv "$ready" "$file"
-}
-
-# The still a recording is shown by, its first frame, beside it in its own
-# folder: the notification's picture, which the shell copies once, as the
-# notification comes up.
-still() { # file
-  # lint-patterns: decoder the recording gpu-screen-recorder has just made
-  ffmpeg -y -i "$1" -ss 00:00:00.1 -vframes 1 -q:v 2 "${1%.mp4}-preview.png" -loglevel quiet 2>/dev/null
-}
-
-# The recording said, in Files (<saved>, where it went): Nova installs no
-# video player.
-announce() { # saved still
-  local -a image=()
-  [[ -z $2 ]] || image=(--image "$2")
-  nova-notification-send -t 10000 "${image[@]}" \
-    -- "Screen recording saved" "Show in Files with Super + Alt + , (or click this)" \
-    --exec nautilus --select "$1"
-}
-
-# SIGINT, for the recorder to finish its file, and five seconds for it to
-# end; one still running then is killed, and its file moved into Videos as
-# it is. The file's name is taken at once: finishing takes a while, and a
-# recording started meanwhile writes its own name there. Its folder is held
-# from then on, so that a recording started meanwhile does not take it for
-# one cut short (leftovers), and goes once the file is in Videos.
-stop() {
-  local tenths=50 file="" own="" held saved still="" stopped=true
-  if [[ -r $current ]]; then IFS= read -r file <"$current" || true; fi
-  rm -f "$current"
-  # Its own folder, one start made in $work. A file named anywhere else (one
-  # an older Nova recorded straight into Videos) has none: it is left where
-  # it is, as it is, nothing is made beside it, and no folder goes.
-  own=${file%/*}
-  if [[ -z $file ]] || ! own_folder "$own"; then own=''; fi
-  if [[ -n $own ]]; then
-    exec {held}<"$own"
-    flock "$held"
-  fi
-  nova-session-pgrep --signal INT -f "^gpu-screen-recorder" || true
-  while recording && ((tenths--)); do sleep 0.1; done
-  indicator
-  if recording; then
-    stopped=false
-    nova-session-pgrep --signal KILL -f "^gpu-screen-recorder" || true
-    nova-notification-send -u critical -t 5000 -g  "The recording did not stop in time" \
-      "gpu-screen-recorder was killed after five seconds, so the video may be cut short or unplayable."
-  elif [[ -n $own ]]; then
-    finish "$file"
-    if [[ -f $file ]] && still "$file"; then still=${file%.mp4}-preview.png; fi
-  fi
-  if [[ -z $own ]]; then
-    if [[ -f $file ]]; then echo "$file"; fi
-    return 0
-  fi
-  [[ -f $file ]] || return 0
-  # One that cannot be put into Videos stays in its folder, which the next
-  # start takes for one cut short and moves in, and that is said.
-  if ! saved=$(nova-user-dir --publish "$file" "$dir" "${file##*/}"); then
-    nova-notification-send -u critical -- "The recording could not be saved in $dir" \
-      "It is kept in $file, and moved into $dir as the next recording starts." \
-      --exec nautilus --select "$file" || true
-    return 1
-  fi
-  echo "$saved"
-  if ! $stopped; then
-    clear_out "$own"
-    return
-  fi
-  announce "$saved" "$still"
-  # The shell reads the still as the notification comes up, which a busy
-  # shell may do seconds late; the folder goes a minute after, held till
-  # then, so that no start takes it for one cut short.
-  { sleep 60 && clear_out "$own"; } &>/dev/null &
-}
-
-if recording; then
-  stop
-elif $stop_only; then
-  exit 1
-elif command -v gpu-screen-recorder >/dev/null; then
-  start
+elif [[ -z $action ]]; then
+  exec nova-shell nova.capture pick "record$words"
 else
-  nova-notification-send -u critical "Screen recording needs gpu-screen-recorder" "sudo pacman -S gpu-screen-recorder"
-  exit 1
+  # Leaving the desktop stops it, with 20 seconds for it to close its file.
+  exec systemd-run --user --quiet --collect --unit="nova-recording-$(date +%s%N)" --service-type=exec \
+    --slice=session.slice --property=PartOf=nova-session.target --property=KillMode=mixed --property=TimeoutStopSec=20s \
+    --setenv=PATH="$PATH" --setenv=WAYLAND_DISPLAY="${WAYLAND_DISPLAY-}" -- "$0" --in-service "$screen" "$region" "$@"
 fi

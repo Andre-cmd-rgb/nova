@@ -1,5 +1,5 @@
 // platform: wayland
-// stub: bin/nova-capture-region capture-region
+// scale: 1.6
 // warns: $HYPRLAND_INSTANCE_SIGNATURE is unset. Cannot connect to hyprland.
 // warns: The active compositor does not support hyprland_global_shortcuts_v1.
 // warns: GlobalShortcut will not work.
@@ -8,24 +8,36 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
+import "lib"
 import "plugins/capture"
+import "plugins/capture/Pick.js" as Pick
 
-// The screen picker (plugins/capture/Capture.qml) as its callers have it: a
-// pick asked for and answered on the caller's FIFO, by a click on a window,
-// a region drawn, the keys, or a pick given up; the still kept until it is
-// thawed, and a request while it is held kept until then; a request that
-// replaces another, which is told it was given up; a caller that thaws
-// while picking, which gives it up; and PRINT's own pick, done before its
-// command asks, or while it asks, handed to it, by its token, and to no
-// other. The pointer and the keys are its functions, called as its mouse
-// area and its window call them.
+// A screenshot from the key to the file, by Nova's own commands, on a screen
+// at a scale of 1.6: what is saved is pixel for pixel what was on the screen
+// under what was picked, a window by a click, a region drawn, or one over two
+// screens. And the rest of the picker: its keys, its purposes, the corner. The
+// pointer and the keys are its functions, called as its windows call them.
+// Pictures of each go to CI's.
 ShellRoot {
   id: test
 
   readonly property string home: Quickshell.env("HOME")
+  readonly property string shots: "/tmp/nova-shots/capture"
+
+  readonly property string clients: JSON.stringify([
+    client("left", 1, 20, 40, 370, 390, 2), client("right", 1, 410, 40, 370, 390, 1),
+    client("floating", 1, 300, 150, 200, 120, 3, { floating: true }), client("elsewhere", 3, 0, 0, 800, 450, 0),
+    client("behind", 1, 20, 40, 370, 390, 4, { hidden: true }),
+    client("second", 2, 900, 100, 400, 300, 5), client("special", -98, 1000, 150, 200, 200, 6)])
+
+  function client(title, workspace, x, y, w, h, used, more) {
+    return Object.assign({ title: title, mapped: true, hidden: false, at: [x, y], size: [w, h], workspace: { id: workspace },
+      floating: false, pinned: false, fullscreen: 0, focusHistoryID: used }, more)
+  }
 
   function check(ok, what) {
-    console.log((ok ? "ok   " : "FAIL ") + what)
+    console.info((ok ? "ok   " : "FAIL ") + what)
   }
 
   function same(got, want, what) {
@@ -33,253 +45,281 @@ ShellRoot {
     check(ok, what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  function finish() {
-    console.log("DONE")
-    Qt.quit()
-  }
-
-  // Waits for <done> to hold, then calls <then>; fails <what> after 5 s.
-  function when(done, then, what) {
-    waiter.done = done
-    waiter.then = then
-    waiter.what = what
-    waiter.left = 100
-    waiter.start()
-  }
-
-  Timer {
+  Waiter {
     id: waiter
-    property var done: null
+    seconds: 10
+  }
+
+  // Runs a script, then <then> with what it printed.
+  function run(script, then) {
+    sh.command = ["sh", "-euc", script, "sh", test.home, test.shots]
+    sh.then = then
+    sh.running = true
+  }
+  Process {
+    id: sh
     property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (done()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(false, what)
-        test.finish()
+    stdout: StdioCollector { id: said }
+    onExited: code => {
+      if (code !== 0) test.check(false, "a script of the test's ends well: " + command[2])
+      then(said.text.trim())
+    }
+  }
+
+  // The screen as it is, among CI's pictures, a moment after for what fades in.
+  function picture(name, then) {
+    run("sleep 0.4; grim -o HEADLESS-1 \"$2/" + name + ".png\"", then)
+  }
+
+  // A desktop under it, with something small to see in it.
+  PanelWindow {
+    id: desk
+    color: "#203040"
+    anchors {
+      top: true
+      bottom: true
+      left: true
+      right: true
+    }
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Bottom
+    Repeater {
+      model: [[20, 40, 370, 390, "#1a1b26"], [410, 40, 370, 390, "#f4f4f0"], [300, 150, 200, 120, "#5a3050"]]
+      Rectangle {
+        required property var modelData
+        x: modelData[0]
+        y: modelData[1]
+        width: modelData[2]
+        height: modelData[3]
+        color: modelData[4]
+        clip: true
+        Text {
+          anchors.fill: parent
+          anchors.margins: 12
+          text: "The quick brown fox jumps over the lazy dog. ".repeat(30)
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: modelData[0] === 410 ? "#303030" : "#c0caf5"
+          font.pixelSize: 11
+        }
       }
     }
   }
 
   Capture { id: capture }
 
-  // A caller: a FIFO, and the line read from it, in <name>.out once read
-  // (written whole, so that it is there only once it is all there).
-  property var outs: ({})
-  function caller(name, then) {
-    const fifo = test.home + "/" + name
-    const proc = readerComponent.createObject(test, {
-      command: ["sh", "-c", "mkfifo \"$1\" && head -n 1 \"$1\" >\"$1.part\" && mv \"$1.part\" \"$1.out\"", "sh", fifo] })
-    proc.running = true
-    outs[fifo] = outComponent.createObject(test, { path: fifo + ".out" })
-    when(() => made.exists(fifo), () => then(fifo), "the FIFO " + name + " is made")
+  // ---- -------------------------------------------------------------------------
+
+  function begin() {
+    // Nova's commands as they are installed; the shell's own answers, the
+    // clipboard and the other commands write down what they are given.
+    run(`bin=\${PATH%%:*}; real=\$(cd "${Quickshell.env("TEST_PLUGINS")}/../../../../lib/nova/bin" && pwd)
+      mkdir -p "$bin" "$2"
+      for own in nova-capture-screenshot nova-capture-cut nova-user-dir; do ln -sf "$real/$own" "$bin/"; done
+      printf '#!/bin/sh\\ncat >"$HOME/clipboard"\\n' >"$bin/wl-copy"
+      for said in nova-shell nova-capture-text nova-capture-screenrecording nova-notification-send nova-image-edit; do
+        printf '#!/bin/sh\\nfor word; do echo "$word"; done >"$HOME/%s.part"; mv "$HOME/%s.part" "$HOME/%s"\\n' $said $said $said >"$bin/$said"
+      done
+      chmod +x "$bin"/nova-shell "$bin"/wl-copy "$bin"/nova-capture-text "$bin"/nova-capture-screenrecording "$bin"/nova-notification-send "$bin"/nova-image-edit`,
+      () => waiter.when(() => desk.width > 1, "the desktop is up", () => picture("desktop", clickWindow)))
   }
-  Component {
-    id: readerComponent
-    Process {}
+
+  // The commands written, gone with the test.
+  function finish() {
+    run(`bin=\${PATH%%:*}; rm -f "$bin"/nova-* "$bin"/wl-copy "$bin"/gpu-screen-recorder "$bin"/tesseract`, () => {
+      console.info("DONE")
+      Qt.quit()
+    })
   }
-  Component {
-    id: outComponent
-    FileView {
-      printErrors: false
-      blockLoading: true
-    }
+
+  // The picker up, for <words>, the windows of this desktop on offer.
+  function pick(words, then) {
+    capture.ask(words)
+    waiter.when(() => capture.opened && capture.known && capture.screens.every(s => s.still >= 0 && capture.ratios[s.name] > 0),
+      "the screens stand still for " + words, () => {
+        if (capture.screens.length === 1) same(capture.ratios["HEADLESS-1"], 1.6, "the screen's own pixels are told from its still")
+        capture.found(JSON.stringify(capture.screens.map((s, i) => ({
+          name: s.name, activeWorkspace: { id: i + 1 }, specialWorkspace: { id: i ? -98 : 0 } }))), test.clients)
+        then()
+      })
   }
-  property var made: QtObject {
-    function exists(path) {
-      probe.path = path
-      probe.reload()
-      return probe.loaded
-    }
+
+  // What was saved last, against the same part of what was on the screen.
+  function saved(part, then) {
+    waiter.when(() => read("nova-shell") !== "", "the shell is told of it", () => {
+      const words = read("nova-shell").split("\n")
+      same(words.slice(0, 3), ["-q", "nova.capture", "show"], "by its own name")
+      run(`rm "$1/nova-shell"
+        magick "$2/desktop.png" -crop ${part} +repage -depth 8 "$1/want.rgb"
+        magick "${words[4]}" -depth 8 "$1/got.rgb"
+        cmp "$1/clipboard" "${words[4]}" && magick identify -format '%wx%h ' "${words[4]}"
+        cmp -s "$1/want.rgb" "$1/got.rgb" && echo same || echo other`, text => {
+          same(text, part.split("+")[0] + " same", "pixel for pixel what was seen at " + part)
+          then(words[3], words[4])
+        })
+    })
   }
+
   FileView {
-    id: probe
+    id: file
     printErrors: false
     blockAllReads: true
   }
-  function answered(fifo) {
-    const out = outs[fifo]
-    out.reload()
-    return out.loaded ? out.text() : null
+  function read(name) {
+    file.path = test.home + "/" + name
+    file.reload()
+    return file.loaded ? file.text() : ""
   }
 
-  function key(code, modifiers) {
-    const event = { key: code, modifiers: modifiers || 0, accepted: false }
-    capture.key(event)
-    return event.accepted
-  }
-
-  function begin() {
-    same(capture.opened, false, "nothing on screen before it is asked")
-    caller("a", fifo => {
-      capture.request("smart", fifo)
-      same([capture.phase, capture.mode], ["picking", "smart"], "asked: the screen frozen, picking")
-      when(() => capture.layKnown, () => clickWindow(fifo), "what is offered is read")
+  function clickWindow() {
+    pick("screenshot", () => {
+      capture.hover(30, 50)
+      same(capture.highlight.name, "left", "the window under the pointer")
+      capture.hover(310, 160)
+      same(capture.highlight.name, "floating", "a floating one over it")
+      capture.hover(5, 5)
+      same(capture.highlight.name, "HEADLESS-1", "beside them, the screen")
+      capture.hover(430, 60)
+      picture("picking", () => {
+        capture.press(430, 60)
+        capture.drag(431, 61)
+        capture.release()
+        same(capture.opened, false, "a click takes the window")
+        // 410,40 370x390 at 1.6.
+        saved("592x624+656+64", corner)
+      })
     })
   }
 
-  function clickWindow(fifo) {
-    capture.hover(150, 150)
-    same(capture.highlight, { x: 100, y: 100, w: 400, h: 300 }, "the window under the pointer is highlighted")
-    capture.hover(900, 600)
-    same(capture.highlight, { x: 0, y: 0, w: 1280, h: 720 }, "beside every window, the screen")
-    capture.pressed(150, 150)
-    capture.released(152, 151)
-    same([capture.phase, capture.bare], ["holding", true], "a click takes the window, and the still is bared")
-    when(() => answered(fifo) !== null, () => {
-      same(answered(fifo), "100,100 400x300\n", "the window is the answer")
-      check(capture.waiting(fifo), "the still held for the caller")
-      capture.thaw(test.home + "/other")
-      same(capture.phase, "holding", "another's thaw leaves it")
-      capture.thaw(fifo)
-      same([capture.opened, capture.waiting(fifo)], [false, false], "thawed: gone")
-      draw()
-    }, "the click is answered")
+  function corner(still, path) {
+    capture.show(still, path)
+    waiter.when(() => capture.corner && capture.corner.up, "the corner shows it", () => picture("corner", () => {
+      capture.corner.pointed = true
+      picture("corner-pointed", () => {
+        capture.markup()
+        waiter.when(() => read("nova-image-edit") !== "", "marked up", () => {
+          const at = path.lastIndexOf("/")
+          same(read("nova-image-edit").trim().split("\n"), [still, "", path.slice(0, at), path.slice(at + 1)], "the copy no app sees, saved beside the file")
+          same(capture.shot, null, "and it leaves the corner")
+          capture.show(still, path)
+          waiter.when(() => capture.corner && capture.corner.up, "back in the corner", drawRegion)
+        })
+      })
+    }))
   }
 
-  function draw() {
-    caller("b", fifo => {
-      capture.request("region", fifo)
-      when(() => capture.layKnown, () => {
-        capture.hover(150, 150)
-        same(capture.highlight, null, "region: nothing highlighted under the pointer")
-        capture.pressed(10, 10)
-        capture.released(12, 13)
-        same(capture.phase, "picking", "region: a click draws nothing")
-        capture.pressed(200.4, 120.6)
-        capture.moved(10, 10)
-        same(capture.selection, { x: 10, y: 10, w: 190, h: 111 }, "the region drawn so far")
-        capture.released(10, 10)
-        when(() => answered(fifo) !== null, () => {
-          same(answered(fifo), "10,10 190x111\n", "the region drawn is the answer")
-          capture.thaw(fifo)
-          keys()
-        }, "the region is answered")
-      }, "what is offered is read")
+  function drawRegion() {
+    // With a shot in the corner, which must not be in the next.
+    pick("screenshot", () => {
+      same(capture.shot, null, "the corner is emptied first")
+      capture.press(100.4, 60.3)
+      capture.drag(333, 222)
+      capture.carrying = true
+      capture.drag(343, 232)
+      capture.carrying = false
+      capture.drag(363.2, 262.8)
+      picture("region", () => {
+        capture.release()
+        // From 110.4,70.3 to 363.2,262.8, at 1.6.
+        saved("404x308+177+112", edges)
+      })
     })
+  }
+
+  // The pointer stops a pixel short of the far edges.
+  function edges() {
+    pick("screenshot", () => {
+      capture.press(799.5, 449.5)
+      capture.drag(0, 0)
+      capture.release()
+      saved("1280x720+0+0", keys)
+    })
+  }
+
+  function press(code, modifiers) {
+    capture.key({ key: code, modifiers: modifiers || 0 })
   }
 
   function keys() {
-    caller("c", fifo => {
-      capture.request("smart", fifo)
-      when(() => capture.layKnown, () => {
-        capture.hover(900, 600)
-        check(key(Qt.Key_Tab), "TAB is taken")
-        same(capture.highlight, { x: 100, y: 100, w: 400, h: 300 }, "TAB: the first window in reading order")
-        key(Qt.Key_Tab)
-        same(capture.highlight, { x: 600, y: 100, w: 200, h: 200 }, "TAB again: the next")
-        key(Qt.Key_Tab, Qt.ControlModifier)
-        same(capture.highlight, { x: 100, y: 100, w: 400, h: 300 }, "CTRL + TAB: back")
-        key(Qt.Key_Right)
-        same(capture.highlight, { x: 600, y: 100, w: 200, h: 200 }, "RIGHT: the window that way")
-        key(Qt.Key_Return, Qt.ControlModifier)
-        when(() => answered(fifo) !== null, () => {
-          same(answered(fifo), "0,0 1280x720\n", "CTRL + RETURN: the screen in focus")
-          capture.thaw(fifo)
-          givenUp()
-        }, "CTRL + RETURN is answered")
-      }, "what is offered is read")
+    pick("screenshot", () => {
+      capture.hover(5, 5)
+      const names = []
+      for (let i = 0; i < 5; i++) {
+        press(Qt.Key_Tab)
+        names.push(capture.highlight.name)
+      }
+      same(names, ["left", "right", "floating", "left", "right"], "TAB goes round the windows in reading order, none that is hidden")
+      press(Qt.Key_Left)
+      same(capture.highlight.name, "floating", "LEFT to the nearest that way")
+      press(Qt.Key_Escape)
+      same(capture.opened, false, "ESC gives up")
+      record()
     })
   }
 
-  function givenUp() {
-    caller("d", first => caller("e", second => {
-      capture.request("smart", first)
-      capture.request("windows", second)
-      same([capture.phase, capture.mode], ["picking", "windows"], "asked again while picking: the same still, the new mode")
-      when(() => answered(first) !== null, () => {
-        same(answered(first), "\n", "the request replaced is told it was given up")
-        check(key(Qt.Key_Escape), "ESCAPE is taken")
-        when(() => answered(second) !== null, () => {
-          same([answered(second), capture.opened], ["\n", false], "ESCAPE gives the pick up, and the still goes")
-          printFirst()
-        }, "the pick given up is answered")
-      }, "the first request is answered")
-    }))
-  }
-
-  // PRINT: the screen frozen before its command asks, with its token.
-  function printKey(token) {
-    capture.printToken = token
-    capture.freeze("smart")
-  }
-
-  function printFirst() {
-    printKey("print-1")
-    when(() => capture.layKnown, () => {
-      capture.pressed(150, 150)
-      capture.released(150, 150)
-      when(() => capture.settled, () => {
-        same(capture.settledWith, "100,100 400x300", "picked before it was asked: kept")
-        caller("f", fifo => caller("other", other => {
-          capture.request("smart", other, "-")
-          same([capture.phase, capture.answer], ["holding", ""], "another request while PRINT's still is held: it waits")
-          capture.request("smart", fifo, "print-1")
-          when(() => answered(fifo) !== null, () => {
-            same(answered(fifo), "100,100 400x300\n", "PRINT's pick handed to its command when it asks")
-            same(capture.phase, "holding", "the still held for it")
-            capture.thaw(fifo)
-            same([capture.phase, capture.answer === other], ["picking", true], "let go, the request that waited is picked")
-            capture.thaw(other)
-            same([capture.opened, answered(other)], [false, null], "a caller that thaws while picking gives it up")
-            printGivenUp()
-          }, "the kept pick is answered")
-        }))
-      }, "the pick is kept")
-    }, "what is offered is read")
-  }
-
-  function printGivenUp() {
-    printKey("print-2")
-    capture.cancel()
-    caller("g", late => {
-      capture.request("smart", late, "print-2")
-      same(capture.opened, false, "given up before its command asked: not frozen again for it")
-      when(() => answered(late) !== null, () => {
-        same(answered(late), "\n", "and the command is told so")
-        printGivenUpThenAnother()
-      }, "the command is told")
-    })
-  }
-
-  function printGivenUpThenAnother() {
-    printKey("print-4")
-    capture.cancel()
-    caller("stranger", stranger => caller("g2", late => {
-      capture.request("smart", stranger, "-")
-      same([capture.phase, capture.answer === stranger], ["picking", true], "a request without PRINT's token is not given its pick: it picks")
-      capture.request("smart", late, "print-4")
-      same([capture.phase, capture.answer === stranger], ["picking", true], "its command asking after: the other's pick left alone")
-      when(() => answered(late) !== null, () => {
-        same([answered(late), answered(stranger)], ["\n", null], "and the command told it was given up, and no other")
-        capture.cancel()
-        printWhileAsking()
-      }, "the command is told")
-    }))
-  }
-
-  function printWhileAsking() {
-    printKey("print-3")
-    when(() => capture.layKnown, () => {
-      caller("h", fifo => {
-        capture.pressed(600, 600)
-        capture.released(700, 650)
-        same([capture.phase, capture.settled], ["holding", false], "a region drawn: on its way")
-        capture.request("smart", fifo, "print-3")
-        when(() => answered(fifo) !== null, () => {
-          same(answered(fifo), "600,600 100x50\n", "PRINT's command asking as it is on its way is given it")
-          capture.thaw(fifo)
-          same(capture.opened, false, "thawed")
-          finish()
-        }, "the region on its way is answered")
+  function record() {
+    pick("record sound", () => waiter.when(() => !capture.able, "no recorder is installed", () => {
+      same([capture.purpose, capture.sound, capture.microphone], ["record", true, false], "asked to record, with the sound")
+      press(Qt.Key_Return)
+      same(capture.opened, true, "nothing is taken without one")
+      picture("recorder-missing", () => {
+        press(Qt.Key_Escape)
+        run(`for tool in gpu-screen-recorder tesseract; do printf '#!/bin/sh\n' >"\${PATH%%:*}/$tool"; chmod +x "\${PATH%%:*}/$tool"; done`, recordWindow)
       })
-    }, "what is offered is read")
+    }))
+  }
+
+  function recordWindow() {
+    pick("record sound", () => waiter.when(() => capture.able, "a recorder is installed", () => {
+      capture.hover(30, 50)
+      press(Qt.Key_M)
+      picture("record", () => {
+        press(Qt.Key_Return)
+        waiter.when(() => read("nova-capture-screenrecording") !== "", "the recorder is asked", () => {
+          same(read("nova-capture-screenrecording").trim().split("\n"),
+            ["--start", "HEADLESS-1", "20,40 370x390", "--with-desktop-audio", "--with-microphone-audio"], "for the window, in logical pixels")
+          text()
+        })
+      })
+    }))
+  }
+
+  function text() {
+    pick("text", () => waiter.when(() => capture.able, "a reader is installed", () => {
+      press(Qt.Key_Return, Qt.ControlModifier)
+      waiter.when(() => read("nova-capture-text") !== "", "the reader is asked", () => {
+        same(read("nova-capture-text").trim().split("\n"), ["--take", capture.folder, "1280x720", "0", "0", "0", "1280", "720", "1", "0", "0"], "for the whole screen")
+        secondScreen()
+      })
+    }))
+  }
+
+  // A second screen, at a scale of 1, to the right of the first.
+  function secondScreen() {
+    run("swaymsg -q create_output", () => waiter.when(() => capture.screens.length === 2, "a second screen", () => {
+      const made = capture.screens[1].name
+      run("swaymsg -q output HEADLESS-1 position 0 0; swaymsg -q output " + made + " resolution 1024x768 position 800 0", () => waiter.when(
+        () => capture.screens[0].x === 0 && capture.screens[1].w === 1024 && capture.screens[1].x === 800, "to the right", () => overTwo(made)))
+    }))
+  }
+
+  function overTwo(made) {
+    pick("screenshot", () => {
+      capture.hover(920, 120)
+      same(capture.highlight.name, "second", "a window on the other screen")
+      capture.hover(1010, 200)
+      same(capture.highlight.name, "special", "and one of a special workspace over it")
+      capture.press(700, 100)
+      capture.drag(900, 200)
+      picture("two-screens", () => {
+        capture.release()
+        waiter.when(() => read("nova-shell") !== "", "a region over both is taken", () =>
+          run(`magick identify -format '%wx%h' "$(sed -n 5p "$1/nova-shell")"; swaymsg -q output ${made} unplug`, size => {
+            same(size, "320x160", "at the finer screen's scale")
+            finish()
+          }))
+      })
+    })
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.

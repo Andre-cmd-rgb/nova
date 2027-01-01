@@ -1,28 +1,34 @@
 #!/bin/bash
 
-# nova:summary=Extract text from a screenshot region with OCR
+# nova:summary=Copy the text in a part of the screen
+# nova:args=
+
+# The shell asks for the part, as for a screenshot, and runs this with --take
+# and what nova-capture-cut is to cut out.
 
 set -euo pipefail
 
-# A region drawn on the still of the screen, as a screenshot's is
-# (nova-capture-region); the still stays until grim has the region, so that
-# it takes the still, not the screen moving as the freeze ends, and goes
-# before the text is read.
-freezer="" picked="" shot=""
-thaw() {
-  [[ -z $freezer ]] || nova-capture-region --thaw "$freezer"
-  freezer=""
-}
-trap 'thaw; [[ -z $shot ]] || rm -f -- "$shot"' EXIT
-{ read -r freezer && read -r picked; } < <(nova-capture-region region --keep-freeze) || true
-# A pick given up: nothing to do.
-[[ -n $picked ]] || exit 0
+if ! command -v tesseract >/dev/null; then
+  nova-notification-send -u critical -- "Copying text from the screen needs Tesseract" "sudo pacman -S tesseract-data-eng"
+  exit 1
+fi
+if [[ ${1-} != --take ]]; then
+  exec nova-shell nova.capture pick text
+fi
 
-shot=$(mktemp --suffix=.png)
-grim -g "$picked" "$shot"
-thaw
-text=$(tesseract "$shot" stdout --oem 1 --psm 6 -l "${NOVA_OCR_LANGS:-eng}" --dpi 300 -c preserve_interword_spaces=1 2>/dev/null) || exit 1
-[[ -n $text ]] || exit 1
+own=$(mktemp -d "${XDG_RUNTIME_DIR:?}/nova-text.XXXXXX")
+trap 'rm -rf -- "$own"' EXIT
+nova-capture-cut "$2" "$own/text.png" "${@:3}"
 
+# Every language installed; with all of them (the tesseract-data group) it
+# would take minutes, and English has to do.
+mapfile -t languages < <(tesseract --list-langs 2>/dev/null | sed -e 1d -e '/^osd$/d')
+((${#languages[@]} > 0 && ${#languages[@]} <= 6)) || languages=(eng)
+
+text=$(tesseract "$own/text.png" stdout -l "$(IFS=+; echo "${languages[*]}")" --psm 6 --dpi 300 -c preserve_interword_spaces=1 2>/dev/null) || text=''
+if [[ $text != *[![:space:]]* ]]; then
+  nova-notification-send -g 󰴑 -- "No text was found there" "Drag closely round the words; larger ones are read better."
+  exit 1
+fi
 printf '%s' "$text" | wl-copy
-nova-notification-send -g 󰴑 "Copied text from selection to clipboard"
+nova-notification-send -g 󰴑 -- "Text copied" "${text%%$'\n'*}"

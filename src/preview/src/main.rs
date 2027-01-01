@@ -1,38 +1,22 @@
-// nova-previewer: Quick Look's front on D-Bus (docs/using.md). Files asks for
-// a preview of the selected file with Space, and this answers where GNOME
-// Sushi used to. The window is the shell's (plugins/preview); this only
-// speaks the bus. Quickshell cannot own a name, so this does, describes each
-// file the way the window needs it, and hands it to the shell through
-// nova-shell. D-Bus starts it on the first Space, so how soon it answers is
-// how soon the preview opens: a Rust program with the system's libsystemd and
-// GIO is up in a few milliseconds. It quits half a minute after the preview
-// closes. Tests live in tests/unit/preview.
+// nova-previewer: Quick Look's front on D-Bus (docs/using.md). Files asks for a
+// preview of the file selected with Space, and this answers in GNOME Sushi's
+// place, as Quickshell cannot own a name: it describes the file and hands it to
+// the shell's window (plugins/preview). D-Bus starts it on the first Space, and
+// it quits half a minute after the preview closes.
 //
-// What Files (Nautilus 51) calls, kept as Sushi's own so that nothing in
-// Files changes: the name org.gnome.NautilusPreviewer, the path
-// /org/gnome/NautilusPreviewer, the interface org.gnome.NautilusPreviewer2:
+// What Files (Nautilus 51) calls, kept as Sushi's: org.gnome.NautilusPreviewer2
+// on /org/gnome/NautilusPreviewer,
 //   ShowFile(uri, windowHandle, closeIfAlreadyShown, activationToken)
-//       the file asked for is shown, in the window already open if there is
-//       one; the same file again closes it, when closeIfAlreadyShown says so
 //   Close()
 //   Visible, ParentHandle   properties, with PropertiesChanged
-//   SelectionEvent(u)       a GTK direction (up 2, down 3, left 4, right 5):
-//       Files moves its selection that way and calls ShowFile on the new one
-// Sushi's NavigateTo, Rename and Trash signals are not sent: no key of the
-// window asks for them. The window reports back through org.nova.Previewer
-// on the same object: Select(u), which becomes SelectionEvent, and
-// Closed(seq), that the window it showed as <seq> is gone. A Closed for an
-// older file than the one now asked for is a window that was replaced, and
-// changes nothing.
+//   SelectionEvent(u)       up 2, down 3, left 4, right 5: Files moves its
+//                           selection that way and calls ShowFile on the new one
+// The window reports back through org.nova.Previewer on the same object:
+// Select(u), which becomes SelectionEvent, and Closed(seq), that the window it
+// showed as <seq> is gone; one replaced since changes nothing.
 //
-// For each file the shell is handed one line of JSON (nova-shell shell
-// summon nova.preview): uri, path ("" when it has none on this computer),
-// name, mime, kind (folder, image, pdf, video, audio, text or other), type (the
-// kind in words), size (bytes, -1 for a folder), sizeText, items (a folder's,
-// else -1), icon (theme icon names, best first) and seq.
-//
-// NOVA_PREVIEW_SHELL names the command that takes the place of nova-shell,
-// NOVA_PREVIEW_IDLE_SECONDS the time before it quits; the tests set them.
+// For the tests, NOVA_PREVIEW_SHELL is the command in nova-shell's place, and
+// NOVA_PREVIEW_IDLE_SECONDS the time before it quits.
 
 mod describe;
 
@@ -253,9 +237,6 @@ fn interfaces() -> Vec<Interface> {
             .method("ShowFile", "ssbs", "")
             .method("Close", "", "")
             .signal("SelectionEvent", "u")
-            .signal("NavigateTo", "s")
-            .signal("Rename", "s")
-            .signal("Trash", "s")
             .property("ParentHandle", "s")
             .property("Visible", "b"),
         Interface::new(OURS)
