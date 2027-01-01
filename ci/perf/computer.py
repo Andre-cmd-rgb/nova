@@ -278,7 +278,7 @@ class Computer:
                 held = self.maps(pid)
             except OSError:
                 continue
-            drawing = sum(mb for file, mb in held.items() if re.search(r"libLLVM|libgallium|swrast|memfd:|/dev/dri|/dmabuf", file))
+            drawing = sum(mb for file, mb in held.items() if re.search(r"libLLVM|libgallium|swrast|memfd:mesa|/dev/dri|/dmabuf", file))
             if held.total():
                 found.append({"process": name, "nova": nova, "mb": round(held.total() - drawing, 1), "drawing": round(drawing, 1)})
         return sorted(found, key=lambda row: -row["mb"])

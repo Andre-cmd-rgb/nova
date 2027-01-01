@@ -65,7 +65,8 @@ def main(out):
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     wrapper = pathlib.Path("/usr/local/bin/quickshell")
-    wrapper.write_text('#!/bin/sh\nexec /usr/bin/quickshell --debug 4000 $(cat ~/wait 2>/dev/null) "$@"\n')
+    # Nova's library (src/shell/alloc) took itself out of LD_PRELOAD as this script began.
+    wrapper.write_text('#!/bin/sh\nLD_PRELOAD=/usr/lib/nova/libnova_shell_alloc.so exec /usr/bin/quickshell --debug 4000 $(cat ~/wait 2>/dev/null) "$@"\n')
     wrapper.chmod(0o755)
     computer = Computer("profile")
     computer.start()
