@@ -179,14 +179,13 @@ ShellRoot {
     }
   }
 
-  // nova-theme's picker (src/theme/src/picker.rs), its rows in base64.
+  // nova-theme's way in (src/theme/src/picker.rs): the picker's request, its
+  // rows in a file, as thousands are more than a command line takes.
   IpcHandler {
     target: "image-picker"
 
-    // The last two say nothing any more; the picker still sends them.
-    function open(imageDirs: string, rowsBase64: string, selectedImage: string, selectionFile: string, doneFile: string, showLabels: string, filterable: string): string {
-      var imageRows = Util.decodeBase64(rowsBase64)
-      var request = { imageDirs, imageRows, selectedImage, selectionFile, doneFile }
+    function open(rowsFile: string, selectedImage: string, selectionFile: string, doneFile: string): string {
+      var request = { rowsFile, selectedImage, selectionFile, doneFile }
       return nova.panels.summon("nova.image-picker", JSON.stringify(request)) ? "ok" : "unknown"
     }
   }

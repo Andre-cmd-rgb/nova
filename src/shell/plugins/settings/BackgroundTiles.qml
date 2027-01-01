@@ -24,6 +24,9 @@ Column {
     && (themes.indexOf(drawnFor(one)) < 0 || drawnFor(one) === info.theme || (!all && one.file === info.background)))
   readonly property var novas: themes.reduce((list, name) => list.concat(rows.filter(one => one.nova && drawnFor(one) === name)), [])
   readonly property var yours: rows.filter(one => !one.nova)
+  // How many of them show: each tile holds its picture, a MB of it, and a
+  // folder may have thousands.
+  property int most: 24
 
   spacing: Style.space(22)
 
@@ -135,7 +138,15 @@ Column {
     visible: root.yours.length > 0
     Tiles {
       objectName: "yours"
-      Repeater { model: root.yours; delegate: Picture {} }
+      Repeater { model: root.yours.slice(0, root.most); delegate: Picture {} }
+    }
+    footer: Button {
+      anchors.right: parent.right
+      visible: root.yours.length > root.most
+      text: "Show More"
+      bordered: true
+      tabStop: true
+      onClicked: root.most *= 2
     }
   }
 }

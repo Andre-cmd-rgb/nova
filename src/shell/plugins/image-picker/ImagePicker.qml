@@ -37,6 +37,11 @@ Item {
   property int chosen: 0
   property string query: ""
   readonly property var positions: Model.positions(images, query)
+  // Those the filter keeps, and of them the ones near the middle, which
+  // alone have a slice: a folder may hold thousands.
+  readonly property var kept: images.map((image, index) => index).filter(index => positions[index] >= 0)
+  readonly property int middle: Math.round(at)
+  readonly property var around: kept.slice(Math.max(0, middle - beside - 8), middle + beside + 9)
   // The chosen picture, null when the filter keeps none.
   readonly property var picture: positions[chosen] >= 0 ? images[chosen] : null
   readonly property bool backgrounds: Model.areBackgrounds(images)
@@ -66,7 +71,16 @@ Item {
     } catch (e) {
       console.warn("image picker: " + e)
     }
-    start(request.imageDirs, request.imageRows, request.selectedImage, request.selectionFile, request.doneFile)
+    rowsFile.path = request.rowsFile || ""
+    const rows = request.rowsFile ? rowsFile.text() : request.imageRows
+    rowsFile.path = ""
+    start(request.imageDirs, rows, request.selectedImage, request.selectionFile, request.doneFile)
+  }
+
+  FileView {
+    id: rowsFile
+    preload: false
+    blockLoading: true
   }
 
   function close() {
@@ -94,7 +108,23 @@ Item {
     opened = images.length > 0
     takeKeys()
     const folders = String(dirs || "").split("\n").filter(Boolean)
-    if (folders.length > 0 || backgrounds) run(["list"].concat(folders), take)
+    awaited = 0
+    for (const folder of folders) list(["list", folder])
+    if (folders.length > 0 || backgrounds) list(["added"], names => {
+      for (const name of names.split("\n").filter(Boolean)) list(["added", name])
+    })
+  }
+
+  // Each folder is listed by itself: one on a drive that hangs holds up no
+  // other. How many are still to answer.
+  property int awaited: 0
+  function list(words, then) {
+    awaited++
+    run(words, text => {
+      awaited--
+      if (then) then(text)
+      take(then ? "" : text)
+    })
   }
 
   function focusedScreen() {
@@ -106,11 +136,14 @@ Item {
   // would hold the keyboard, and the one asking would wait for good.
   function take(text) {
     const first = chosen === 0
-    gliding = false
-    images = Model.merge(images, Model.parse(text))
-    if (images.length === 0) return cancel()
-    if (first) chosen = Model.indexOf(images, startOn)
-    if (opened) return
+    const more = Model.merge(images, Model.parse(text))
+    if (more.length > images.length) {
+      gliding = false
+      images = more
+      if (first) chosen = Model.indexOf(images, startOn)
+    }
+    if (images.length === 0 && awaited === 0) cancel()
+    if (images.length === 0 || opened) return
     opened = true
     takeKeys()
   }
@@ -129,7 +162,6 @@ Item {
 
   // One step goes round the end; a longer one stops there.
   function step(by) {
-    const kept = images.map((image, index) => index).filter(index => positions[index] >= 0)
     if (kept.length === 0) return
     const to = positions[chosen] + by
     choose(kept[Math.abs(by) === 1 ? (to + kept.length) % kept.length : Math.max(0, Math.min(kept.length - 1, to))])
@@ -160,6 +192,12 @@ Item {
   function cancel() {
     if (waiting) release(doneFile)
     drop()
+    shut()
+  }
+
+  // What a slow folder holds comes to nothing now.
+  function shut() {
+    serial++
     opened = false
   }
 
@@ -177,7 +215,7 @@ Item {
   Process {
     id: answering
     property int forSerial: 0
-    onExited: if (forSerial === selector.serial) selector.opened = false
+    onExited: if (forSerial === selector.serial) selector.shut()
   }
 
   // ---------------------------------------------------------------- folders
@@ -381,7 +419,7 @@ Item {
         activeFocusOnTab: true
 
         Repeater {
-          model: selector.images.length
+          model: ScriptModel { values: selector.around }
           delegate: Slice {
             picker: selector
           }
@@ -392,8 +430,15 @@ Item {
         id: card
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(parent.width - Style.space(32), Math.max(selector.expandedWidth - 2 * selector.lean, words.width + controls.width + Style.space(60)))
-        height: Math.max(words.height, controls.height) + inset.top + inset.bottom
+        // The words beside the controls, or over them where there is no room
+        // for both (large text, a small screen).
+        readonly property real most: parent.width - Style.space(32)
+        readonly property real inside: most - inset.left - inset.right
+        readonly property bool stacked: controls.width > 0 && words.width + Style.space(28) + controls.width > inside
+        readonly property bool beside: controls.width > 0 && !stacked
+        width: Math.min(most, Math.max(selector.expandedWidth - 2 * selector.lean,
+          (stacked ? Math.max(words.width, controls.width) : words.width + controls.width) + Style.space(60)))
+        height: (stacked ? words.height + Style.spacing.panelGap + controls.height : Math.max(words.height, controls.height)) + inset.top + inset.bottom
         padding: Style.spacing.popupPadding
         radius: Style.cornerRadius
         color: Commons.Color.popups.background
@@ -404,14 +449,14 @@ Item {
         Column {
           id: words
           // In the middle where there is nothing beside it.
-          x: controls.width > 0 ? card.inset.left : (card.width - width) / 2
-          anchors.verticalCenter: parent.verticalCenter
-          width: Style.space(260)
+          x: card.beside ? card.inset.left : (card.width - width) / 2
+          y: card.stacked ? card.inset.top : (card.height - height) / 2
+          width: Math.min(Style.space(260), card.inside)
           spacing: Style.spacing.xxs
 
           Text {
             width: parent.width
-            horizontalAlignment: controls.width > 0 ? Text.AlignLeft : Text.AlignHCenter
+            horizontalAlignment: card.beside ? Text.AlignLeft : Text.AlignHCenter
             textFormat: Text.PlainText
             text: selector.picture ? selector.picture.caption : "No Matches"
             color: Commons.Color.popups.text
@@ -423,7 +468,7 @@ Item {
 
           Text {
             width: parent.width
-            horizontalAlignment: controls.width > 0 ? Text.AlignLeft : Text.AlignHCenter
+            horizontalAlignment: card.beside ? Text.AlignLeft : Text.AlignHCenter
             textFormat: Text.PlainText
             text: selector.query ? "“" + selector.query + "”" : selector.note || (selector.picture?.folder ?? "") || "Type to search"
             color: selector.query ? Commons.Color.accent : Commons.Color.quieter(Commons.Color.popups.text, Commons.Color.popups.background, 0.7)
@@ -435,17 +480,17 @@ Item {
 
         Row {
           id: controls
-          anchors.right: parent.right
-          anchors.rightMargin: card.inset.right
-          anchors.verticalCenter: parent.verticalCenter
+          x: card.stacked ? (card.width - width) / 2 : card.width - card.inset.right - width
+          y: card.stacked ? card.height - card.inset.bottom - height : (card.height - height) / 2
           spacing: Style.spacing.panelGap
 
-          // The colours the picture gives the theme, on its background.
+          // The colours the picture gives the theme, on its background, where
+          // the buttons leave room for them.
           Rectangle {
             id: swatch
             anchors.verticalCenter: parent.verticalCenter
-            visible: selector.backgrounds && selector.adaptive !== ""
-            width: visible ? Style.space(8 * 18 + 46) : 0
+            visible: selector.backgrounds && selector.adaptive !== "" && width + controls.spacing + buttons.width <= card.inside
+            width: Style.space(8 * 18 + 46)
             height: Style.spacing.controlHeight
             radius: Math.min(Style.cornerRadius, height / 2)
             opacity: selector.swatch ? 1 : 0
@@ -487,30 +532,36 @@ Item {
             }
           }
 
-          ButtonGroup {
+          Row {
+            id: buttons
             anchors.verticalCenter: parent.verticalCenter
-            visible: selector.perScreen
-            options: [{ value: "all", label: "All Screens" }, { value: "this", label: "This Screen" }]
-            value: selector.scope
-            onChanged: value => selector.scope = value
-          }
+            spacing: controls.spacing
 
-          Button {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: !!selector.picture && selector.picture.folder !== ""
-            text: "Remove Folder"
-            bordered: true
-            tabStop: true
-            onClicked: selector.removeFolder(selector.picture.folder)
-          }
+            ButtonGroup {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: selector.perScreen
+              options: [{ value: "all", label: "All Screens" }, { value: "this", label: "This Screen" }]
+              value: selector.scope
+              onChanged: value => selector.scope = value
+            }
 
-          Button {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: selector.backgrounds
-            text: "Add Folder…"
-            bordered: true
-            tabStop: true
-            onClicked: selector.addFolder()
+            Button {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: !!selector.picture && selector.picture.folder !== ""
+              text: "Remove Folder"
+              bordered: true
+              tabStop: true
+              onClicked: selector.removeFolder(selector.picture.folder)
+            }
+
+            Button {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: selector.backgrounds
+              text: "Add Folder…"
+              bordered: true
+              tabStop: true
+              onClicked: selector.addFolder()
+            }
           }
         }
       }

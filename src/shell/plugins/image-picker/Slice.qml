@@ -12,7 +12,9 @@ import "ImagePickerModel.js" as Model
 Item {
   id: slice
 
-  required property int index
+  // Its picture's place in the picker's list.
+  required property int modelData
+  readonly property int index: modelData
   // ImagePicker.qml, whose picture this is.
   required property var picker
 
@@ -23,13 +25,12 @@ Item {
   readonly property real away: position - picker.at
   readonly property real open: Math.max(0, 1 - Math.abs(away))
 
-  // What it is made of is there while it is near, and a little longer, so
-  // that going back and forth reads no picture twice.
+  // What it is made of is there once it is near, until the picker lets the
+  // slice go, a little further on: going back and forth reads no picture
+  // twice.
   property bool made: false
   readonly property bool near: position >= 0 && Math.abs(away) <= picker.beside + 1
-  readonly property bool far: position < 0 || Math.abs(away) > picker.beside + 8
   onNearChanged: if (near) made = true
-  onFarChanged: if (far) made = false
   Component.onCompleted: made = near
 
   visible: near
@@ -67,9 +68,7 @@ Item {
           maskSpreadAtMin: 0.3
         }
 
-        // Under a picture being read; and for one that nova-theme could
-        // make no thumbnail of, its name: it is not decoded here, as it may
-        // be anything.
+        // Under a picture being read; and for one that cannot be, its name.
         Rectangle {
           anchors.fill: parent
           color: Commons.Color.popups.background
@@ -77,7 +76,8 @@ Item {
           Text {
             anchors.fill: parent
             anchors.margins: Style.space(12)
-            visible: slice.chosen && !!slice.image && slice.image.thumbnail === ""
+            visible: slice.chosen && !!slice.image && String(picture.source) === ""
+              && !Pictures.waiting(picture.thumbnail, "", { thumb: picture.side })
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
@@ -91,18 +91,20 @@ Item {
         }
 
         Image {
+          id: picture
           readonly property string thumbnail: slice.image ? slice.image.thumbnail : ""
           // Read at the pixels of the open slice, whatever this one shows,
           // so that gliding reads none again.
           readonly property size pixels: Qt.size(Math.round(slice.picker.expandedWidth * slice.picker.ratio),
             Math.round(slice.picker.expandedHeight * slice.picker.ratio))
+          readonly property int side: Math.max(pixels.width, pixels.height)
 
           anchors.fill: parent
           // picture-paths: nova-theme's own thumbnail as it is
           // (Model.isThemeThumbnail); any other from a copy, as the rows and
           // the folders may name a pipe, or an SVG naming one
           source: Model.isThemeThumbnail(thumbnail, Commons.Color.stateHome) ? Util.fileUrl(thumbnail)
-            : Pictures.safe(thumbnail, "", { thumb: Math.max(pixels.width, pixels.height) })
+            : Pictures.safe(thumbnail, "", { thumb: side })
           sourceSize: pixels
           fillMode: Image.PreserveAspectCrop
           autoTransform: true

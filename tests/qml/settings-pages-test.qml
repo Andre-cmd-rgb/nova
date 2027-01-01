@@ -85,8 +85,8 @@ ShellRoot {
       mkdir -p "$2" "$3"
       i=0
       row() { i=$((i + 1)); tile=$(printf %s/%016x.tile.jpg "$3" "$i"); cp "$1" "$tile"; printf '%s\\t\\t%s\\t%s\\t%s\\n' "$4" "$2" "$4" "$tile"; }
-      for design in "" +folds +horizon +rings +reeds +ridges; do file=$1/adaptive$design.jpg; row "$file" nova "$3" "$file"; done >"$HOME/bg-list"
-      row "$1/nord+rings.jpg" user "$3" "/p/Lake at dusk.jpg" >>"$HOME/bg-list"`,
+      for design in "" +folds +horizon +reeds; do file=$1/adaptive$design.jpg; row "$file" nova "$3" "$file"; done >"$HOME/bg-list"
+      row "$1/nord+folds.jpg" user "$3" "/p/Lake at dusk.jpg" >>"$HOME/bg-list"`,
       "sh", test.wallpapers, test.shots, Commons.Color.stateHome + "/nova/thumbnails"]
     onExited: {
       held.read = test.info
@@ -121,7 +121,7 @@ ShellRoot {
       held.failedAt = page.sectionOf(all(page, item => item.label === "CPU")[0])
       held.failure = scene.failure
     }
-    waiter.when(() => page.views.length === 1 && page.views[0] && (scene.page !== "appearance" || pictures().length === 7)
+    waiter.when(() => page.views.length === 1 && page.views[0] && (scene.page !== "appearance" || pictures().length === 5)
       && pictures().every(picture => picture.status === Image.Ready), scene.name + " is there", () => {
       waiter.stays(() => true, scene.name + " is laid out", () => {
         same(cut(), [], "and fits the narrowest window")

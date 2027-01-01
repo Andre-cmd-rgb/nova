@@ -6,8 +6,10 @@ import "ThemeThumbnails.js" as ThemeThumbnails
 
 // The backgrounds offered (`nova-theme bg list --thumbnails`), kept for the
 // shell's life, so that a page made again shows its tiles at once. read() asks
-// again; nova-theme makes what thumbnails are missing. An answer the same as the
-// last, or from a run that failed, changes nothing.
+// again; nova-theme makes what thumbnails are missing, as far as a few seconds
+// go: with one missing it is asked again as long as its answers change, so that
+// a folder of thousands is listed at once. An answer the same as the last, or
+// from a run that failed, changes nothing.
 QtObject {
   id: backgrounds
 
@@ -41,6 +43,7 @@ QtObject {
     backgrounds.text = answer
     rows = taken
     known = true
+    if (taken.some(row => row.thumbnail === "")) listing.again = true
   }
 
   property Process listing: Process {

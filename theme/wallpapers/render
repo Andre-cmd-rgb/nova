@@ -7,7 +7,8 @@
 #
 # 3840x2400 crops to 16:9 and 21:9 with nothing lost, and the shell scales it
 # down to a screen's own pixels. The JPEG keeps its colours at half the size
-# and as much as 15 MB allow: a wide sky more than a picture full of edges.
+# and as much as 15 MB allow: a wide sky, where its blocks would show as steps,
+# more than a picture full of edges.
 set -euo pipefail
 
 (($# >= 2)) || { echo "Usage: render <nova-theme> <out-dir> [<theme-dir>...]" >&2; exit 2; }
@@ -19,18 +20,18 @@ for dir in "$@"; do
   [[ -f $dir/colors.toml ]] || { echo "render: $dir has no colors.toml" >&2; exit 1; }
 done
 
-DESIGNS='stepped folds horizon rings reeds ridges' # stepped: the row of glass
+DESIGNS='stepped folds horizon reeds' # stepped: the row of glass
 WORK=$(mktemp -d)
 trap 'rm -rf -- "$WORK"' EXIT
 mkdir -p "$OUT"
 rustc --edition 2021 -O -o "$WORK/draw" "$here/draw.rs"
 
 picture() { # <theme-dir> <design>
-  local name quality=78
+  local name quality=88
   name=$(basename "$1")
   case $2 in
     stepped) ;;
-    horizon | ridges) name+=+$2 quality=86 ;;
+    horizon) name+=+$2 quality=92 ;;
     *) name+=+$2 ;;
   esac
   if [[ $2 == stepped ]]; then

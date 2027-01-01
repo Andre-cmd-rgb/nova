@@ -24,9 +24,6 @@ ShellRoot {
   property var ipc: null
   property string plugged: ""
 
-  // A password login: no boot lock to wait for.
-  Component.onCompleted: BootLock.pending = false
-
   // As in the shell: the desktop alone, still, would stop every timer.
   AnimationClock { }
 
@@ -175,14 +172,17 @@ ShellRoot {
     })
   }
 
-  // The window mapped again, as when its screen moves.
+  // The window mapped again, as its screen moves.
+  property bool unmapped: false
   function hidden() {
-    BootLock.pending = true
-    waiter.when(() => !desktopOn("HEADLESS-1").visible, "hidden", () => {
+    const desktop = desktopOn("HEADLESS-1")
+    desktop.visibleChanged.connect(() => {
+      if (desktop.visible) return
       framesOn("HEADLESS-1").drawn = null
-      BootLock.pending = false
-      settled("shown again", { "*": "c" }, plug)
+      unmapped = true
     })
+    sway.run("output HEADLESS-1 position 100 0", () => waiter.when(() => unmapped, "its screen moved, hidden", () =>
+      settled("shown again", { "*": "c" }, plug)))
   }
 
   function plug() {
@@ -202,7 +202,12 @@ ShellRoot {
       settled("the others' again", { "*": "c" }, () => {
         background.setOwn(screen, path("a"))
         ipc.set(path("b"))
-        settled("one chosen for all", { "*": "b" }, unplug)
+        settled("one chosen for all", { "*": "b" }, () => {
+          const before = String(background.picture)
+          ipc.set(path("b"))
+          check(String(background.picture) !== before, "the same file chosen again is read again: it may hold another picture")
+          settled("the same file", { "*": "b" }, unplug)
+        })
       })
     })
   }

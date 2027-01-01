@@ -445,7 +445,8 @@ pub fn pick(paths: &Paths) -> Result<()> {
     let selected = previews
         .iter()
         .find(|p| p.file_stem().is_some_and(|s| *s == *current));
-    let choice = picker::pick(paths, &previews, selected.map(PathBuf::as_path), true)?;
+    thumbnails::of(paths, &previews, false);
+    let choice = picker::pick(paths, &previews, selected.map(PathBuf::as_path))?;
     match choice.as_deref().and_then(Path::file_stem) {
         Some(name) => set(paths, &name.to_string_lossy()),
         None => Ok(()),

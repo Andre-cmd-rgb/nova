@@ -13,12 +13,13 @@ import "plugins/image-picker" as Picker
 
 // The desktop on a 1920x1200 screen, and the picture picker over it with
 // Nova's wallpapers, in a dark and a light theme: every slice shown has its
-// picture. What they look like is kept for whoever looks at CI's pictures.
+// picture; and on a small screen with twice the text, no words over others.
+// What they look like is kept for whoever looks at CI's pictures.
 ShellRoot {
   id: test
 
   readonly property string nova: Quickshell.env("TEST_PLUGINS") + "/../.."
-  readonly property var designs: ["", "+folds", "+horizon", "+rings", "+reeds", "+ridges"]
+  readonly property var designs: ["", "+folds", "+horizon", "+reeds"]
   property var themes: ["catppuccin", "flexoki-light"]
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
@@ -65,19 +66,12 @@ ShellRoot {
   }
 
   Component.onCompleted: {
-    BootLock.pending = false
     shell.run("swaymsg output HEADLESS-1 resolution 1920x1200 >/dev/null", () =>
       waiter.when(() => Quickshell.screens[0].width === 1920, "a 1920x1200 screen", look))
   }
 
   function look() {
-    if (themes.length === 0) {
-      shell.run("swaymsg output HEADLESS-1 resolution 1280x720 >/dev/null", () => {
-        console.log("DONE")
-        Qt.quit()
-      })
-      return
-    }
+    if (themes.length === 0) return large()
     const theme = themes[0]
     themes = themes.slice(1)
     colors.path = nova + "/themes/" + theme + "/colors.toml"
@@ -91,6 +85,36 @@ ShellRoot {
     const desktop = background.desktops.instances[0]
     waiter.when(() => String(desktop.shown) === String(background.picture) && !desktop.fading && !desktop.needed, theme + ": the desktop at rest", () =>
       shot("desktop-" + theme, () => pick(theme, wallpapers)))
+  }
+
+  // Words and buttons: what has a text and shows it.
+  function texts(item) {
+    if (!item.visible) return []
+    const own = item.text && item.font && item.paintedWidth > 0 ? [item] : []
+    return Array.from(item.children).reduce((all, child) => all.concat(texts(child)), own)
+  }
+
+  function large() {
+    Commons.Color._loadUserShell("[font]\nbase-size = 24\n")
+    shell.run("swaymsg output HEADLESS-1 resolution 1280x800 >/dev/null", () => {
+      const pictures = designs.map(design => nova + "/wallpapers/nord" + design + ".jpg")
+      const surface = Array.from(picker.data).find(part => part && part.contentItem !== undefined)
+      waiter.when(() => Style.fontBaseSize === 24, "twice the text", () => {
+        picker.start("", pictures.map(path => path + "\t" + path + "\tHoliday Pictures").join("\n"), pictures[2], "", "", false, false)
+        waiter.when(() => surface.width === 1280 && texts(surface.contentItem).length >= 4
+          && images(surface.contentItem).some(image => image.status === Image.Ready), "the picker with twice the text", () => {
+          const boxes = texts(surface.contentItem).map(text => text.mapToItem(surface.contentItem, 0, 0, text.width, text.height))
+          check(boxes.every((one, i) => one.x >= 0 && one.x + one.width <= 1280 && one.y + one.height <= 800
+            && boxes.every((other, j) => i === j || one.x >= other.x + other.width || other.x >= one.x + one.width
+              || one.y >= other.y + other.height || other.y >= one.y + one.height)),
+            "with twice the text on a small screen, no words over others: " + boxes.map(box => [box.x, box.y, box.width, box.height].map(Math.round)).join("  "))
+          shot("picker-200", () => shell.run("swaymsg output HEADLESS-1 resolution 1280x720 >/dev/null", () => {
+            console.log("DONE")
+            Qt.quit()
+          }))
+        })
+      })
+    })
   }
 
   function pick(theme, wallpapers) {

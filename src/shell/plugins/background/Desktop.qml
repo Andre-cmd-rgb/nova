@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // One screen's background. A new picture fades in over the last.
@@ -47,7 +48,7 @@ PanelWindow {
 
   // What is to be drawn is read.
   readonly property bool pictured: String(shown) === "" ? plugin.known
-    : !needed || (under.status === Image.Ready && (!fading || over.status === Image.Ready))
+    : !needed || (under.standing === Image.Ready && (!fading || over.standing === Image.Ready))
 
   onPictureChanged: change()
   Component.onCompleted: change()
@@ -66,9 +67,9 @@ PanelWindow {
 
   // Once a change: as it ends, the image under has the new picture and says so.
   function begin() {
-    if (!fading || over.opacity > 0 || over.status !== Image.Ready) return
-    if (under.status === Image.Ready) fade.start()
-    else if (under.status === Image.Error) arrive()
+    if (!fading || over.opacity > 0 || over.standing !== Image.Ready) return
+    if (under.standing === Image.Ready) fade.start()
+    else if (under.standing === Image.Error) arrive()
   }
 
   // The new picture is the one shown: first read by the image under, which
@@ -104,10 +105,9 @@ PanelWindow {
   DrawOnChange {
     id: drawing
     window: desktop
-    // Not before the boot's lock is up.
-    shown: !BootLock.pending && !remap.remapping
+    shown: !remap.remapping
     ready: false
-    content: [desktop.shown, desktop.pixels]
+    content: [desktop.shown, desktop.pixels, ground.color]
     busy: desktop.fading
   }
 
@@ -119,8 +119,38 @@ PanelWindow {
     drawing.ready = pictured
   }
 
-  component Picture: Image {
+  // With no picture to be had, or under one seen through.
+  Rectangle {
+    id: ground
     anchors.fill: parent
+    color: Commons.Color.background
+  }
+
+  component Picture: Image {
+    id: image
+
+    // What it shows, and the last one Qt could not read. That one (Qt
+    // decodes 256 MB at most) and an SVG (which may name a pipe, that Qt
+    // would wait on for good) are read from a copy drawn for the screen.
+    property url picture: ""
+    property url unread: ""
+    readonly property int room: Math.min(4096, 1.6 * Math.max(desktop.pixels.width, desktop.pixels.height))
+    function copied() {
+      return String(picture) !== "" && (/\.svg(\?|$)/i.test(picture) || String(unread) === String(picture))
+    }
+    // How its reading stands: its status, with the copy's making in it. Who
+    // hears it change answers a turn later: another picture asked for within
+    // the change would be lost on this binding.
+    readonly property int standing: !copied() ? (status === Image.Error ? Image.Loading : status)
+      : String(source) !== "" ? status
+      : Pictures.waiting(picture, picture, { thumb: room }) ? Image.Loading : Image.Error
+    onStatusChanged: if (status === Image.Error && !copied()) Qt.callLater(refuse, picture)
+    function refuse(one) { unread = one }
+
+    anchors.fill: parent
+    // picture-paths: the background the user chose (nova-theme's
+    // current/background, or one picked here), or the one before it
+    source: copied() ? Pictures.safe(picture, picture, { thumb: room }) : picture
     fillMode: Image.PreserveAspectCrop
     sourceSize: desktop.pixels
     autoTransform: true
@@ -132,11 +162,10 @@ PanelWindow {
 
   Picture {
     id: under
-    // picture-paths: the background the user chose (nova-theme's
-    // current/background, or one picked here), or the one before it
-    source: !desktop.needed ? "" : desktop.fading ? desktop.from : desktop.shown
-    onStatusChanged: {
-      if (status === Image.Error && !desktop.fading) desktop.plugin.lost(desktop)
+    picture: !desktop.needed ? "" : desktop.fading ? desktop.from : desktop.shown
+    onStandingChanged: Qt.callLater(look)
+    function look() {
+      if (standing === Image.Error && !desktop.fading) desktop.plugin.lost(desktop)
       else desktop.begin()
     }
   }
@@ -144,10 +173,10 @@ PanelWindow {
   Picture {
     id: over
     opacity: 0
-    // picture-paths: as the one under
-    source: desktop.incoming
-    onStatusChanged: {
-      if (status !== Image.Error) return desktop.begin()
+    picture: desktop.incoming
+    onStandingChanged: Qt.callLater(look)
+    function look() {
+      if (standing !== Image.Error) return desktop.begin()
       desktop.end()
       desktop.plugin.refused()
     }

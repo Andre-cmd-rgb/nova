@@ -11,6 +11,7 @@
 //! one of Nova's drawn for the theme in use lets go of that photo, so that
 //! every theme shows its own again.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -91,9 +92,10 @@ fn offered(paths: &Paths) -> Result<Vec<Offered>> {
         .into_iter()
         .map(|image| (image, false));
     let mut all: Vec<Offered> = Vec::new();
+    let mut files = HashSet::new();
     for (image, nova) in nova.chain(mine) {
         let file = fs::canonicalize(&image).unwrap_or_else(|_| image.clone());
-        if fsutil::printable(&file) && all.iter().all(|other| other.file != file) {
+        if fsutil::printable(&file) && files.insert(file.clone()) {
             all.push(Offered { image, nova, file });
         }
     }
@@ -149,6 +151,8 @@ fn kept_path(paths: &Paths, image: &Path) -> Result<PathBuf> {
 pub fn set(paths: &Paths, image: &Path) -> Result<()> {
     let theme = current_theme(paths)?;
     let image = kept_path(paths, image)?;
+    // One that cannot be read would leave the desktop with no picture.
+    thumbnails::sample(paths, &image)?;
     let one = fsutil::lock(&paths.runtime, "theme")?;
     let picks = by_theme(paths);
     fs::create_dir_all(&picks).context(picks.display())?;
@@ -190,20 +194,22 @@ fn position(paths: &Paths, images: &[PathBuf]) -> Option<usize> {
         .position(|i| fs::canonicalize(i).is_ok_and(|i| i == current))
 }
 
+/// The next one that can be read.
 pub fn next(paths: &Paths) -> Result<()> {
     let images = list(paths)?;
-    if images.is_empty() {
-        bail!("no backgrounds to switch between");
+    let after = position(paths, &images).map_or(0, |i| i + 1);
+    let mut next = images.iter().cycle().skip(after).take(images.len());
+    match next.find(|image| thumbnails::sample(paths, image).is_ok()) {
+        Some(image) => set(paths, image),
+        None => bail!("no backgrounds to switch between"),
     }
-    let next = position(paths, &images).map_or(0, |i| (i + 1) % images.len());
-    set(paths, &images[next])
 }
 
 /// Opens the background picker and applies the choice.
 pub fn pick(paths: &Paths) -> Result<()> {
     let images = list(paths)?;
     let selected = position(paths, &images).map(|i| images[i].as_path());
-    match picker::pick(paths, &images, selected, false)? {
+    match picker::pick(paths, &images, selected)? {
         Some(choice) => set(paths, &choice),
         None => Ok(()),
     }
