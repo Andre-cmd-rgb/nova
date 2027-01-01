@@ -75,16 +75,25 @@ ShellRoot {
       waiter.when(() => service.secure && delays() === "0,1000", "the lock is secure", () => {
         check(delays() === "0,1000", "Hyprland covers the screens itself until it is, and only until then")
         check(hints() === "true" && drives() === "off", "logind hears of the lock, and no drive mounts")
-        service.unlock()
-        waiter.when(() => service.sessionOpen && hints() === "true,false" && drives() === "off,on", "it opens, and both hear of it", again)
+        // As nova-sessiond writes it.
+        sh.run(`cd "$XDG_RUNTIME_DIR/nova" && echo "1 0" >.logind && mv .logind logind`, () => {
+          waiter.when(() => /^true(,true)+$/.test(hints()), "a logind started again hears of it too", opens)
+        })
       })
     })
   }
 
+  function opens() {
+    service.unlock()
+    waiter.when(() => service.sessionOpen && /^true(,true)+,false$/.test(hints()) && drives() === "off,on", "it opens, and both hear of it", again)
+  }
+
   // A lock of an open session: nothing to cover, and nothing to ask first.
   function again() {
+    service.previewing = true
     const from = Date.now()
     service.lock()
+    check(!service.previewing, "a preview left open is not there to take the password after it")
     let took = 0
     const secure = () => { if (service.secure && !took) took = Date.now() - from }
     service.secureChanged.connect(secure)
@@ -95,8 +104,37 @@ ShellRoot {
       check(service.lock() && !service.leaving, "asked for again while it opens, it stays")
       waiter.stays(() => service.secure && service.locked, "and is not let go", () => {
         service.unlock()
-        waiter.when(() => service.sessionOpen, "it opens", finish)
+        waiter.when(() => service.sessionOpen, "it opens", another)
       })
+    })
+  }
+
+  // hyprlock or swaylock takes the lock over and is opened, and Hyprland tells
+  // the shell of neither.
+  function another() {
+    service.lock()
+    waiter.when(() => service.secure, "the lock is secure", () => {
+      service.doubt(false)
+      waiter.stays(() => service.secure && service.locked, "Hyprland asked, a lock that holds stays", () => {
+        sh.run("echo false >\"$HOME/locked\"", () => {
+          service.doubt(false)
+          waiter.when(() => service.sessionOpen, "one that another locker opened is over here too", () => {
+            check(!service.secure, "and nothing takes the session for a locked one")
+            service.lock()
+            waiter.when(() => service.secure, "the lock is secure", lockedAgain)
+          })
+        })
+      })
+    })
+  }
+
+  function lockedAgain() {
+    let lost = false
+    service.secureChanged.connect(() => { if (!service.secure) lost = true })
+    service.lock()
+    waiter.when(() => lost && service.secure && service.locked, "and a lock asked for then is a new one", () => {
+      service.unlock()
+      waiter.when(() => service.sessionOpen, "it opens", finish)
     })
   }
 }

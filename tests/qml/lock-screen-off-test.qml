@@ -8,7 +8,9 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "plugins/lock" as Lock
+import "plugins/osd/OsdModel.js" as Face
 import "lib"
 
 // How long the screens stay on under the lock after the last key: shell.json's
@@ -22,7 +24,9 @@ ShellRoot {
   property var config: ({ idle: { screenOff: 2, screenOffOnBattery: 1 } })
   property QtObject fakeShell: QtObject {
     property var shellConfig: test.config
+    property var panels: ({ itemOf: id => id === "nova.osd" ? test.osd : null })
   }
+  property QtObject osd: QtObject { property var face: Face.parse({ value: 40 }) }
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
   function finish() {
@@ -80,8 +84,26 @@ ShellRoot {
       service.password.typed = "left here"
       service.stir()
       darkAfter(2000, "plugged in, the screens go dark two seconds after the last key", () => {
+        check(Array.from(service.surfaces[0].contentItem.children).some(item => item.dark === true), "the lock screen knows")
         check(service.password.typed === "", "a password left in the field goes with them")
-        waiter.when(() => count("nova-brightness-display off") === 1, "the screens are turned off", onBattery)
+        waiter.when(() => count("nova-brightness-display off") === 1, "the screens are turned off", volume)
+      })
+    })
+  }
+
+  // A key that never reaches the lock screen, which the compositor hears all
+  // the same. No key can be pressed here: the monitor let go says what one does.
+  function volume() {
+    const monitor = service.data.find(part => part && part.isIdle !== undefined)
+    waiter.when(() => monitor.isIdle, "under dark screens any input is listened for", () => {
+      monitor.enabled = false
+      waiter.when(() => !service.darkened, "and one lights them", () => {
+        Bottom.claim("osd", 1)
+        check(service.level?.words === "40%", "the level it sets shows on the lock")
+        osd.face = Face.parse({ message: "Launching" })
+        check(service.level === null, "and no words of a program's do")
+        Bottom.release("osd")
+        darkAfter(2000, "for the time they always stay on", onBattery)
       })
     })
   }

@@ -10,8 +10,9 @@ set -euo pipefail
 # Starts the shell again when it ends otherwise than cleanly: by a crash
 # (`coredumpctl`), or through Qt's _exit() when its Wayland connection fails. One
 # that ended within ten seconds of starting is started again five times a minute
-# at most. A clean exit was on purpose, and a signal to this means the session is
-# ending. NOVA_SHELL_STEADY, the ten seconds, is for tests.
+# at most, and goes on every ten seconds under the lock, which nothing but the
+# shell can open. A clean exit was on purpose, and a signal to this means the
+# session is ending. NOVA_SHELL_STEADY, the ten seconds, is for tests.
 shell=""
 ending=0
 on_signal() {
@@ -95,17 +96,20 @@ while true; do
 
   compositor_running || exit 0
 
+  pause=1
   if ((ran < steady)); then
     if ((SECONDS - since > 60)); then
       relaunches=0
       since=$SECONDS
     fi
     relaunches=$((relaunches + 1))
-    if ((relaunches > 5)); then
+    if ((relaunches > 5)) && nova-hyprland-session-locked; then
+      pause=10
+    elif ((relaunches > 5)); then
       logger -t nova-shell "Giving up on the Nova shell after $relaunches relaunches in under a minute."
       exit 1
     fi
   fi
   logger -t nova-shell "Nova shell exited with status $status; relaunching."
-  sleep 1
+  sleep "$pause"
 done

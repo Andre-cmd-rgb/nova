@@ -148,17 +148,50 @@ ShellRoot {
       waiter.when(() => service.password.failure !== "", "a check that never ends is given up", () => {
         check(service.password.failure === "Could not check the password" && !service.password.checking && service.locked,
           "that is said, and the field is free again")
-        gone()
+        slow()
       })
+    })
+  }
+
+  // Slow, but it says something now and then.
+  function slow() {
+    const step = "auth optional pam_exec.so quiet /bin/sleep 0.5\nauth optional pam_echo.so Wait\n"
+    rules("nova-lock-password", step.repeat(4) + auth, () => {
+      service.patience.interval = 1500
+      type("right")
+      waiter.when(() => service.sessionOpen, "a check that goes on is not given up", () => locked(gone))
     })
   }
 
   // Without Nova's own file the system's rules open the lock.
   function gone() {
     rules("system-auth", auth, () => sh.run("rm \"$HOME/pam/nova-lock-password\"", () => {
-      service.patience.interval = 20000
+      service.patience.interval = 45000
       type("right")
-      waiter.when(() => service.sessionOpen, "without Nova's rules the system's open it", finish)
+      waiter.when(() => service.sessionOpen, "without Nova's rules the system's open it", none)
+    }))
+  }
+
+  // pam_unix lets an account without a password in and asks nothing.
+  function none() {
+    rules("nova-lock-password", auth, () => locked(() => {
+      service.passwordPam.config = "nova-lock-password"
+      const password = service.password
+      let asked = false
+      service.passwordPam.activeChanged.connect(() => asked = true)
+      keys.keyClick(Qt.Key_Return)
+      check(asked && !password.checking, "Return with nothing typed asks PAM, and says nothing of it")
+      waiter.when(() => !password.blank, "PAM wants a password", () => {
+        check(service.locked && password.failure === "" && password.prompt === "", "an account with one is not let in, nor told off")
+        keys.keyClick(Qt.Key_Return)
+        type("right")
+        waiter.when(() => service.sessionOpen, "a password typed meanwhile opens the lock", () => {
+          rules("nova-lock-password", "auth sufficient pam_permit.so\n", () => locked(() => {
+            keys.keyClick(Qt.Key_Return)
+            waiter.when(() => service.sessionOpen, "an account without a password is let in", finish)
+          }))
+        })
+      })
     }))
   }
 }

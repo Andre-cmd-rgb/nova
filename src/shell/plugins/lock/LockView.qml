@@ -18,8 +18,12 @@ import "../../Commons/ClockFormat.js" as ClockFormat
 //   fingerReady         a finger can open it too: the mark shows
 //   typed               the holder's copy of the field
 //   prompt              what to type, where it is not the password
+//   blank               Return does with nothing typed
 //   checking, failure   a check under way; why the last one failed
 //   takesInput          whether the field takes keys
+//   dark                the screens are off: the clock stands still
+//   level               what a volume or brightness key set, as the on-screen
+//                       display has it (OsdModel.parse), or null
 //
 // edited(text) and submitted(text) hand the field back; failureSeen() says a
 // key was typed after a failure; stirred() is any key, click or move.
@@ -34,9 +38,12 @@ Item {
   property bool fingerReady: false
   property string typed: ""
   property string prompt: ""
+  property bool blank: false
   property bool checking: false
   property string failure: ""
   property bool takesInput: true
+  property bool dark: false
+  property var level: null
 
   signal edited(string text)
   signal submitted(string text)
@@ -55,7 +62,7 @@ Item {
 
   function submit() {
     next = checking
-    if (checking || typed === "") return
+    if (checking || (typed === "" && !blank)) return
     const given = typed
     edited("")
     submitted(given)
@@ -66,42 +73,54 @@ Item {
   onCheckingChanged: if (!checking && next) submit()
   onFailureChanged: if (failing) shake.restart()
 
+  onBackdropChanged: readBackdrop()
   Component.onCompleted: {
     field.show(typed)
-    probe.path = backdrop
-    const bytes = probe.data()
-    // An empty buffer, a file that is not there, can't be read as bytes.
-    look(bytes && bytes.byteLength > 0 ? new Uint8Array(bytes) : [])
-    probe.path = ""
     if (takesInput) Qt.callLater(focusField)
   }
 
   // Read before the first frame, which is then the finished lock screen; one
   // that is not there is passed over without a word in the log.
-  property bool backdropThere: false
+  property string found: ""
+  function readBackdrop() {
+    probe.path = backdrop
+    const bytes = probe.data()
+    probe.path = ""
+    // An empty buffer, a file that is not there, can't be read as bytes.
+    const there = bytes && bytes.byteLength > 0
+    look(there ? new Uint8Array(bytes) : [])
+    found = there ? backdrop : ""
+  }
+
   FileView {
     id: probe
     blockLoading: true
     printErrors: false
   }
 
+  // Some of the pixels (a PPM's, rows from the top) where the words are: in the
+  // middle third, from the clock to what is said under the field.
   function look(bytes) {
-    backdropThere = bytes.length > 0
+    const head = /^P6\n(?:#.*\n)*(\d+) (\d+)\n/.exec(Array.from(bytes.slice(0, 5000), byte => String.fromCharCode(byte)).join(""))
+    const [width, height] = head ? [Number(head[1]), Number(head[2])] : [1, 1]
     const some = []
-    for (let i = bytes.length - 3; i > 0; i -= 3 * 307) {
+    const step = Math.min(307, Math.ceil(bytes.length / 3000))
+    for (let at = 0, i = bytes.length - 3; i > 0; at += step, i -= 3 * step) {
+      const across = (at % width) / width
+      const up = Math.floor(at / width) / height
+      if (head && (across < 0.33 || across > 0.67 || up < 0.35 || up > 0.9)) continue
       const colour = Qt.rgba(bytes[i] / 255, bytes[i + 1] / 255, bytes[i + 2] / 255, 1)
       some.push({ colour, light: Util.luminance(colour) })
     }
     seen = some.sort((a, b) => a.light - b.light)
   }
 
-  // Some of its pixels, dark to light, and the one the words are hardest to
-  // read on: nearly the lightest under light words, nearly the darkest under
-  // dark ones.
+  // Those, dark to light, and the one the words are hardest to read on: nearly
+  // the lightest under light words, nearly the darkest under dark ones.
   property var seen: []
   readonly property color behind: {
     const light = Util.luminance(Commons.Color.foreground) > Util.luminance(Commons.Color.background)
-    return seen.length > 0 ? seen[Math.floor(seen.length * (light ? 0.9 : 0.1))].colour : Commons.Color.background
+    return seen.length > 0 ? seen[Math.floor(seen.length * (light ? 0.97 : 0.03))].colour : Commons.Color.background
   }
 
   // How much of the theme's background goes over the backdrop, for the words
@@ -153,14 +172,19 @@ Item {
 
   property date now: new Date()
 
-  // SystemClock's next minute is late by as long as the computer slept.
+  // A new minute is a new frame, and nobody sees one on dark screens: as they
+  // light, the time is right at once. SystemClock's next minute is late by as
+  // long as the computer slept, so a wake starts it again too.
+  onDarkChanged: setClock()
   Connections {
     target: Commons.Wake
-    function onWoke() {
-      clock.enabled = false
-      clock.enabled = true
-      view.now = new Date()
-    }
+    function onWoke() { view.setClock() }
+  }
+
+  function setClock() {
+    clock.enabled = false
+    clock.enabled = !dark
+    now = new Date()
   }
 
   // ---------------------------------------------------------------- what shows
@@ -179,7 +203,7 @@ Item {
       id: picture
       anchors.fill: parent
       // picture-paths: nova-theme's backdrop, in the user's state folder
-      source: view.backdropThere ? Util.fileUrl(view.backdrop) : ""
+      source: Util.fileUrl(view.found)
       fillMode: Image.PreserveAspectCrop
       asynchronous: false
       cache: false
@@ -206,7 +230,8 @@ Item {
         Words {
           anchors.horizontalCenter: parent.horizontalCenter
           text: ClockFormat.timeOf(view.now, view.twentyFour)
-          font.pixelSize: Math.min(Style.font.hero * 2, form.y / 2)
+          // "12:34 PM" fits an upright screen too.
+          font.pixelSize: Math.max(1, Math.min(Style.font.hero * 2, form.y / 2, view.width / 5.5))
           font.weight: Font.Medium
         }
 
@@ -373,6 +398,50 @@ Item {
           text: "Caps Lock is on"
           font.pixelSize: Style.font.title
           Accessible.role: Accessible.AlertMessage
+        }
+      }
+
+      // Where the on-screen display shows it, which is under the lock; over words
+      // that reach down here, for the moment it is there.
+      Loader {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height - Commons.Bottom.foot - height
+        active: view.level !== null
+        sourceComponent: Pill {
+          id: pill
+          rowWidth: levelRowWidth
+
+          Row {
+            height: parent.height
+            spacing: pill.gap
+
+            Words {
+              width: Math.min(Math.ceil(pill.levelInk), pill.inkMax)
+              height: parent.height
+              text: view.level?.glyph ?? ""
+              font.pixelSize: pill.glyphSize
+              color: Commons.Color.popups.text
+              elide: Text.ElideNone
+              Accessible.ignored: true
+            }
+
+            ProgressLine {
+              anchors.verticalCenter: parent.verticalCenter
+              width: pill.barLength
+              ink: Commons.Color.popups.text
+              fill: Commons.Color.popups.text
+              fraction: view.level?.fill ?? 0
+            }
+
+            Words {
+              width: Math.ceil(pill.readoutWidth)
+              height: parent.height
+              text: view.level?.words ?? ""
+              font.pixelSize: pill.wordsSize
+              color: Commons.Color.popups.text
+              horizontalAlignment: Text.AlignRight
+            }
+          }
         }
       }
     }

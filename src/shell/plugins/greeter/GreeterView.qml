@@ -26,7 +26,7 @@ Item {
   readonly property real half: Style.space(24)
 
   function focusField() {
-    if (locks.count > 0) locks.itemAt(0).focusField()
+    lock.focusField()
   }
 
   function step(by) {
@@ -46,27 +46,21 @@ Item {
     event.accepted = true
   }
 
-  // Made anew for each person, whose background it reads as it is made.
-  Repeater {
-    id: locks
-    model: view.greeter.person ? [view.greeter.person] : []
+  LockView {
+    id: lock
 
-    LockView {
-      required property var modelData
-
-      anchors.fill: parent
-      backdrop: modelData.backdrop
-      name: view.several ? "" : modelData.name
-      twentyFour: view.greeter.twentyFour
-      fadeIn: !view.greeter.told
-      takesInput: !view.greeter.leaving
-      typed: view.greeter.typed
-      checking: view.greeter.checking
-      failure: view.greeter.failure
-      onEdited: text => view.greeter.typed = text
-      onSubmitted: text => view.greeter.enter(text)
-      onFailureSeen: view.greeter.seen()
-    }
+    anchors.fill: parent
+    backdrop: view.greeter.person?.backdrop ?? ""
+    name: view.several ? "" : view.greeter.person?.name ?? ""
+    twentyFour: view.greeter.twentyFour
+    fadeIn: !view.greeter.told
+    takesInput: !view.greeter.leaving
+    typed: view.greeter.typed
+    checking: view.greeter.checking
+    failure: view.greeter.failure
+    onEdited: text => view.greeter.typed = text
+    onSubmitted: text => view.greeter.enter(text)
+    onFailureSeen: view.greeter.seen()
   }
 
   Connections {

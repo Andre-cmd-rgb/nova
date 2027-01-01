@@ -42,7 +42,7 @@ BarWidgetService {
   }
 
   Connections {
-    target: Hyprland
+    target: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
     enabled: seat.wanted
 
     function onRawEvent(event) {

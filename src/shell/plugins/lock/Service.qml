@@ -1,10 +1,13 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Pam
 import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs.Commons as Commons
+import qs.Ui as Ui
+import "../bar/widgets" as Bar
 import "../../Commons/ClockFormat.js" as ClockFormat
 import "../../Commons/IdleTimes.js" as IdleTimes
 
@@ -41,7 +44,10 @@ Item {
   // ---------------------------------------------------------------- locking
 
   function lock() {
-    if (locked && !leaving) return true
+    if (locked && !leaving) {
+      doubt(true)
+      return true
+    }
     if (locked) {
       // Asked for again while the last one fades out.
       leaving = false
@@ -51,6 +57,7 @@ Item {
       return true
     }
     locked = true
+    previewing = false
     note("lock-requested")
     if (known) return hold()
     grace.give(0)
@@ -64,8 +71,8 @@ Item {
       return false
     }
     dark.restart()
-    // The password was set in the first layout.
-    Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", "0"])
+    layoutBefore = layouts.at
+    useLayout(0)
     return true
   }
 
@@ -96,6 +103,7 @@ Item {
     dark.stop()
     password.clear()
     finger.stop()
+    if (layouts.several && layouts.at !== layoutBefore) useLayout(layoutBefore)
     note(event)
   }
 
@@ -133,6 +141,13 @@ Item {
       Component.onCompleted: service.surfaces = service.surfaces.concat([surface])
       Component.onDestruction: service.surfaces = service.surfaces.filter(other => other !== surface)
 
+      // One plugged in while the others are dark is lit, and its clock goes.
+      property bool darkened: false
+      Connections {
+        target: service
+        function onDarkenedChanged() { surface.darkened = service.darkened }
+      }
+
       LockView {
         anchors.fill: parent
         backdrop: service.backdrop
@@ -140,21 +155,61 @@ Item {
         twentyFour: service.twentyFour
         fingerReady: finger.listening
         takesInput: service.locked && !service.leaving
+        dark: surface.darkened
         going: service.leaving
         checking: password.checking
         prompt: password.prompt
+        blank: true
         failure: password.failure
         typed: password.typed
+        level: service.level
         onEdited: text => password.typed = text
         onSubmitted: text => password.submit(text)
         onFailureSeen: password.failure = ""
         onStirred: service.stir()
       }
+
+      Ui.Button {
+        visible: layouts.several
+        anchors { top: parent.top; right: parent.right; margins: Commons.Style.space(24) }
+        opacity: service.leaving ? 0 : 1
+        iconText: "\u{F030C}"
+        text: layouts.code
+        Accessible.name: "Keyboard layout: " + layouts.keymap
+        onHovered: service.stir()
+        onClicked: {
+          service.stir()
+          layouts.next()
+        }
+
+        Behavior on opacity { NumberAnimation { duration: Commons.Style.motion.quick; easing.type: Easing.OutCubic } }
+      }
     }
   }
 
+  // What a volume or brightness key set, as the on-screen display is under the
+  // lock. A level alone: no program's words come up over it.
+  readonly property var osd: locked && Commons.Bottom.holder === "osd" && shell?.panels ? shell.panels.itemOf("nova.osd") : null
+  readonly property var level: osd?.face.level ? osd.face : null
+
   readonly property string backdrop: Commons.Color.stateHome + "/nova/current/backdrop.ppm"
   readonly property bool twentyFour: ClockFormat.twentyFourIn(config)
+
+  // ---------------------------------------------------------------- the keyboard's layout
+
+  // The password was set in the first layout: the keys type that one as the
+  // screen locks, and the one before it again after. The keys that switch
+  // layouts work under the lock too, so it shows which one is in use.
+  property int layoutBefore: 0
+  readonly property alias layouts: layouts
+  Bar.KeyboardLayoutSeat {
+    id: layouts
+    holders: service.known ? [service] : []
+  }
+
+  function useLayout(index) {
+    Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String(index)])
+  }
 
   // ---------------------------------------------------------------- a lock left behind
 
@@ -164,6 +219,37 @@ Item {
     if (!locked || session.locked) return
     known = false
     end("lost")
+  }
+
+  // Another locker (hyprlock, swaylock) can take the lock over and open it, and
+  // neither it nor Hyprland says so here: Hyprland is asked as a window takes
+  // the focus, which none can under a lock, and as the lock is asked for again.
+  function doubt(wanted) {
+    if (!secure || leaving) return
+    other.wanted = other.wanted || wanted
+    other.running = true
+  }
+
+  Connections {
+    target: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
+    enabled: service.secure
+    function onRawEvent(event) { if (event.name === "activewindow") service.doubt(false) }
+  }
+
+  Process {
+    id: other
+    property bool wanted: false
+    command: ["hyprctl", "locked"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        const again = other.wanted
+        other.wanted = false
+        if (text.trim() !== "false" || !service.secure || service.leaving) return
+        session.locked = false
+        service.end("opened-by-another")
+        if (again) service.lock()
+      }
+    }
   }
 
   function heard(answer) {
@@ -251,6 +337,15 @@ Item {
     }
   }
 
+  // A volume key's work is done before the lock screen hears of it, and it
+  // lights the screens all the same: under dark ones any input counts.
+  IdleMonitor {
+    enabled: service.darkened
+    timeout: 0.5
+    respectInhibitors: false
+    onIsIdleChanged: if (!isIdle) service.stir()
+  }
+
   // The time a sleep took does not count, and the reader is back.
   Connections {
     target: Commons.Wake
@@ -283,6 +378,10 @@ Item {
     // said on the way.
     property string prompt: ""
     property var said: []
+    // Return with nothing typed: PAM lets an account without a password in
+    // unasked. One with a password is asked for it, which ends this before it
+    // counts as a wrong one.
+    property bool blank: false
 
     function clear() {
       patience.stop()
@@ -292,13 +391,19 @@ Item {
       prompt = ""
       failure = ""
       checking = false
+      blank = false
     }
 
     function submit(text) {
-      if (!service.locked || service.leaving || checking || text === "") return
-      failure = ""
-      checking = true
-      patience.restart()
+      if (!service.locked || service.leaving || checking) return
+      if (text === "" && (blank || prompt !== "")) return
+      if (blank) passwordPam.abort()
+      blank = text === ""
+      checking = !blank
+      if (!blank) {
+        failure = ""
+        patience.restart()
+      }
       if (prompt !== "") {
         prompt = ""
         passwordPam.respond(text)
@@ -313,7 +418,11 @@ Item {
     }
 
     function heard() {
-      if (!passwordPam.responseRequired) {
+      if (patience.running) patience.restart()
+      if (blank && passwordPam.responseRequired) {
+        blank = false
+        passwordPam.abort()
+      } else if (!passwordPam.responseRequired) {
         said = said.concat([passwordPam.message.trim()])
       } else if (given !== "") {
         passwordPam.respond(given)
@@ -326,6 +435,10 @@ Item {
     }
 
     function refuse(why) {
+      if (blank) {
+        blank = false
+        return
+      }
       patience.stop()
       given = ""
       prompt = ""
@@ -353,9 +466,11 @@ Item {
     }
   }
 
-  // A PAM module that never answers must not hold the field.
+  // A PAM module that never answers must not hold the field. One that waits for
+  // a finger first, where the system's rules have pam_fprintd, gives up after 30 s
+  // and only then is the password asked for.
   property Timer patience: Timer {
-    interval: 20000
+    interval: 45000
     onTriggered: {
       passwordPam.abort()
       password.refuse("Could not check the password")
@@ -475,8 +590,14 @@ Item {
     onExited: if (said !== value) tell()
   }
 
-  // logind's LockedHint, which other programs read.
+  // logind's LockedHint, which other programs read. A logind started again knows
+  // nothing of it, and nova-sessiond writes this file as one comes.
+  Commons.WatchedFile {
+    path: service.secure && Commons.Wake.watching ? Commons.Wake.folder + "/logind" : ""
+    onLoaded: hint.tell()
+  }
   Told {
+    id: hint
     value: service.secure
     words: ["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
       "org.freedesktop.login1.Session", "SetLockedHint", "b"]
@@ -559,7 +680,7 @@ Item {
     }
 
     function preview(): string {
-      service.previewing = true
+      service.previewing = !service.locked
       return "ok"
     }
 

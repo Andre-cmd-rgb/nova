@@ -5,7 +5,9 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import qs.Commons as Commons
 import "plugins/lock"
+import "plugins/osd/OsdModel.js" as Face
 import "lib"
 
 // The lock screen's view by itself: what its first frame shows, and what its
@@ -121,7 +123,7 @@ ShellRoot {
     id: files
     // A backdrop as wide for its height as a screen: dark on the left, white
     // on the right.
-    command: ["sh", "-c", "cd && { printf 'P6\\n16 9\\n255\\n'; for row in 1 2 3 4 5 6 7 8 9; do printf '%024d' 0; printf '\\377%.0s' $(seq 24); done; } >backdrop.ppm && echo '{\"keyboards\": [{\"capsLock\": false}, {\"capsLock\": true}]}' >devices.json"]
+    command: ["sh", "-c", "cd && { printf 'P6\\n16 9\\n255\\n'; for row in 1 2 3 4 5 6 7 8 9; do printf '%024d' 0; printf '\\377%.0s' $(seq 24); done; } >backdrop.ppm && { printf 'P6\\n# a mark\\n16 9\\n255\\n'; printf '%0117d' 0; printf '\\377%.0s' $(seq 6); printf '%0309d' 0; } >spot.ppm && { printf 'P6\\n# a mark\\n16 9\\n255\\n'; printf '%0408d' 0; printf '\\377%.0s' $(seq 24); } >edge.ppm && echo '{\"keyboards\": [{\"capsLock\": false}, {\"capsLock\": true}]}' >devices.json"]
     onExited: waiter.when(() => stage.width > 1000, "the window is up", test.bare)
   }
 
@@ -134,6 +136,17 @@ ShellRoot {
     show({ backdrop: home + "/none.ppm" })
     look(seen => {
       check(seen.black === 0, "without a backdrop the theme's background shows, and the log says nothing")
+      view.backdrop = home + "/backdrop.ppm"
+      look(changed)
+    })
+  }
+
+  // The login screen, as another person is chosen.
+  function changed(seen) {
+    check(seen.right - seen.left > 30 && seen.right < 95, `another backdrop is drawn at once, and shaded for itself (${Math.round(seen.left)}, ${Math.round(seen.right)})`)
+    view.backdrop = home + "/gone.ppm"
+    look(none => {
+      check(none.black === 0 && Math.abs(none.right - none.left) < 10, "one that is not there leaves the theme's background")
       show({ backdrop: home + "/backdrop.ppm" })
       look(pictured)
     })
@@ -142,6 +155,10 @@ ShellRoot {
   function pictured(seen) {
     check(seen.black === 0 && seen.right - seen.left > 30, `the first frame has the backdrop (${Math.round(seen.left)}, ${Math.round(seen.right)})`)
     check(seen.right < 95, "a white one is shaded until the theme's light words read on it")
+    show({ backdrop: home + "/spot.ppm" })
+    check(view.shade > 0.5, "so is a dark one with a light spot where the words are")
+    show({ backdrop: home + "/edge.ppm" })
+    check(view.shade === 0.4, "but not one light only where there are none")
     show({ backdrop: home + "/backdrop.ppm", fadeIn: true })
     const content = find(item => item.parent === view && item.opacity === 0)
     check(content !== null, "a fade starts with nothing drawn")
@@ -165,6 +182,10 @@ ShellRoot {
     show({ name: "Sam Doe" })
     waiter.when(() => field.activeFocus, "the field has the keys with nothing clicked", () => {
       check(shows("Sam Doe") && shows("Enter password"), "it says whose password it wants")
+      view.level = Face.parse({ value: 40 })
+      check(shows("40%"), "the level a volume key set is drawn")
+      view.level = null
+      check(!shows("40%"), "and goes")
       waiter.when(() => shows("Caps Lock is on"), "Caps Lock left on shows before a key is typed", letters)
     })
   }
@@ -210,6 +231,11 @@ ShellRoot {
   function checked() {
     keys.keyClick(Qt.Key_Return)
     check(given.length === 0, "Return in an empty field asks nothing")
+    view.blank = true
+    keys.keyClick(Qt.Key_Return)
+    check(given.length === 1 && given[0] === "", "but where the account may have no password")
+    view.blank = false
+    given = []
     type("one")
     keys.keyClick(Qt.Key_Return)
     check(given.join() === "one" && typed === "", "Return hands the password over, and the field lets go of it")
@@ -227,6 +253,23 @@ ShellRoot {
     failure = "Wrong password"
     type("t")
     check(failure === "" && typed === "t", "typing on puts the failure away, and loses no letter")
+
+    const clock = Array.from(view.data).find(part => part.date !== undefined)
+    view.dark = true
+    check(!clock.enabled, "under dark screens the clock draws no new minute")
+    Commons.Wake.woke()
+    check(!clock.enabled, "nor after a wake that leaves them dark")
+    view.now = new Date(2026, 0, 1)
+    view.dark = false
+    check(clock.enabled && Date.now() - view.now.getTime() < 2000, "and is right before they show it")
+
+    stage.anchors.fill = undefined
+    stage.width = 400
+    stage.height = 900
+    show({ twentyFour: false })
+    view.now = new Date(2026, 8, 30, 12, 34)
+    const time = find(item => item.text === "12:34 PM")
+    check(time !== null && time.width < 400, "the time fits a narrow screen")
     finish()
   }
 }

@@ -1,5 +1,4 @@
 // stub: bin/hyprctl hyprctl
-// warns: HYPRLAND_INSTANCE_SIGNATURE
 import QtQuick
 import Quickshell
 import Quickshell.Io
