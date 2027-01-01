@@ -147,6 +147,25 @@ impl Pc {
         done
     }
 
+    /// A sync that can write no file longer than <bytes>: as on a full disk,
+    /// or <killed> as it tries.
+    pub fn sync_with_room(&self, bytes: usize, killed: bool) -> Done {
+        let trap = if killed { "" } else { "trap '' XFSZ; " };
+        let words = format!("{trap}exec prlimit --fsize={bytes} '{SYNC}' sync");
+        let out = Command::new("bash")
+            .args(["-c", &words])
+            .env_clear()
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::null())
+            .output()
+            .expect("the sync runs");
+        Done {
+            code: out.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        }
+    }
+
     fn json_at(&self, relative: &str) -> Json {
         let text = fs::read_to_string(self.home.join(relative))
             .unwrap_or_else(|e| panic!("{relative} cannot be read: {e}"));

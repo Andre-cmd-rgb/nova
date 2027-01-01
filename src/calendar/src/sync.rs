@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use crate::dav::{check, href_key, multistatus, propfind, NS};
 use crate::digest::{hex, sha256, unique};
-use crate::http::Http;
+use crate::http::{Http, Response};
 use crate::ical::{
     self, calendar_of, canon, groups, is_item, parse, parse_group, prop_name, same_group,
     serialize, set_line, timezones, value, zone_ids, Component, Group, STAMPS,
@@ -170,6 +170,12 @@ fn copy_of(group: &[Component]) -> (String, Group) {
 
 fn unreadable() -> SyncError {
     SyncError::error("An item on the server could not be read.")
+}
+
+/// Whether an answer may be a sign-in page's, in place of the server's own.
+fn is_page(resp: &Response) -> bool {
+    let kind = resp.header("content-type").to_ascii_lowercase();
+    resp.status == 200 && kind.starts_with("text/html")
 }
 
 /// The name an item is given on the server.
@@ -436,13 +442,14 @@ impl<'a> CalendarSync<'a> {
     }
 
     /// Writes an item over the one with <etag>, or over none where that is
-    /// "": its new ETag, and where the server says none, what it kept.
+    /// "": its new ETag, and what the server kept of it.
     fn put(
         &mut self,
         href: &str,
+        uid: &str,
         group: &[Component],
         etag: &str,
-    ) -> Result<(String, Option<String>), Failure> {
+    ) -> Result<(String, Group), Failure> {
         let mut cal = ical::new_calendar();
         cal.children = self.zones_of(group);
         cal.children.extend_from_slice(group);
@@ -461,13 +468,17 @@ impl<'a> CalendarSync<'a> {
             _ => check(&resp)?,
         }
         let new = resp.header("etag");
-        if !new.is_empty() && !new.starts_with("W/") {
-            return Ok((new.to_string(), None));
+        if !new.is_empty() && !new.starts_with("W/") && !is_page(&resp) {
+            return Ok((new.to_string(), group.to_vec()));
         }
-        Ok(match self.get(href)? {
-            Some((etag, text)) => (etag, Some(text)),
-            None => (String::new(), None),
-        })
+        // It may keep the item in words of its own (RFC 4791, 5.3.4), or be
+        // no calendar at all: an item recorded as sent that is not there
+        // would be taken for one deleted there.
+        let (etag, text) = self.get(href)?.unwrap_or_default();
+        match self.read_item(&text) {
+            Some((kept, group)) if kept == uid => Ok((etag, group)),
+            _ => Err(unreadable().into()),
+        }
     }
 
     fn delete(&mut self, href: &str, etag: &str) -> Result<(), Failure> {
@@ -478,7 +489,13 @@ impl<'a> CalendarSync<'a> {
             412 => Err(Failure::Changed),
             404 => Ok(()),
             401 | 403 => Err(self.refused().into()),
-            _ => check(&resp).map_err(Failure::Sync),
+            _ => {
+                check(&resp)?;
+                if is_page(&resp) && self.get(href)?.is_some() {
+                    return Err(unreadable().into());
+                }
+                Ok(())
+            }
         }
     }
 
@@ -575,7 +592,7 @@ impl<'a> CalendarSync<'a> {
                 self.cal.text("name")
             )));
         } else {
-            self.send_all(writable, &mut result)?;
+            self.send_all(writable, &mut result);
         }
 
         let mut written = BTreeMap::new();
@@ -668,7 +685,7 @@ impl<'a> CalendarSync<'a> {
     }
 
     /// This computer's changes, sent; a read-only calendar's are undone.
-    fn send_all(&mut self, writable: bool, result: &mut Groups) -> Result<(), SyncError> {
+    fn send_all(&mut self, writable: bool, result: &mut Groups) {
         self.pending = 0;
         let keys: BTreeMap<String, String> = self
             .state
@@ -691,7 +708,7 @@ impl<'a> CalendarSync<'a> {
                 result.remove(&uid);
                 continue;
             }
-            self.send(&uid, group, key.cloned(), result)?;
+            self.send(&uid, group, key.cloned(), result);
         }
         for (uid, key) in keys {
             if result.contains_key(&uid) {
@@ -709,22 +726,22 @@ impl<'a> CalendarSync<'a> {
                     self.state.items.remove(&key);
                 }
                 // Changed there meanwhile: the change wins.
-                Err(Failure::Changed) => match self.get(&entry.href)? {
-                    Some((etag, text)) => match self.read_item(&text) {
+                Err(Failure::Changed) => match self.get(&entry.href) {
+                    Ok(Some((etag, text))) => match self.read_item(&text) {
                         Some((_, remote)) => {
                             self.record(&entry.href, &uid, etag, &remote);
                             result.insert(uid, remote);
                         }
                         None => self.not_sent(unreadable()),
                     },
-                    None => {
+                    Ok(None) => {
                         self.state.items.remove(&key);
                     }
+                    Err(e) => self.not_sent(e),
                 },
                 Err(Failure::Sync(e)) => self.not_sent(e),
             }
         }
-        Ok(())
     }
 
     /// What the server has of an item now; the item's key.
@@ -748,7 +765,7 @@ impl<'a> CalendarSync<'a> {
         mut group: Group,
         mut key: Option<String>,
         result: &mut Groups,
-    ) -> Result<(), SyncError> {
+    ) {
         let mut href = url::join(&self.href(), &url::quote(&resource_name(uid), "@"));
         for _ in 0..4 {
             let entry = key.as_ref().and_then(|k| self.state.items.get(k)).cloned();
@@ -756,32 +773,29 @@ impl<'a> CalendarSync<'a> {
             if key.is_some() {
                 href = entry.href;
             }
-            match self.put(&href, &group, &entry.etag) {
+            match self.put(&href, uid, &group, &entry.etag) {
                 Ok((etag, kept)) => {
-                    if let Some((_, kept)) = kept.and_then(|text| self.read_item(&text)) {
-                        group = kept;
-                        result.insert(uid.to_string(), group.clone());
-                    }
-                    self.record(&href, uid, etag, &group);
-                    return Ok(());
+                    self.record(&href, uid, etag, &kept);
+                    result.insert(uid.to_string(), kept);
+                    return;
                 }
-                Err(Failure::Sync(e)) => {
-                    self.not_sent(e);
-                    return Ok(());
-                }
+                Err(Failure::Sync(e)) => return self.not_sent(e),
                 Err(Failure::Changed) => {}
             }
-            let Some((etag, text)) = self.get(&href)? else {
-                // Deleted there meanwhile: the change made here wins, as a
-                // new item.
-                if let Some(key) = key.take() {
-                    self.state.items.remove(&key);
+            let (etag, text) = match self.get(&href) {
+                Ok(Some(found)) => found,
+                Ok(None) => {
+                    // Deleted there meanwhile: the change made here wins, as
+                    // a new item.
+                    if let Some(key) = key.take() {
+                        self.state.items.remove(&key);
+                    }
+                    continue;
                 }
-                continue;
+                Err(e) => return self.not_sent(e),
             };
             let Some((theirs, remote)) = self.read_item(&text) else {
-                self.not_sent(unreadable());
-                return Ok(());
+                return self.not_sent(unreadable());
             };
             if key.is_none() && theirs != uid {
                 // Another item has the address: this one takes another.
@@ -793,7 +807,7 @@ impl<'a> CalendarSync<'a> {
                 Ok(both) => {
                     result.insert(uid.to_string(), both.clone());
                     if same_group(&both, &remote) {
-                        return Ok(());
+                        return;
                     }
                     group = both;
                 }
@@ -806,7 +820,6 @@ impl<'a> CalendarSync<'a> {
             }
         }
         self.pending += 1;
-        Ok(())
     }
 
     /// The file with <items> in it: its own lines, the zones they name, and

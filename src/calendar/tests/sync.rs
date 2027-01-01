@@ -954,6 +954,48 @@ fn a_change_made_on_the_phone_as_the_sync_writes_is_not_written_over() {
     );
 }
 
+/// An hour of 11 November, made here.
+fn made_here(pc: &Pc, uid: &str) {
+    let event = hour(uid, uid, ":20261111T100000Z", ":20261111T110000Z");
+    pc.edit("Home", |cal| new_component(cal, &event));
+}
+
+fn pending(pc: &Pc) -> f64 {
+    let status = pc.status_of(&pc.account());
+    status.get("pending").and_then(Json::as_f64).unwrap_or(-1.0)
+}
+
+#[test]
+fn a_sign_in_page_in_place_of_an_answer_loses_nothing() {
+    let pc = Pc::new("portal");
+    let server = Server::new();
+    let phone = Phone::new(&server);
+    phone.event("home", "a", "A");
+    phone.event("home", "b", "B");
+    pc.add(&server);
+    pc.sync();
+    made_here(&pc, "new@nova");
+    pc.set("Home", "a", "SUMMARY", "Changed here");
+    pc.delete("Home", "b");
+    server.fake.state().portal = ["PUT", "GET", "DELETE"].into();
+    pc.sync();
+    pc.check(
+        pending(&pc) == 3.0 && pc.status_of(&pc.account()).text("state") == "error",
+        format!("none of the changes is taken for sent ({})", pending(&pc)),
+    );
+    server.fake.state().portal.clear();
+    pc.sync();
+    let (here, there) = (pc.items("Home"), phone.all("home"));
+    pc.check(
+        here.uids() == ["a", "new@nova"] && there.keys().eq(["a", "new@nova"]),
+        format!("past the page, each is sent ({:?}, {:?})", here.uids(), there.keys()),
+    );
+    pc.check(
+        there.get("a").is_some_and(|t| t.contains("Changed here")),
+        "the change too",
+    );
+}
+
 #[test]
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
