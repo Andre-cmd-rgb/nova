@@ -143,6 +143,7 @@ Column {
 
       Button {
         visible: root.ready
+        danger: root.sure
         text: root.sure ? "Remove " + root.modelSize : "Remove"
         bordered: true
         tabStop: true

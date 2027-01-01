@@ -45,6 +45,7 @@ Pressable {
   // What deletes asks first, often in the same place: a double click is not to
   // answer that.
   function _arrive() { if (danger) _heedsFrom = Date.now() + Qt.styleHints.mouseDoubleClickInterval }
+  onDangerChanged: _arrive()
   onTextChanged: _arrive()
   onVisibleChanged: _arrive()
 
