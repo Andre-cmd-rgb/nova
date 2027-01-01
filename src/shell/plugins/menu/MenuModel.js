@@ -346,6 +346,21 @@ function answerRows(answer, sum) {
   }, null, String(sum || "").trim().replace(/\s*=$/, "") + " =", "")]
 }
 
+// "timer 10 min tea" and "10 minute timer" as the row that sets one.
+function timerRows(query) {
+  const length = "(\\d{1,4}) ?(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)?"
+  const said = query.trim().match(new RegExp("^timer (?:for )?" + length + "(?: (?:for )?(.+))?$", "i"))
+    || query.trim().match(new RegExp("^" + length + " timer(?: (?:for )?(.+))?$", "i"))
+  if (!said || Number(said[1]) === 0) return []
+  const number = Number(said[1])
+  const unit = { s: "second", h: "hour" }[(said[2] || "m")[0].toLowerCase()] || "minute"
+  if (number * { second: 1, minute: 60, hour: 3600 }[unit] > 86400) return []
+  return [listRow({
+    id: "timer", kind: "action", icon: "\u{F051B}", label: "Timer for " + number + " " + unit + (number === 1 ? "" : "s"),
+    run: ["nova-timer", number + unit[0]].concat(said[3] ? [said[3]] : [])
+  }, null, said[3] || "Says when the time is up", "")]
+}
+
 // Where nothing is found, the one thing left to do.
 function storeRow(query) {
   const wanted = query.trim()

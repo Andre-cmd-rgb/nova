@@ -66,6 +66,7 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 - **Look at a file.** In Nautilus, the file manager of GNOME, the space bar shows a picture, a PDF or a text without opening it.
 - **USB sticks and disks.** One you plug in is ready at once, and a notification offers to open it. Eject it before you pull it out: there, or beside its name in your files.
 - **Notifications.** Super+comma sends the last one away, Super+Shift+Alt+comma lists what came, and Super+Ctrl+comma holds them all back until you press it again.
+- **A timer.** Type `timer 10 min tea` in the menu. Typing `timer` alone lists those running, to stop one.
 - **Keep the screen on.** Super+Ctrl+I, for a film or a talk.
 - **A second display.** In Settings → Displays, drag each one to where it stands. **Use as** makes one the main display, or shows the same on both.
 - **Battery.** Settings → Battery says how long the charge lasts and which apps used it. Where the laptop allows it, charging can stop below full, which is kinder to the battery.

@@ -87,6 +87,11 @@ ShellRoot {
     check(found.line === "Open on workspace 4" && found.item.address === "1a", "with where it is")
     check(!MenuModel.menuRows(catalog, "root", MenuModel.noAnswers()).some(row => row.kind === "window"), "and is in no menu")
 
+    const timer = query => MenuModel.timerRows(query).map(row => [row.label, row.line].concat(row.item.run.slice(1)).join("|")).join()
+    check(timer("timer 10 min tea") === "Timer for 10 minutes|tea|10m|tea" && timer("1h timer") === "Timer for 1 hour|Says when the time is up|1h" && timer("Timer 5") === "Timer for 5 minutes|Says when the time is up|5m",
+      "a timer is set by typing it")
+    check(["timer", "timer 0", "timer 30 h", "egg timer", "timers 5"].every(query => timer(query) === ""), "and only then")
+
     const typos = { firefix: "apps.org.mozilla.firefox", frefox: "apps.org.mozilla.firefox", ifrefox: "apps.org.mozilla.firefox", spotfy: "apps.com.spotify.Client", telegarm: "apps.org.telegram.desktop",
       calcualtor: "apps.nova-calculator", bluetoth: "settings.bluetooth", screnshot: "capture.screenshot", blutooth: "settings.bluetooth", terminla: "apps.foot", settigns: "settings" }
     check(wrong(typos).length === 0, "a slip of a finger is forgiven (" + wrong(typos).join("; ") + ")")

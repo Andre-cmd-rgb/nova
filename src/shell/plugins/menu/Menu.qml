@@ -115,7 +115,7 @@ Item {
     } else {
       const finds = MenuModel.searchRows(source.catalog, here, typed, source.answers, source.memory, here === "root" ? source.windows() : [])
       rows = here !== "root" ? finds : MenuModel.answerRows(source.answerFor(typed), typed)
-        .concat(finds, MenuModel.fileRows(source.files, typed, Quickshell.env("HOME")))
+        .concat(MenuModel.timerRows(typed), finds, MenuModel.fileRows(source.files, typed, Quickshell.env("HOME")))
       if (here === "root" && rows.length === 0 && !waiting && !source.sum) rows = [MenuModel.storeRow(typed)]
     }
     window.show(rows)
