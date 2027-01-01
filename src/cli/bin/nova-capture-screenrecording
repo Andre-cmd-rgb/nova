@@ -12,7 +12,8 @@
 # and leaving the desktop does, with what there is saved. It is written as
 # Matroska, which plays however it was cut short, into a folder only Nova
 # uses, then made an MP4 and moved into Videos/Recordings. What a crash left
-# there is saved after the next recording.
+# there is saved at the next login (nova-recordings.service), or after the
+# next recording.
 
 set -euo pipefail
 
@@ -39,11 +40,19 @@ stop() {
 
 # ---- in the service ----------------------------------------------------------
 
+# Whether the desktop is being left: what is under way is ended, so that what
+# there is, is saved before the service is killed.
+leaving=false child=''
+leave() {
+  leaving=true
+  [[ -z $child ]] || kill "$child" 2>/dev/null || true
+}
+
 # What can still be written beside <file>, in bytes.
 room() { echo "$(($(stat -f -c '%a*%S' -- "$1")))"; }
 
 record() { # screen region
-  local own file recorder watcher status why leaving=false
+  local own file watcher status why
   local -a what=(-w "$1")
   if [[ $2 =~ ^(-?[0-9]+,-?[0-9]+)\ ([0-9]+x[0-9]+)$ ]]; then
     what=(-w region -region "${BASH_REMATCH[2]}+${BASH_REMATCH[1]/,/+}")
@@ -59,19 +68,18 @@ record() { # screen region
   flock "$held"
 
   gpu-screen-recorder "${what[@]}" -c mkv -k auto -f 60 -fm cfr -fallback-cpu-encoding yes -v no -o "$file" 2>"$own/said" &
-  recorder=$!
-  trap 'leaving=true; kill -INT "$recorder" 2>/dev/null || true' TERM INT
-  while kill -0 "$recorder" 2>/dev/null && [[ ! -s $file ]]; do sleep 0.1; done
+  child=$!
+  while kill -0 "$child" 2>/dev/null && [[ ! -s $file ]]; do sleep 0.1; done
   nova-shell -q nova.indicators refresh || true
   # On a full disk it would go on, with nothing written.
   {
     while (($(room "$own") > 512 << 20)); do sleep 5; done
     : >"$own/full"
-    kill -INT "$recorder"
+    kill "$child"
   } >/dev/null 2>&1 &
   watcher=$!
   # A signal ends a wait before the recorder has.
-  until wait "$recorder"; status=$?; ! kill -0 "$recorder" 2>/dev/null; do :; done
+  until wait "$child"; status=$?; ! kill -0 "$child" 2>/dev/null; do :; done
   kill "$watcher" 2>/dev/null || true
   nova-shell -q nova.indicators refresh || true
 
@@ -88,34 +96,38 @@ record() { # screen region
     ((status < 128)) || why="The recorder was killed: memory may have run out."
     say "The recording was cut short" "What there is of it is being saved. $why"
   fi
-  save "$own" "$leaving"
+  save "$own"
   $leaving || cut_short
 }
 
 # The recordings in <folder> moved into Videos; made MP4s first, unless the
 # session is ending and there is no time.
-save() { # folder leaving
+save() { # folder
   local raw made dir shown file
   dir=$(nova-user-dir VIDEOS)/Recordings
   mkdir -p -- "$dir" 2>/dev/null || true
   for raw in "$1"/Recording*.mkv; do
     [[ -f $raw && ! -L $raw ]] || continue
     made=${raw%.mkv}.mp4
-    if $2 || ! finish "$raw" "$made"; then
+    if $leaving || ! finish "$raw" "$made"; then
       rm -f -- "$made"
       made=$raw
     fi
     mkdir -p "$XDG_RUNTIME_DIR/nova"
     shown=$(mktemp -d "$XDG_RUNTIME_DIR/nova/capture.XXXXXX")/shown.png
     # lint-patterns: decoder the recording gpu-screen-recorder has just made
-    $2 || ffmpeg -v error -y -i "$made" -frames:v 1 -vf "scale='min(960,iw)':-2" "$shown" || true
+    $leaving || ffmpeg -v error -y -i "$made" -frames:v 1 -vf "scale='min(960,iw)':-2" "$shown" || true
     if ! file=$(nova-user-dir --publish "$made" "$dir" "${made##*/}"); then
       [[ $made == "$raw" ]] || rm -f -- "$made"
-      say "The recording could not be saved in $dir" "It is in $1, and is tried again after the next one. See that there is room on the disk."
+      say "The recording could not be saved in $dir" "It is in $1, and is tried again at the next login. See that there is room on the disk."
       return 0
     fi
     rm -rf -- "$1"
-    $2 || nova-shell -q nova.capture show "$shown" "$file" || true
+    if [[ $action == --save-left ]]; then
+      nova-notification-send -- "A recording that was cut short is saved" "${file##*/}" --exec nova-capture-reveal "$file" || true
+    elif ! $leaving; then
+      nova-shell -q nova.capture show "$shown" "$file" || true
+    fi
   done
 }
 
@@ -134,7 +146,9 @@ finish() { # recording video
   fi
   # lint-patterns: decoder the recording gpu-screen-recorder has just made
   systemd-run --user --scope --quiet --collect --expand-environment=no --slice=background.slice -- \
-    ffmpeg -v error -y -ss 0.1 -i "$1" -c:v copy "${sound[@]}" -movflags +faststart "$2"
+    ffmpeg -v error -y -ss 0.1 -i "$1" -c:v copy "${sound[@]}" -movflags +faststart "$2" &
+  child=$!
+  wait "$child"
 }
 
 # What a crash or a full disk left, but for what another recording holds.
@@ -144,7 +158,7 @@ cut_short() {
     [[ -d $folder && ! -L $folder ]] || continue
     exec {held}<"$folder"
     if flock -n "$held"; then
-      save "$folder" false
+      save "$folder"
       # A recorder that never wrote a picture leaves nothing to save.
       if [[ -d $folder && -z $(find "$folder" -name 'Recording*' -size +0) ]]; then rm -rf -- "$folder"; fi
     fi
@@ -158,6 +172,9 @@ action='' screen='' region='' sound=() words=''
 if [[ ${1-} == --start || ${1-} == --in-service ]]; then
   action=$1 screen=$2 region=$3
   shift 3
+elif [[ ${1-} == --save-left ]]; then
+  action=$1
+  shift
 fi
 for arg; do
   case $arg in
@@ -169,7 +186,11 @@ for arg; do
 done
 
 if [[ $action == --in-service ]]; then
+  trap leave TERM INT
   record "$screen" "$region"
+elif [[ $action == --save-left ]]; then
+  trap leave TERM INT
+  cut_short
 elif stop; then
   exit 0
 elif ! command -v gpu-screen-recorder >/dev/null; then

@@ -19,7 +19,7 @@ setup() {
   stub gpu-screen-recorder '[[ -n ${AGAIN-} ]] || AGAIN=1 exec env --default-signal=INT --argv0=gpu-screen-recorder bash "$0" "$@"
 echo "recorder $*" >>"$CALLS"; echo $$ >"$SCRATCH/pid"
 [[ ! -e $SCRATCH/broken ]] || { echo "gsr error: no such monitor" >&2; exit 1; }
-trap "touch $SCRATCH/stop" INT
+trap "touch $SCRATCH/stop" INT TERM
 ffmpeg -v error -f lavfi -i testsrc2=size=64x48:rate=30:duration=1 -f lavfi -i sine=duration=1 -c:v mpeg4 -c:a aac -f matroska "${!#}"
 echo "ended its pictures" >>"$CALLS"
 while [[ ! -e $SCRATCH/stop || -e $SCRATCH/hangs ]]; do sleep 0.05; done'
@@ -165,6 +165,31 @@ streams() { ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$1" | 
   wait "$service"
   [ -f "$(echo "$videos"/Recording*.mkv)" ]
   [ -z "$(ls -A "$work")" ]
+}
+
+# It was killed 20 seconds later, and not saved before the next recording.
+@test "the desktop left while a recording is made an MP4: it is saved as it is" {
+  mv "$SCRATCH/bin/systemd-run" "$SCRATCH/bin/run"
+  stub systemd-run '[[ $* != *--scope* ]] || { touch "$SCRATCH/making"; exec sleep 60; }
+exec "$SCRATCH/bin/run" "$@"'
+  begin --start eDP-1 ''
+  recording --stop-recording
+  until_ test -e "$SCRATCH/making"
+  kill -TERM "$service"
+  wait "$service"
+  [ -f "$(echo "$videos"/Recording*.mkv)" ]
+  [ -z "$(ls -A "$work")" ]
+}
+
+@test "one a crash cut short is saved at the next login, and where is said" {
+  mkdir -p "$work/aaaaaa"
+  ffmpeg -v error -f lavfi -i testsrc2=size=64x48:rate=30:duration=1 -c:v mpeg4 "$work/aaaaaa/Recording 1.mkv"
+  recording --save-left
+  [ -f "$videos/Recording 1.mp4" ]
+  [ -z "$(ls -A "$work")" ]
+  grep -qx "notify -- A recording that was cut short is saved Recording 1.mp4 --exec nova-capture-reveal $videos/Recording 1.mp4" "$CALLS"
+  # As the login runs it.
+  grep -qx 'ExecStart=/usr/lib/nova/bin/nova-capture-screenrecording --save-left' "$REPO_ROOT/data/systemd/user/nova-recordings.service"
 }
 
 @test "one a crash cut short is saved after the next, and one still held is left" {
