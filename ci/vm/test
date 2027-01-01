@@ -182,6 +182,52 @@ def other_desktop(vm, session, name, log_out):
     return state
 
 
+def look_round(vm):
+    """A first evening with Nova, all of it by keyboard: the welcome, an app of KDE's, the lock."""
+    there = windows(vm)
+    vm.key("right")
+    vm.shot("welcome, another look")
+    for page in ("the keys", "the end"):
+        vm.key("enter")
+        vm.shot(f"welcome, {page}")
+    vm.key("enter")
+    vm.wait(f"test \"$(/run/vm/as 'hyprctl -j clients | jq \"map(select(.mapped)) | length\"')\" -lt {there}", 10, "the welcome to close")
+    vm.shot("after the welcome")
+    close_all(vm)
+    vm.press("Nova menu")
+    vm.type("dolphin")
+    vm.shot("Dolphin in the menu")
+    vm.key("enter")
+    opens(vm, 1, "Dolphin")
+    vm.shot("Dolphin in Nova")
+    close_all(vm)
+    vm.me("nova-settings appearance")
+    opens(vm, 1, "Settings")
+    vm.shot("Settings")
+    close_all(vm)
+    vm.me("nova theme set gruvbox", check=False)
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.shot("Nova in use")
+    vm.press("Lock screen")
+    vm.wait(LOCKED, 10, "the lock")
+    vm.shot("locked")
+    vm.type(PASSWORD + "\n")
+    vm.wait(UNLOCKED, 10, "the desktop after the password")
+    vm.shot("unlocked")
+    vm.well("after a look round")
+
+
+def from_the_menu(vm):
+    """Log Out, as the System menu has it."""
+    vm.press("System menu")
+    vm.type("log out")
+    vm.shot("log out in the menu")
+    vm.key("enter")
+    vm.shot("log out, really")
+    vm.key("enter")
+
+
 def beside(vm, session, name, log_out):
     # What an update of CachyOS changes is not Nova's doing: that goes first.
     vm.run("pacman -Syu --noconfirm", 600)
@@ -190,20 +236,29 @@ def beside(vm, session, name, log_out):
     # A desktop's first start writes its settings, and its second some more.
     other_desktop(vm, session, name, log_out)
     alone = other_desktop(vm, session, name, log_out)
-    before = vm.state("computer")
+    before, login = vm.state("computer"), vm.login_screen()
     vm.install(picture=False)
-    vm.check("the login screen is still the one it was", "" if vm.login_screen() in ("sddm", "plasmalogin") else vm.login_screen())
-    vm.choose("nova")
+    vm.check("the login screen is still the one it was", "" if vm.login_screen() == login else vm.login_screen())
+    by_hand = name == "Plasma"  # sddm is told with a file which desktop comes next
+    if not by_hand:
+        vm.choose("nova")
     vm.reboot()
+    if by_hand:
+        vm.pick("Nova", "the desktops to choose from")
     vm.log_in(picture="login screen with Nova")
     vm.shot("Nova")
     vm.well("Nova beside " + name)
-    vm.me("nova theme set gruvbox", check=False)
-    vm.press("Terminal")
-    opens(vm, 1, "a terminal")
-    vm.shot("Nova in use")
-    vm.choose(session)
-    vm.log_out()
+    if by_hand:
+        look_round(vm)
+        vm.log_out(lambda: from_the_menu(vm))
+        vm.pick("Plasma", "back to Plasma")
+    else:
+        vm.me("nova theme set gruvbox", check=False)
+        vm.press("Terminal")
+        opens(vm, 1, "a terminal")
+        vm.shot("Nova in use")
+        vm.choose(session)
+        vm.log_out()
 
     vm.nothing_of_nova(name, alone, other_desktop(vm, session, name, log_out))
     kept = [rf"^/home/{USER}/\.(config|local/state|local/share)/nova(/|$)"]  # nova remove says it leaves these
@@ -486,6 +541,7 @@ def pictures(vm):
     vm.log_in()
     vm.me("systemctl --user stop nova-update-check.timer", check=False)
     close_all(vm)
+    scenes.settle(vm)
     scenes.scenes(vm, opens, close_all)
 
 

@@ -35,8 +35,6 @@ HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) c
 # What does not hold yet, and whose it is to mend: told, but no failure. A line
 # goes when its area has landed.
 KNOWN = [(re.compile(pattern), whose) for pattern, whose in [
-    (r"^monospace is Noto", "session: mended on n2/all/vmtest-fixes"),
-    (r"^The bar and the menus may crash: ", "update: mended on n2/all/vmtest-fixes"),
     (r"/\.(config|local/state)/nova-batterylife(/|$)", "shell-core: mended on its branch"),
 ]]
 
@@ -63,6 +61,7 @@ HOME_LIVES = [(re.compile(rf"^/home/{USER}/" + pattern), why) for pattern, why i
     (r"\.local/share/(hyprland|sddm)(/|$)", "Hyprland's and the login screen's own"),
     (r"\.config/cachyos(/|$|-hello\.json$)", "CachyOS's welcome, which starts in every desktop"),
     (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc)$", "Plasma's memory"),
+    (r"\.config/dolphinrc$|\.local/share/(dolphin|user-places\.xbel.*)(/|$)|\.local/state/dolphinstaterc$", "KDE's file manager's own, opened in Nova"),
     (r"\.local/share/(keyrings|recently-used\.xbel|gvfs-metadata)(/|$)", "programs' own"),
 ]]
 
@@ -188,13 +187,48 @@ class Computer(VM):
         elif manager == "plasmalogin":  # has a memory of it from the first login on
             self.run(f"grep -rl LastLoggedInSession /var/lib/plasmalogin | xargs -r sed -i '/LastLoggedInSession/s/[a-z-]*\\.desktop/{session}.desktop/g'")
 
-    def log_in(self, session="nova", picture=None):
-        """Types the password on the login screen that is up."""
-        # One that stays: Nova's makes room for a text login when it cannot start.
+    def at_login(self):
+        """A login screen that stays: Nova's makes room for a text login when it cannot start."""
         self.wait("systemctl is-active display-manager && ps -eo etimes=,comm= | awk '$1 >= 3 && $2 ~ /^(quickshell|sddm-greeter|plasma-login-gr)/ || $2 == \"agreety\" { up = 1 } END { exit !up }'", 90, "a login screen")
         self.still(20)
         if self.ok("pgrep -x agreety"):
             raise Failed("Nova's login screen made room for a text login (texts/quickshell.txt)")
+
+    def read(self, word, besides=None):
+        """Where a word stands on the screen, for who has no other way to know: its middle, or None."""
+        file, text = self.work / "read.png", self.work / "read-text.png"
+        self.look(file)
+        for way in ([], ["-negate"]):  # dark on light, and light on dark
+            subprocess.run(["convert", file, "-resize", "200%", "-colorspace", "Gray", *way, "-level", "35%,85%", text], check=True)
+            found = [line.split("\t") for line in subprocess.run(["tesseract", text, "-", "--psm", "11", "tsv"], capture_output=True, text=True, check=True).stdout.splitlines()[1:]]
+            words = [(row[11].strip(), (int(row[6]) + int(row[8]) // 2) // 2, (int(row[7]) + int(row[9]) // 2) // 2) for row in found if len(row) > 11 and row[11].strip()]
+            for said, x, y in words:
+                if re.fullmatch(word, said) and not (besides and abs(y - besides[1]) < 12):
+                    return x, y
+        return None
+
+    def pick(self, desktop, picture):
+        """A desktop from the list on KDE's login screen, by hand: the line below the password, then its name."""
+        self.at_login()
+        self.move(self.size[0] // 2, self.size[1] // 2)
+        self.move(self.size[0] // 2 + 40, self.size[1] // 2 + 40)
+        time.sleep(1)
+        self.still()
+        line = self.read(r"Session:?")
+        if not line:
+            raise Failed("KDE's login screen has no line for the desktop")
+        self.click(*line)
+        self.shot(picture)
+        there = self.read(desktop, besides=line)
+        if not there:
+            raise Failed(f"{desktop} is not in the login screen's list")
+        self.click(*there)
+        self.shot(f"{desktop} chosen")
+        self.click(line[0], line[1] - 34)  # the password again
+
+    def log_in(self, session="nova", picture=None):
+        """Types the password on the login screen that is up."""
+        self.at_login()
         if picture:
             self.shot(picture, still=False)
         self.type(PASSWORD)
