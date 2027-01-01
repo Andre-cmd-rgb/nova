@@ -18,6 +18,7 @@ Column {
   // What its password is called; another one is asked for from the start.
   property string secret: "Password"
   onSecretChanged: passwordField.clear()
+  // Who signs in, to begin with.
   property string identity: ""
   property bool asksDomain: false
   property string note: ""
@@ -66,7 +67,12 @@ Column {
   transform: Translate { x: form._off }
   Shake { id: shake; target: form; property: "_off" }
 
-  Component.onCompleted: Qt.callLater(() => (kind === "hidden" ? nameField : kind === "enterprise" && identity === "" ? identityField : passwordField).forceActiveFocus())
+  Component.onCompleted: {
+    // Once, and not bound: a join makes the network a profile, whose identity
+    // is a stand-in until it has joined, and which goes where it has not.
+    identityField.text = identity
+    Qt.callLater(() => (kind === "hidden" ? nameField : kind === "enterprise" && identity === "" ? identityField : passwordField).forceActiveFocus())
+  }
   onAsksDomainChanged: if (asksDomain) Qt.callLater(() => domainField.forceActiveFocus())
 
   component Field: TextField {
@@ -92,7 +98,6 @@ Column {
   Field {
     id: identityField
     visible: form.kind === "enterprise"
-    text: form.identity
     placeholderText: "User name, such as name@school.edu"
     next: domainField.visible ? domainField : passwordField
   }

@@ -28,7 +28,7 @@
   // Capture
   "capture.screenshot": {"icon": "", "label": "Screenshot", "aliases": ["print screen"], "action": "nova-capture-screenshot"},
   "capture.screenrecord": {"icon": "", "label": "Screen recording", "aliases": ["record", "stop recording"], "action": "nova-capture-screenrecording"},
-  "capture.text": {"icon": "󰴑", "label": "Text", "aliases": ["ocr"], "when": "command -v tesseract", "action": "nova-capture-text"},
+  "capture.text": {"icon": "󰴑", "label": "Text", "aliases": ["ocr", "copy text", "read text"], "action": "nova-capture-text"},
   "capture.color": {"icon": "󰃉", "label": "Color", "aliases": ["color picker"], "action": "nova-session-pgrep --signal TERM -x hyprpicker || hyprpicker -a"},
   "capture.emoji": {"icon": "", "label": "Emoji", "aliases": ["emojis", "smileys"], "action": "nova-shell shell toggle nova.emojis"},
   "capture.clipboard": {"icon": "󰅇", "label": "Clipboard", "aliases": ["clipboard history", "copied"], "action": "nova-shell shell toggle nova.clipboard"},
@@ -37,9 +37,11 @@
   "toggle.caffeine": {"icon": "󰅶", "label": "Caffeine", "aliases": ["keep awake", "no sleep"], "fact": "caffeine", "action": "nova-caffeine toggle"},
   "toggle.notifications": {"icon": "󰂛", "label": "Do Not Disturb", "aliases": ["silence"], "fact": "doNotDisturb", "action": "nova-toggle-notification-silencing"},
   "toggle.nightlight": {"icon": "󰔎", "label": "Night light", "aliases": ["blue light"], "fact": "nightLight", "action": "nova-toggle-nightlight"},
+  "toggle.timer": {"icon": "󰔛", "label": "Start timer", "aliases": ["timer", "countdown", "alarm", "remind me"], "action": "nova-timer"},
   "toggle.bar": {"icon": "󰍜", "label": "Show bar", "checked": "[[ ! -e \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/bar-off\" ]]", "action": "nova-toggle-bar"},
   "toggle.window-gaps": {"icon": "", "label": "Window gaps", "checked": "! nova-hyprland-toggle-enabled window-no-gaps", "action": "nova-hyprland-window-gaps-toggle"},
   "toggle.laptop-display": {"icon": "󰛧", "label": "Laptop display", "when": "nova-hw-laptop", "once": true, "checked": "! nova-hyprland-toggle-enabled internal-monitor-disable", "action": "nova-hyprland-monitor-internal toggle"},
+  "toggle.mirror": {"icon": "󰍺", "label": "Mirror displays", "aliases": ["projector", "presentation", "duplicate"], "when": "hyprctl monitors all -j | jq -e 'length > 1 and any(.[].name; test(\"^(eDP|LVDS|DSI)-\"))'", "checked": "hyprctl monitors all -j | jq -e 'any(.[]; .disabled == false and .mirrorOf != \"none\")'", "action": "nova-hyprland-monitor-internal-mirror toggle"},
   "toggle.touchpad": {"icon": "󰟸", "label": "Use touchpad", "when": "nova-hw-touchpad", "checked": "[[ ! -s \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/hypr/touchpad-disabled-name\" ]]", "action": "nova-toggle-touchpad"},
 
   // Style
@@ -58,6 +60,7 @@
   "system.reboot.now": {"icon": "󰜉", "label": "Restart now", "search": false, "action": "nova-system-reboot"},
   "system.shutdown": {"icon": "󰐥", "label": "Shut down", "title": "Shut down the computer?", "aliases": ["power off", "turn off"]},
   "system.shutdown.now": {"icon": "󰐥", "label": "Shut down now", "search": false, "action": "nova-system-shutdown"},
+  "system.force-quit": {"icon": "󰅙", "label": "Force quit", "aliases": ["kill", "end task", "not responding", "app hangs", "frozen app"], "action": "nova-force-quit"},
   "system.service": {"icon": "󰖷", "label": "Restart a service"},
   "system.service.shell": {"icon": "󰍜", "label": "Restart bar and menus", "action": "nova-restart-shell"},
   "system.service.audio": {"icon": "", "label": "Restart sound", "action": "nova-restart-audio"},

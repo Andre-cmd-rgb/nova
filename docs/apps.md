@@ -16,7 +16,7 @@ It is the same system as everywhere else in CachyOS: `pacman`, `paru`, `flatpak`
 
 | App | What it does |
 |---|---|
-| Calendar | Your days, weeks and months, with tasks beside them. **Add account** syncs with iCloud or any CalDAV server, or follows a calendar that somebody shares as a link. Click the clock to see it small, or run `nova calendar`. |
+| Calendar | Your days, weeks and months, with tasks beside them. **Add account** syncs with iCloud or any CalDAV server, or follows a calendar that somebody shares as a link. It is in the menu; click the clock to see it small. |
 | Calculator | Sums, units and money, with a history. The menu answers sums too. |
 | Settings | [Everything about the desktop](using.md#settings). |
 

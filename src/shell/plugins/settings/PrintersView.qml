@@ -186,12 +186,23 @@ Column {
   Section {
     title: "PRINTERS"
 
+    // ipp-usb: a printer on a cable that speaks as those in the network do.
+    InstallLine {
+      id: getting
+      visible: root.absent
+      pkg: "cups"
+      extras: ["ipp-usb"]
+      label: "Printing"
+      offer: "Finds the printers on this network and on a cable, and prints from every app."
+      after: "Turning it on…"
+      // Arch leaves CUPS off, and who installs printing here wants to print.
+      onStageChanged: if (stage === "done" && root.absent) root.run(["start"])
+    }
+
     ListRow {
-      visible: root.off
-      label: root.absent ? "Printing needs CUPS" : "Printing is off"
-      detail: root.absent ? "To get it, run sudo pacman -S cups in a terminal." : ""
+      visible: root.off && !root.absent
+      label: "Printing is off"
       Button {
-        visible: !root.absent
         text: "Turn on…"
         bordered: true
         tabStop: true
@@ -290,6 +301,7 @@ Column {
     footer: [
       Failure { id: unlisted },
       Failure { id: failed },
+      Failure { text: getting.failed },
       Button {
         anchors.right: parent.right
         visible: root.loaded && !root.off

@@ -90,6 +90,19 @@ BorderSurface {
       }
 
       Button {
+        visible: !tools.picker.able && !tools.recording
+        iconText: "\u{F01DA}"
+        text: "Install…"
+        bordered: true
+        height: purposes.height
+        onClicked: {
+          const wanted = tools.picker.purpose === "record" ? ["gpu-screen-recorder", "The screen recorder"] : ["tesseract-data-eng", "Tesseract"]
+          tools.picker.cancel()
+          Quickshell.execDetached(["nova-apps-job", "install", wanted[0], wanted[1], "repo", wanted[0]])
+        }
+      }
+
+      Button {
         visible: tools.recording
         iconText: "\u{F04DB}"
         text: "Stop recording"
@@ -111,8 +124,7 @@ BorderSurface {
       text: {
         const c = tools.picker
         if (tools.recording) return "A recording is running."
-        if (!c.able) return c.purpose === "record" ? "Recording needs gpu-screen-recorder: sudo pacman -S gpu-screen-recorder"
-          : "Copying text needs Tesseract: sudo pacman -S tesseract-data-eng"
+        if (!c.able) return c.purpose === "record" ? "Recording needs gpu-screen-recorder." : "Copying text needs Tesseract, which reads it on this computer alone."
         if (c.purpose === "record") return "Click a window or drag an area to record it. Alt+Print stops the recording."
         return c.purpose === "text" ? "Drag over the words to copy." : "Click a window or drag an area. Esc cancels."
       }

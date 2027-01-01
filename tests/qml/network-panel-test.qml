@@ -466,6 +466,11 @@ ShellRoot {
         when(() => row("eduroam").faint, "the network drops out of reach", () => {
           check("and what was typed stays", field("User name, such as name@school.edu")?.text, "ana")
           radio.networks = { values: [home, phone, school, cafe, next, far] }
+          // As join-enterprise makes a profile for the attempt, and takes it away.
+          school.nmSettings = [{ read: () => ({ "802-1x": { identity: "anonymous" } }) }]
+          const during = field("User name, such as name@school.edu")?.text
+          school.nmSettings = []
+          check("also while the join has a profile, and after it", [during, field("User name, such as name@school.edu")?.text], ["ana", "ana"])
           picture("school", () => {
             press(Qt.Key_Escape)
             when(() => field("Password") === null, "and is put away", go)

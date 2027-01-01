@@ -194,7 +194,8 @@ elif [[ $action == --save-left ]]; then
 elif stop; then
   exit 0
 elif ! command -v gpu-screen-recorder >/dev/null; then
-  say "Recording the screen needs gpu-screen-recorder" "sudo pacman -S gpu-screen-recorder"
+  nova-notification-send -u normal -- "Recording the screen needs gpu-screen-recorder" "" \
+    --button Install --exec nova-apps-job install gpu-screen-recorder "The screen recorder" repo gpu-screen-recorder || true
   exit 1
 elif [[ -z $action ]]; then
   exec nova-shell nova.capture pick "record$words"
