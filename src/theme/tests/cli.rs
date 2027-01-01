@@ -589,6 +589,34 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
 }
 
 #[test]
+fn a_picture_that_cannot_be_read_is_refused_and_passed_over() {
+    let s = Sandbox::new();
+    let nord = s.nova_wallpaper("nord");
+    let broken = s.photo("broken.jpg", jpeg("no picture"));
+    let sea = s.photo("sea.png", ppm(PAPER, DEEP_BLUE));
+    s.ok(&["set", "nord"]);
+    s.refuses(&["bg", "set", text(&broken)], 1, "cannot be read");
+    assert_eq!(s.background(), nord);
+    for next in [&s.theme("backgrounds/nova.svg"), &sea] {
+        s.ok(&["bg", "next"]);
+        assert_eq!(s.background(), *next);
+    }
+    // One that breaks once it is picked gives way to the theme's own.
+    fs::write(&sea, jpeg("cut short")).unwrap();
+    s.ok(&["refresh"]);
+    assert_eq!(s.background(), nord);
+
+    // A picture that has its reader leave a pipe keeps nobody waiting at it.
+    s.stub(
+        "vipsthumbnail",
+        "while [ $# -gt 1 ]; do shift; done; mkfifo \"${1%%\\[*}\"",
+    );
+    let crafted = s.photo("crafted.png", ppm(DUSK_PINK, DEEP_BLUE));
+    s.refuses(&["bg", "set", text(&crafted)], 1, "cannot be read");
+    assert_eq!(s.background(), nord);
+}
+
+#[test]
 fn a_background_deleted_is_replaced_by_the_themes_own_at_the_next_login() {
     let s = Sandbox::new();
     let white = s.nova_wallpaper("white");
@@ -653,6 +681,11 @@ fn a_picture_that_never_decodes_is_listed_in_time_without_a_thumbnail() {
     let row = s.row_of(&stuck);
     assert!(started.elapsed() < Duration::from_secs(60));
     assert_eq!((row[1].as_str(), row[4].as_str()), ("", ""));
+    // Nor does it take that long again, or become the background.
+    let started = Instant::now();
+    assert_eq!(s.row_of(&stuck), row);
+    s.refuses(&["bg", "set", text(&stuck)], 1, "cannot be read");
+    assert!(started.elapsed() < Duration::from_secs(5));
     let pid = fs::read_to_string(s.root.join("pid")).unwrap();
     assert!(
         !Path::new("/proc").join(pid.trim()).exists(),
@@ -886,10 +919,8 @@ fn the_adaptive_theme_keeps_its_own_colors_without_a_photo_it_can_read() {
     let s = Sandbox::new();
     let photo = s.photo("photo.png", ppm(DUSK_PINK, DEEP_BLUE));
     s.ok(&["set", "adaptive"]);
-    s.set_background(&photo);
-    assert_ne!(s.color("background"), ADAPTIVE_OWN);
-    fs::write(&photo, jpeg("no picture")).unwrap();
-    let out = s.run(&["set", "adaptive"]);
+    s.stub("nova-sandboxed", "exit 1");
+    let out = s.run(&["bg", "set", text(&photo)]);
     assert!(out.status.success());
     assert!(said(&out).contains("keeps the colors it came with"));
     assert_eq!(s.color("background"), ADAPTIVE_OWN);
@@ -972,8 +1003,8 @@ fn the_lock_backdrop_follows_the_background_and_the_login_screen_takes_it() {
 
     // A picture that cannot be read takes the old one away with it, rather
     // than leave the lock showing another picture.
-    fs::write(&dusk, jpeg("no picture")).unwrap();
-    s.ok(&["refresh"]);
+    s.stub("nova-sandboxed", "exit 1");
+    s.set_background(&s.photo("sea.png", ppm(PAPER, DEEP_BLUE)));
     assert!(!backdrop.exists());
     assert_eq!(greeter(), 5);
 }
@@ -986,7 +1017,7 @@ fn adding_copies_pictures_into_the_wallpapers_folder_and_overwrites_nothing() {
     s.all_pictures();
     s.ok(&["set", "white"]);
     let folder = s.root.join("home/Pictures/Wallpapers");
-    let sea = s.file("home/Downloads/sea.jpg", jpeg("the sea"));
+    let sea = s.file("home/Downloads/sea.jpg", ppm(PAPER, DEEP_BLUE));
     let add = |args: &[&str]| PathBuf::from(s.ok(&[&["bg", "add"][..], args].concat()).trim_end());
 
     let first = folder.join("sea.jpg");
@@ -997,7 +1028,7 @@ fn adding_copies_pictures_into_the_wallpapers_folder_and_overwrites_nothing() {
     fs::write(&sea, jpeg("another sea")).unwrap();
     let second = folder.join("sea (2).jpg");
     assert_eq!(add(&[text(&sea)]), second);
-    assert_eq!(fs::read(&first).unwrap(), jpeg("the sea"));
+    assert_eq!(fs::read(&first).unwrap(), ppm(PAPER, DEEP_BLUE));
     assert_eq!(fs::read(&second).unwrap(), jpeg("another sea"));
     // One in the folder already stays where it is.
     assert_eq!(add(&[text(&second)]), second);
@@ -1014,7 +1045,7 @@ fn adding_takes_the_picture_open_on_the_standard_input() {
     let s = Sandbox::new();
     s.all_pictures();
     s.ok(&["set", "white"]);
-    let scan = s.file("home/Documents/scan.jpg", jpeg("a scan"));
+    let scan = s.file("home/Documents/scan.jpg", ppm(PAPER, PAPER));
     let folder = s.root.join("home/Pictures/Wallpapers");
     let add = |input: Stdio| {
         s.command(&["bg", "add", "--set", "--no-symlinks", "--stdin"])
@@ -1029,7 +1060,7 @@ fn adding_takes_the_picture_open_on_the_standard_input() {
     assert!(out.status.success(), "{}", said(&out));
     let copy = folder.join("scan.jpg");
     assert_eq!(out.stdout, format!("{}\n", copy.display()).as_bytes());
-    assert_eq!(fs::read(&copy).unwrap(), jpeg("a scan"));
+    assert_eq!(fs::read(&copy).unwrap(), ppm(PAPER, PAPER));
     assert_eq!(s.background(), copy);
     for input in [Stdio::null(), Stdio::piped()] {
         assert_eq!(add(input).status.code(), Some(1));

@@ -73,7 +73,8 @@ pub fn for_theme(paths: &Paths, theme: &str) -> (PathBuf, Option<PathBuf>) {
             let picture = match path.strip_prefix(paths.theme()) {
                 Ok(inside) => theme::file_of(paths, theme, inside),
                 Err(_) => Some(path.clone()).filter(|file| file.is_file()),
-            };
+            }
+            .filter(|file| file.starts_with(&paths.share) || !thumbnails::broken(paths, file));
             (picture.is_some() || path == wordmark).then_some((path, picture))
         })
         .unwrap_or((wordmark, None))
@@ -153,6 +154,12 @@ fn kept_path(paths: &Paths, image: &Path) -> Result<PathBuf> {
     if !file.is_file() || !kind::named(&file) {
         bail!("{}: not a picture Nova can show", image.display());
     }
+    if thumbnails::broken(paths, &file) {
+        bail!(
+            "{}: this picture cannot be read (see nova theme bg list for others)",
+            image.display()
+        );
+    }
     let render = fs::canonicalize(paths.theme())?;
     match file.strip_prefix(&render) {
         Ok(inside) => Ok(paths.theme().join(inside)),
@@ -161,6 +168,8 @@ fn kept_path(paths: &Paths, image: &Path) -> Result<PathBuf> {
 }
 
 pub fn set(paths: &Paths, image: &Path) -> Result<()> {
+    // Read, and kept, before its turn comes: a large one takes a while.
+    let _ = thumbnails::sample(paths, image);
     apply(paths, image, theme::lock(paths)?)
 }
 
@@ -168,8 +177,6 @@ pub fn set(paths: &Paths, image: &Path) -> Result<()> {
 fn apply(paths: &Paths, image: &Path, one: File) -> Result<()> {
     let theme = current_theme(paths)?;
     let image = kept_path(paths, image)?;
-    // One that cannot be read would leave the desktop with no picture.
-    thumbnails::sample(paths, &image)?;
     let picks = by_theme(paths);
     fs::create_dir_all(&picks).context(picks.display())?;
     replace_symlink(&image, &picks.join(&theme))?;
@@ -215,7 +222,7 @@ pub fn next(paths: &Paths) -> Result<()> {
     let images = list(paths)?;
     let after = position(paths, &images).map_or(0, |i| i + 1);
     let mut next = images.iter().cycle().skip(after).take(images.len());
-    match next.find(|image| thumbnails::sample(paths, image).is_ok()) {
+    match next.find(|image| !thumbnails::broken(paths, image)) {
         Some(image) => apply(paths, image, one),
         None => bail!("no backgrounds to switch between"),
     }
