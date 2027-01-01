@@ -1,21 +1,23 @@
 #!/bin/bash
 
 # nova:summary=Control a Bluetooth device
-# nova:args=[pair|connect|disconnect|forget] <address>
+# nova:args=[--quiet] pair|connect|disconnect|forget <address>
 
-# The Bluetooth panel runs this, and nobody reads its errors: a pairing or a
-# connection that fails says so in a notification, or the panel's row would
-# just stop saying Connecting….
+# A pairing or a connection that fails says so in a notification; with
+# --quiet on stderr, in two lines, what and what to do, for the Bluetooth menu
+# to show.
 
 set -euo pipefail
 
+quiet=false
+[[ ${1:-} != --quiet ]] || { quiet=true; shift; }
 action=${1:-} device=${2:-}
 case $action in
   pair | connect | disconnect | forget) ;;
   *) action="" ;;
 esac
 if [[ -z $action || ! $device =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]; then
-  echo "Usage: nova-bluetooth-device [pair|connect|disconnect|forget] <address>" >&2
+  echo "Usage: nova-bluetooth-device [--quiet] pair|connect|disconnect|forget <address>" >&2
   exit 2
 fi
 
@@ -43,7 +45,7 @@ device_says() { [[ $(bt 2 info "$device") == *"$1"* ]]; }
 
 # Bluetooth is off by an rfkill block, which BlueZ cannot power an adapter up
 # through: nova-bluetooth-power lifts it.
-powered() { adapter_says "Powered: yes" || nova-bluetooth-power on || true; }
+powered() { adapter_says "Powered: yes" || nova-bluetooth-power on 2>/dev/null || true; }
 
 # The device's name (its alias), or its address.
 name() {
@@ -58,7 +60,7 @@ name() {
 }
 
 failed() { # headline description
-  nova-notification-send -u normal -g 󰂯 -- "$1" "$2" || true
+  if $quiet; then printf '%s\n' "$1" "$2" >&2; else nova-notification-send -u normal -g 󰂯 -- "$1" "$2" || true; fi
   exit 1
 }
 

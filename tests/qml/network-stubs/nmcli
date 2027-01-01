@@ -1,0 +1,29 @@
+#!/bin/bash
+# nmcli for network-panel-test.qml: two VPN profiles, one whose password is
+# asked for (it is "right"), one whose server does not answer. Calls are noted
+# in $HOME/stub-calls, what is up in $HOME/vpn-up.
+printf '%s\n' "$*" >>"$HOME/stub-calls"
+up() { [[ $(cat "$HOME/vpn-up" 2>/dev/null) == "$1" ]] && echo yes || echo no; }
+case "$*" in
+  "-t -e no -f UUID,TYPE,ACTIVE,NAME connection show")
+    printf '%s\n' "u-home:802-11-wireless:yes:Home" "u-uni:vpn:$(up u-uni):University" "u-lab:wireguard:no:Lab: second floor"
+    ;;
+  "connection up uuid u-uni passwd-file /dev/stdin")
+    if [[ $(cat) != vpn.secrets.password:right ]]; then
+      echo "Error: Connection activation failed: Invalid secrets" >&2
+      exit 4
+    fi
+    echo u-uni >"$HOME/vpn-up"
+    ;;
+  "connection up uuid u-uni")
+    echo "Warning: password for 'vpn.secrets.password' not given in 'passwd-file' and nmcli cannot ask without '--ask' option." >&2
+    echo "Error: Connection activation failed: No valid secrets" >&2
+    exit 4
+    ;;
+  "connection up uuid u-lab")
+    echo "Error: Connection activation failed: The connection attempt timed out" >&2
+    echo "Hint: use 'journalctl -xe NM_CONNECTION=u-lab' to get more details." >&2
+    exit 4
+    ;;
+  "connection down uuid u-uni") rm "$HOME/vpn-up" ;;
+esac

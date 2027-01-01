@@ -83,6 +83,19 @@ device() { "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" "$@" 00:1B:66:AA:BB:CC
   grep -q '^notify .*Could not connect to HD 450SE' "$CALLS"
 }
 
+@test "for the menu, what went wrong comes in two lines and no notification" {
+  CONNECT=1 run "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" --quiet connect 00:1B:66:AA:BB:CC
+  [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [ "${lines[0]}" = 'Could not connect to HD 450SE' ]
+  fails grep -q '^notify' "$CALLS"
+  # Turned down by the user, there is nothing to say.
+  PAIR=1 PAIR_OUT='Failed to pair: org.bluez.Error.AuthenticationCanceled' \
+    run "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" --quiet pair 00:1B:66:AA:BB:CC
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
 @test "disconnect drops the link; forget drops it and removes the device" {
   device disconnect
   [ "$(cat "$CALLS")" = 'bluetoothctl disconnect 00:1B:66:AA:BB:CC' ]

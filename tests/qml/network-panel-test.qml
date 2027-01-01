@@ -1,15 +1,91 @@
 // platform: wayland
+// stub: bin/nmcli ../network-stubs/nmcli
 import QtQuick
+import QtTest
 import Quickshell
+import Quickshell.Io
+import Quickshell.Networking
+import "lib"
 import "plugins/panels/network"
 
-// The network panel, the real Panel.qml on a fake bar, opened and driven by
-// its keys and by a click. There is no system bus under the test, so
-// Quickshell.Networking reports no NetworkManager and no devices: the panel
-// is in the state of a computer with no network service, which is the one
-// whose header it has to get right, with nothing under it to act on.
+// The network menu, the real Panel.qml on a made-up bar, with made-up networks
+// for NetworkManager's and key presses and clicks (QtTest's) to its window:
+// what it lists and that its rows stay put, joining with a wrong password and
+// a right one, a school's network, a hidden one, VPNs, and the states with
+// nothing to list. A picture of each goes to CI's artifacts.
 ShellRoot {
   id: test
+
+  // ---- what is made up -------------------------------------------------------
+
+  // What was asked of the networks, in order.
+  property var asked: []
+  function note(what) { asked.push(what) }
+
+  component FakeNetwork: QtObject {
+    property string name: ""
+    property bool connected: state === ConnectionState.Connected
+    property bool known: false
+    property int state: ConnectionState.Disconnected
+    readonly property bool stateChanging: state === ConnectionState.Connecting || state === ConnectionState.Disconnecting
+    property real signalStrength: 0.5
+    property int security: WifiSecurityType.Wpa2Psk
+    property var nmSettings: []
+    property var log: null
+    signal connectionFailed(int reason)
+    function connect() { begin("connect") }
+    function connectWithPsk(psk) { begin("connect with " + psk) }
+    function begin(how) {
+      log(how + " " + name)
+      known = true
+      state = ConnectionState.Connecting
+    }
+    function disconnect() {
+      log("disconnect " + name)
+      state = ConnectionState.Disconnected
+    }
+    function forget() {
+      log("forget " + name)
+      state = ConnectionState.Disconnected
+      known = false
+    }
+  }
+
+  FakeNetwork { id: home; log: test.note; name: "Home"; known: true; state: ConnectionState.Connected; signalStrength: 0.72 }
+  FakeNetwork { id: phone; log: test.note; name: "Ana's phone"; known: true; signalStrength: 0.55 }
+  FakeNetwork { id: school; log: test.note; name: "eduroam"; signalStrength: 0.65; security: WifiSecurityType.Wpa2Eap }
+  FakeNetwork { id: cafe; log: test.note; name: "Café Centrale"; signalStrength: 0.45; security: WifiSecurityType.Open }
+  FakeNetwork { id: next; log: test.note; name: "A neighbour with a very long name for a network"; signalStrength: 0.35 }
+  FakeNetwork { id: far; log: test.note; name: "Vodafone-4471"; signalStrength: 0.1; security: WifiSecurityType.Sae }
+  FakeNetwork { id: late; log: test.note; name: "Just found"; signalStrength: 0.95 }
+
+  QtObject {
+    id: radio
+    property string name: "wlan0"
+    property int type: DeviceType.Wifi
+    property bool connected: home.connected || phone.connected
+    property bool scannerEnabled: false
+    property var networks: ({ values: [home, phone, school, cafe, next, far] })
+  }
+
+  QtObject {
+    id: cable
+    property string name: "enp1s0"
+    property int type: DeviceType.Wired
+    property bool connected: false
+  }
+
+  QtObject {
+    id: manager
+    property int backend: NetworkBackendType.NetworkManager
+    property var devices: ({ values: [radio, cable] })
+    property int connectivity: NetworkConnectivity.Full
+    property bool canCheckConnectivity: true
+    property int checks: 0
+    function checkConnectivity() { checks++ }
+    property bool wifiEnabled: true
+    property bool wifiHardwareEnabled: true
+  }
 
   property QtObject fakeBar: QtObject {
     readonly property int thickness: 30
@@ -22,7 +98,6 @@ ShellRoot {
     readonly property bool peek: false
     property var popup: null
     property var buttons: []
-    property var ran: []
     property QtObject tip: QtObject {
       function ask(button, text) {}
       function withdraw(button) {}
@@ -34,91 +109,323 @@ ShellRoot {
     function claimPopup(key, open) { popup = open ? key : null }
     function inWindow(item, window) { return false }
     function nextPanel(owner, step) { return false }
-    function run(command) { ran = ran.concat([command]) }
+    function run(command) {}
   }
 
-  property Panel panel: Panel { bar: test.fakeBar }
+  property Panel panel: Panel { bar: test.fakeBar; networking: manager }
 
-  function check(name, got, want) {
+  // ---- what it looks at ------------------------------------------------------
+
+  function check(what, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
-    console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+    console.log((same ? "ok   " : "FAIL ") + what + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  // The panel's PanelSurface, which its widget keeps among its data.
-  function surface() {
-    for (const child of panel.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
-  }
+  readonly property var card: Array.from(panel.data).find(child => child.keys !== undefined && child.host !== undefined)
 
-  // The first Item under <item>, the surface's content included, for which
-  // <test> holds, or null.
-  function find(item, test) {
-    const below = item.contentItem ? [item.contentItem] : item.children
-    for (const child of below) {
-      if (test(child)) return child
-      const deeper = find(child, test)
-      if (deeper) return deeper
+  // Every shown item under <item> for which <wanted> holds.
+  function all(wanted, item) {
+    let found = []
+    for (const child of (item || card.contentItem).children) {
+      if (!child.visible) continue
+      if (wanted(child)) found.push(child)
+      found = found.concat(all(wanted, child))
     }
-    return null
+    return found
   }
 
-  function header() {
-    return find(surface(), item => item.title !== undefined && item.note !== undefined)
+  function rows() { return all(item => item.stop !== undefined && item.cursor !== undefined) }
+  function row(title) { return rows().find(one => one.title === title) || null }
+  function titles() { return rows().map(one => one.title) }
+  function says(text) { return all(item => item.text === text).length > 0 }
+  function field(words) { return all(item => item.placeholderText === words)[0] || null }
+
+  // QtTest's presses and clicks, to the menu's window.
+  TestCase {
+    id: input
+    name: "input"
+    when: false
   }
 
-  // The MouseArea of the row that says <text>.
-  function rowArea(text) {
-    const words = find(surface(), item => item.text === text)
-    for (let row = words; row; row = row.parent) {
-      const area = find(row, item => item.hoverEnabled !== undefined && typeof item.clicked === "function")
-      if (area) return area
-    }
-    return null
+  function press(...keys) { for (const key of keys) input.keyClick(key) }
+  function type(text) { for (const letter of text) input.keyClick(letter) }
+  function click(item, x) { input.mouseClick(item, x === undefined ? item.width / 2 : x, Math.min(16, item.height / 2)) }
+  function choose(title) { click(row(title)) }
+  // The pointer off the menu.
+  function away() { input.mouseMove(card.contentItem, 1200, 700) }
+
+  Waiter { id: waiter; seconds: 10 }
+
+  function when(ready, what, then) { waiter.when(ready, what, then) }
+
+  // A picture of the screen, once the card has settled.
+  Process {
+    id: camera
+    property var then: null
+    onExited: then()
   }
 
-  Component.onCompleted: Qt.callLater(run)
+  function picture(name, then) {
+    when(() => card.visible && !shaking(), "the menu is drawn", () => {
+      camera.then = then
+      camera.command = ["sh", "-c", "mkdir -p /tmp/nova-shots/panels-network; sleep 0.3; grim \"/tmp/nova-shots/panels-network/$1.png\" || true", "sh", "network-" + name]
+      camera.running = true
+    })
+  }
 
-  function run() {
-    const card = surface()
-    check("the panel has its surface", card !== null, true)
-    check("closed at first", panel.opened, false)
+  function shaking() { return all(item => item.refuse !== undefined && item._off !== 0).length > 0 }
 
-    panel.open()
-    check("opened: the surface is up", card.open, true)
-    check("opened: the bar knows it is the panel open", fakeBar.popup === panel, true)
-    check("the header's title with no NetworkManager", header()?.title, "Network")
-    check("the header's note with no NetworkManager", header()?.note, "Not connected")
+  FileView {
+    id: calls
+    path: Quickshell.env("HOME") + "/stub-calls"
+    blockAllReads: true
+    printErrors: false
+  }
 
-    const keys = card.keys
-    keys.stepped(0, 1)
-    keys.stepped(0, -1)
-    keys.stepped(1, 0)
-    keys.stepped(-1, 0)
-    keys.stepped(0, 1)
-    check("the cursor's moves leave the panel open", panel.opened, true)
-    keys.struck("r")
-    keys.struck("w")
-    keys.struck("R")
-    keys.struck("q")
-    check("r, w and other letters leave the panel open and run nothing", [panel.opened, fakeBar.ran], [true, []])
+  // ---- what happens ----------------------------------------------------------
 
-    keys.activated(Qt.Key_Return)
-    check("Return with nothing under the cursor leaves the panel open and runs nothing", [panel.opened, fakeBar.ran], [true, []])
-    check("no row leads to Settings", rowArea("Wi-Fi Settings"), null)
-    check("no scanning heading", find(surface(), item => item.text === "SCANNING WI-FI…"), null)
-
-    // A network that leaves range while it is being joined or left: nothing
-    // will ever say it arrived, so the action ends then, and no row waits
-    // out the 30 seconds, as on Settings' Wi-Fi page.
-    panel.doing = { ssid: "Cafe", verb: "connect" }
-    panel.syncRows()
-    check("an action on a network gone from range ends there", [panel.busy, panel.doing], [false, null])
-
-    card.close()
-    check("the surface's own close closes the panel", panel.opened, false)
-    check("closed: the bar's open panel is given back", fakeBar.popup, null)
-
+  // One after the other, each handed what goes on to the next.
+  property var steps: [opens, stays, comesBack, wrong, givesUp, silent, moves, hidden, asksForServer, vpn, vpnFails, portal, wired, off, blocked, gone]
+  function go() {
+    const step = steps.shift()
+    if (step) return step()
     console.log("DONE")
     Qt.quit()
+  }
+
+  Component.onCompleted: Qt.callLater(go)
+
+  readonly property var first: ["Home", "Ana's phone", "Lab: second floor", "University", "eduroam", "Café Centrale", next.name, "Vodafone-4471", "Other Network…"]
+
+  function opens() {
+    check("shut, the radio does not look around", radio.scannerEnabled, false)
+    panel.open()
+    input.parent = card.contentItem
+    when(() => titles().length === first.length, "the rows are there", () => {
+      check("the user's own networks, the VPNs, the others, a hidden one", titles(), first)
+      check("the radio looks around while it is open", radio.scannerEnabled, true)
+      check("and NetworkManager is asked for a sign-in page", manager.checks, 1)
+      check("what each says", rows().map(one => one.status), ["Connected", "", "", "", "", "", "", "", ""])
+      check("a lock on what wants a password", rows().filter(one => one.mark !== "").map(one => one.title), ["Home", "Ana's phone", "eduroam", next.name, "Vodafone-4471"])
+      picture("open", go)
+    })
+  }
+
+  // The pointer on the list: a scan moves no row from under it.
+  function stays() {
+    const at = row("Café Centrale").mapToItem(null, 0, 0).y
+    input.mouseMove(row("Café Centrale"), 100, 10)
+    const bars = row("Ana's phone").icon
+    phone.signalStrength = 0.61
+    next.signalStrength = 0.99
+    radio.networks = { values: [home, phone, late, cafe, next, far] }
+    when(() => row("Just found") !== null, "a network is found", () => {
+      check("no row moved", row("Café Centrale").mapToItem(null, 0, 0).y, at)
+      check("one gone keeps its place, faint, one found goes last", [titles().indexOf("eduroam"), row("eduroam").faint, row("eduroam").status, titles().indexOf("Just found")], [4, true, "Out of reach", 8])
+      check("bars at an edge do not flicker", row("Ana's phone").icon, bars)
+      picture("held", go)
+    })
+  }
+
+  function comesBack() {
+    away()
+    radio.networks = { values: [home, phone, school, cafe, next, far] }
+    panel.close()
+    when(() => !card.visible, "the menu closes", () => {
+      check("shut, the radio is let be", radio.scannerEnabled, false)
+      panel.open()
+      when(() => titles()[4] === next.name, "opened again, the rows are in order", go)
+    })
+  }
+
+  // A wrong password says so and is typed again at once.
+  function wrong() {
+    asked = []
+    choose(next.name)
+    when(() => field("Password")?.activeFocus === true, "a password is asked for", () => {
+      type("short")
+      press(Qt.Key_Return)
+      check("one that cannot be is not tried", [row(next.name).status, asked], ["At least 8 characters", []])
+      type("not the one")
+      press(Qt.Key_Return)
+      check("it is tried, and its row says so", [asked, row(next.name).status], [["connect with not the one " + next.name], "Connecting…"])
+      next.state = ConnectionState.Disconnected
+      next.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
+      when(() => row(next.name).failed, "the row says it failed", () => {
+        check("as a wrong password", row(next.name).status, "Wrong password")
+        check("the field is there to type it over", [field("Password").activeFocus, field("Password").selectedText.length], [true, 11])
+        picture("wrong-password", () => {
+          type("the one")
+          press(Qt.Key_Return)
+          check("tried at once", asked[1], "connect with the one " + next.name)
+          next.state = ConnectionState.Connected
+          home.state = ConnectionState.Disconnected
+          when(() => row(next.name).status === "Connected" && field("Password") === null, "it is joined, and the prompt gone", go)
+        })
+      })
+    })
+  }
+
+  // Given up, a network never joined is not remembered.
+  function givesUp() {
+    asked = []
+    choose("Vodafone-4471")
+    when(() => field("Password")?.activeFocus === true, "a password is asked for again", () => {
+      type("wrong")
+      press(Qt.Key_Return)
+      far.state = ConnectionState.Disconnected
+      far.connectionFailed(ConnectionFailReason.NoSecrets)
+      check("tried once", asked, ["connect with wrong Vodafone-4471"])
+      press(Qt.Key_Escape)
+      when(() => field("Password") === null, "Escape puts the prompt away", () => {
+        check("and forgets it, the menu still open", [asked[1], far.known, panel.opened], ["forget Vodafone-4471", false, true])
+        go()
+      })
+    })
+  }
+
+  // NetworkManager gives no reason where no address was given.
+  function silent() {
+    choose("Ana's phone")
+    when(() => row("Ana's phone").status === "Connecting…", "a phone's network connects", () => {
+      phone.state = ConnectionState.Disconnected
+      when(() => row("Ana's phone").status === "Failed to connect", "a failure without a word is one", () => {
+        check("a known network is kept", phone.known, true)
+        go()
+      })
+    })
+  }
+
+  // The keys: down to a row and onto its button, which forgets.
+  function moves() {
+    asked = []
+    away()
+    panel.close()
+    panel.open()
+    when(() => titles()[0] === next.name, "the one connected is first", () => {
+      press(Qt.Key_Down)
+      when(() => row(next.name)._lit, "the first key lights the first row", () => {
+        press(Qt.Key_Down, Qt.Key_Right, Qt.Key_Return)
+        when(() => !home.known, "the button forgets", () => {
+          check("that one alone", asked, ["forget Home"])
+          home.known = true
+          press(Qt.Key_Up, Qt.Key_Up)
+          check("up from the first row is Wi-Fi's switch", all(item => item.checked !== undefined && item.hasCursor === true).length, 1)
+          press(Qt.Key_Return)
+          check("which turns it off", manager.wifiEnabled, false)
+          press(Qt.Key_W)
+          check("and w on again", manager.wifiEnabled, true)
+          when(() => row("Other Network…") !== null, "the networks are back", go)
+        })
+      })
+    })
+  }
+
+  function hidden() {
+    choose("Other Network…")
+    when(() => field("Network name")?.activeFocus === true, "a hidden network's name is asked for", () => {
+      type("attic")
+      press(Qt.Key_Return)
+      check("Return goes on to the password", field("Password, if it has one").activeFocus, true)
+      picture("hidden", () => {
+        press(Qt.Key_Escape)
+        when(() => field("Network name") === null, "and is put away", go)
+      })
+    })
+  }
+
+  // A username with no domain: the server's is asked for, and joining without
+  // the check offered.
+  function asksForServer() {
+    choose("eduroam")
+    when(() => field("Username, such as name@school.edu")?.activeFocus === true, "a school's network asks who it is", () => {
+      type("ana")
+      press(Qt.Key_Return)
+      type("secret")
+      press(Qt.Key_Return)
+      when(() => field("Server's domain, such as school.edu")?.activeFocus === true, "and what its server is called", () => {
+        check("or to join without the check", says("Join Without Checking"), true)
+        picture("school", () => {
+          press(Qt.Key_Escape)
+          when(() => field("Password") === null, "and is put away", go)
+        })
+      })
+    })
+  }
+
+  function vpn() {
+    choose("University")
+    when(() => field("Password")?.activeFocus === true, "a VPN's password is asked for", () => {
+      type("no")
+      press(Qt.Key_Return)
+      when(() => row("University").status === "Wrong password", "a wrong one is", () => {
+        check("the field is there to type it over", field("Password").selectedText.length, 2)
+        type("right")
+        press(Qt.Key_Return)
+        when(() => row("University").status === "Connected", "the VPN is on", () => {
+          calls.reload()
+          check("its password on no command line", [calls.text().includes("connection up uuid u-uni passwd-file /dev/stdin"), calls.text().includes("right")], [true, false])
+          choose("University")
+          when(() => row("University").status === "", "and off again", go)
+        })
+      })
+    })
+  }
+
+  function vpnFails() {
+    choose("Lab: second floor")
+    when(() => row("Lab: second floor").failed, "a VPN does not connect", () => {
+      check("and says why", [row("Lab: second floor").status, row("Lab: second floor").detail], ["Could not connect", "The connection attempt timed out."])
+      picture("vpn", go)
+    })
+  }
+
+  function portal() {
+    manager.connectivity = NetworkConnectivity.Portal
+    when(() => row("Sign in to " + next.name) !== null, "a network that wants a sign-in has a row for it", () => {
+      check("the first", titles()[0], "Sign in to " + next.name)
+      picture("portal", () => {
+        manager.connectivity = NetworkConnectivity.Full
+        go()
+      })
+    })
+  }
+
+  function header() { return all(item => item.note !== undefined && item.title !== undefined && item.glyph !== undefined)[0] }
+
+  function wired() {
+    cable.connected = true
+    when(() => header().note === "Using Ethernet", "a cable is what it is on", go)
+  }
+
+  function off() {
+    cable.connected = false
+    manager.wifiEnabled = false
+    when(() => says("Turn on Wi-Fi to see the networks around you."), "off, it says what to do", () => {
+      check("the VPNs stay", titles(), ["Lab: second floor", "University"])
+      picture("off", go)
+    })
+  }
+
+  function blocked() {
+    manager.wifiHardwareEnabled = false
+    when(() => says("Wi-Fi is turned off by a switch or a key on this computer."), "held off by the computer, it says so", () => {
+      check("with no switch that would do nothing", all(item => item.checked !== undefined && item.pressable === true).length, 0)
+      go()
+    })
+  }
+
+  function gone() {
+    manager.backend = NetworkBackendType.None
+    manager.devices = { values: [] }
+    when(() => header().title === "Network", "with no NetworkManager", () => {
+      check("it says how to start it", all(item => String(item.text).includes("systemctl enable --now NetworkManager")).length, 1)
+      check("and lists nothing", titles(), [])
+      picture("none", () => {
+        press(Qt.Key_Escape)
+        check("Escape closes the menu", [panel.opened, fakeBar.popup], [false, null])
+        go()
+      })
+    })
   }
 }

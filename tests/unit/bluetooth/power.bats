@@ -17,20 +17,16 @@ setup() {
   touch "$SCRATCH/blocked"
   cat >"$SCRATCH/bin/rfkill" <<'STUB'
 #!/bin/bash
+if [[ $1 == --noheadings ]]; then
+  printf '      wlan unblocked\n bluetooth %s\n' "$([[ -e $SCRATCH/switch ]] && echo blocked || echo unblocked)"
+  exit
+fi
 echo "rfkill $*" >>"$CALLS"
 case $1 in
   block) touch "$SCRATCH/blocked"; sed -i 's/ on$/ off/' "$SCRATCH/adapters" ;;
   unblock)
     rm -f "$SCRATCH/blocked"
     [[ -e $SCRATCH/no-autoenable || -e $SCRATCH/stuck ]] || sed -i 's/ off$/ on/' "$SCRATCH/adapters" ;;
-esac
-STUB
-  cat >"$SCRATCH/bin/bluetoothctl" <<'STUB'
-#!/bin/bash
-case $1 in
-  list) while read -r _ address _; do echo "Controller $address nova"; done <"$SCRATCH/adapters" ;;
-  show) [[ $(grep " $2 " "$SCRATCH/adapters") == *" on" ]] && echo "Powered: yes" || echo "Powered: no" ;;
-  power) [[ -e $SCRATCH/stuck ]] || sed -i '1s/ off$/ on/' "$SCRATCH/adapters" ;;
 esac
 STUB
   cat >"$SCRATCH/bin/busctl" <<'STUB'
@@ -73,7 +69,15 @@ power() { "$REPO_ROOT/src/cli/bin/nova-bluetooth-power" "$@"; }
   touch "$SCRATCH/stuck"
   run power on
   [ "$status" -eq 1 ]
-  [ "$output" = 'nova-bluetooth-power: adapter did not come up' ]
+  [ "$output" = 'nova-bluetooth-power: the Bluetooth adapter did not come up' ]
+}
+
+@test "on says so when a switch of the computer holds the radio off" {
+  touch "$SCRATCH/switch"
+  run power on
+  [ "$status" -eq 1 ]
+  [[ $output == *'turned off by a switch'* ]]
+  [ ! -e "$CALLS" ]
 }
 
 @test "off sets the block, which powers every adapter down" {

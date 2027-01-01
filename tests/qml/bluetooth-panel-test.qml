@@ -1,24 +1,65 @@
 // platform: wayland
 // stub: bin/rfkill rfkill
 // stub: bin/nova-bluetooth-power record
+// stub: bin/nova-bluetooth-device ../network-stubs/nova-bluetooth-device
+// stub: bin/nova-audio-output-set-default record
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/panels/bluetooth"
 
-// The Bluetooth panel, the real Panel.qml on a fake bar. There is no system
-// bus under the test, so Quickshell.Bluetooth has no adapter: the panel is
-// as on a computer without Bluetooth, or with the radio's rfkill switch set
-// so that the adapter has gone from the bus. `rfkill event` and
-// nova-bluetooth-power are stubs: the first tells the panel of a switch set
-// (the lines in $HOME/rfkill-event, as they are written), the second notes
-// that it was asked.
+// The Bluetooth menu, the real Panel.qml on a made-up bar, with made-up
+// devices for BlueZ's and key presses and clicks (QtTest's) to its window:
+// what it lists and that its rows stay put, pairing that is refused, sound
+// going to headphones that connect, the scan, and the radio off, by hand or by
+// a switch of the computer's. A picture of each goes to CI's artifacts.
 ShellRoot {
   id: test
 
-  property var panel: null
-  property var blocked: null
-  property Item stage: Item {}
+  component FakeDevice: QtObject {
+    property string address: ""
+    property string deviceName: ""
+    property string name: deviceName
+    property string icon: ""
+    property bool connected: false
+    property bool paired: false
+    property bool bonded: false
+    property bool trusted: false
+    property bool pairing: false
+    property int state: connected ? 1 : 0
+    property bool batteryAvailable: false
+    property real battery: 0
+  }
+
+  FakeDevice { id: headphones; address: "AA:BB:CC:00:00:01"; deviceName: "WH-1000XM5"; icon: "audio-headphones"; paired: true; connected: true; batteryAvailable: true; battery: 0.8 }
+  FakeDevice { id: speaker; address: "AA:BB:CC:00:00:02"; deviceName: "Kitchen speaker"; icon: "audio-card"; paired: true }
+  FakeDevice { id: mouse; address: "AA:BB:CC:00:00:03"; deviceName: "MX Master 3"; icon: "input-mouse"; paired: true }
+  FakeDevice { id: keyboard; address: "AA:BB:CC:00:00:04"; deviceName: "Keyboard K380"; icon: "input-keyboard" }
+  FakeDevice { id: unnamed; address: "AA:BB:CC:00:00:05"; deviceName: "AA-BB-CC-00-00-05" }
+  FakeDevice { id: late; address: "AA:BB:CC:00:00:06"; deviceName: "A phone just switched on"; icon: "phone" }
+
+  QtObject {
+    id: radio
+    property bool enabled: true
+    property bool discovering: false
+  }
+
+  QtObject {
+    id: stack
+    property var defaultAdapter: null
+    property var devices: ({ values: [keyboard, unnamed, mouse, speaker, headphones] })
+  }
+
+  function output(id, address, codec) {
+    return { id: id, name: "bluez_output." + address.replace(/:/g, "_") + ".1", isSink: true, isStream: false, ready: true, properties: { "api.bluez5.codec": codec, "api.bluez5.profile": "a2dp-sink" } }
+  }
+
+  QtObject {
+    id: pipewire
+    property var nodes: ({ values: [test.output(40, headphones.address, "ldac")] })
+  }
 
   property QtObject fakeBar: QtObject {
     readonly property int thickness: 30
@@ -31,62 +72,46 @@ ShellRoot {
     readonly property bool peek: false
     property var popup: null
     property var buttons: []
-    property var summoned: []
     property QtObject tip: QtObject {
       function ask(button, text) {}
       function withdraw(button) {}
     }
     property QtObject shell: QtObject {
       function serviceFor(id) { return null }
-      function summon(id, argument) { test.fakeBar.summoned = test.fakeBar.summoned.concat([id]) }
-      function updateEntryInline(id, entry) {}
     }
     function listButton(button, on) {}
-    function copiesOf(id) { return [] }
     function claimPopup(key, open) { popup = open ? key : null }
     function inWindow(item, window) { return false }
     function nextPanel(owner, step) { return false }
     function run(command) {}
   }
 
-  function check(name, got, want) {
+  property Panel panel: Panel { bar: test.fakeBar; bluez: stack; sound: pipewire }
+
+  function check(what, got, want) {
     const same = JSON.stringify(got) === JSON.stringify(want)
-    console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+    console.log((same ? "ok   " : "FAIL ") + what + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  // The first Item under <item>, the surface's content included, for which
-  // <test> holds, or null.
-  function find(item, test) {
-    const below = item.contentItem ? [item.contentItem] : item.children
-    for (const child of below) {
-      if (test(child)) return child
-      const deeper = find(child, test)
-      if (deeper) return deeper
+  readonly property var card: Array.from(panel.data).find(child => child.keys !== undefined && child.host !== undefined)
+
+  // Every shown item under <item> for which <wanted> holds.
+  function all(wanted, item) {
+    let found = []
+    for (const child of (item || card.contentItem).children) {
+      if (!child.visible) continue
+      if (wanted(child)) found.push(child)
+      found = found.concat(all(wanted, child))
     }
-    return null
+    return found
   }
 
-  // <host>'s PanelSurface, which a panel keeps among its data.
-  function surfaceOf(host) {
-    for (const child of host.data) if (child.keys !== undefined && child.host !== undefined) return child
-    return null
-  }
-
-  function headerOf(host) {
-    return find(surfaceOf(host), item => item.title !== undefined && item.note !== undefined)
-  }
-
-  function finish() {
-    console.log("DONE")
-    Qt.quit()
-  }
-
-  FileView {
-    id: events
-    path: Quickshell.env("HOME") + "/rfkill-event"
-    printErrors: false
-    onSaved: test.second()
-  }
+  function rows() { return all(item => item.stop !== undefined && item.cursor !== undefined) }
+  function row(title) { return rows().find(one => one.title === title) || null }
+  function titles() { return rows().map(one => one.title) }
+  function says(text) { return all(item => item.text === text).length > 0 }
+  function header() { return all(item => item.note !== undefined && item.title !== undefined && item.glyph !== undefined)[0] }
+  function switches() { return all(item => item.checked !== undefined && item.pressable === true) }
 
   FileView {
     id: calls
@@ -95,81 +120,153 @@ ShellRoot {
     printErrors: false
   }
 
-  Component {
-    id: made
-    Panel { bar: test.fakeBar }
+  // Whether a stub was called so.
+  function called(line) {
+    calls.reload()
+    return calls.text().split("\n").includes(line)
   }
 
-  Component.onCompleted: Qt.callLater(first)
+  FileView {
+    id: events
+    path: Quickshell.env("HOME") + "/rfkill-event"
+    blockWrites: true
+    printErrors: false
+  }
 
-  function first() {
-    panel = made.createObject(stage)
-    check("no adapter: the widget is out of the bar", panel.visible, false)
+  // QtTest's presses and clicks, to the menu's window.
+  TestCase {
+    id: input
+    name: "input"
+    when: false
+  }
+
+  function choose(title) { input.mouseClick(row(title), 100, 10) }
+  // The pointer off the menu.
+  function away() { input.mouseMove(card.contentItem, 1200, 700) }
+
+  Waiter { id: waiter; seconds: 10 }
+
+  function when(ready, what, then) { waiter.when(ready, what, then) }
+
+  // A picture of the screen, once the card has settled.
+  Process {
+    id: camera
+    property var then: null
+    onExited: then()
+  }
+
+  function picture(name, then) {
+    camera.then = then
+    camera.command = ["sh", "-c", "mkdir -p /tmp/nova-shots/panels-network; sleep 0.3; grim \"/tmp/nova-shots/panels-network/$1.png\" || true", "sh", "bluetooth-" + name]
+    camera.running = true
+  }
+
+  property var steps: [none, opens, stays, refused, connects, forgets, closes, off, blocked]
+  function go() {
+    const step = steps.shift()
+    if (step) return step()
+    console.log("DONE")
+    Qt.quit()
+  }
+
+  Component.onCompleted: Qt.callLater(go)
+
+  function none() {
+    check("with no adapter it is not on the bar", panel.visible, false)
+    stack.defaultAdapter = radio
+    check("with one it is", panel.visible, true)
+    go()
+  }
+
+  readonly property var first: ["WH-1000XM5", "Kitchen speaker", "MX Master 3", "Keyboard K380"]
+
+  function opens() {
     panel.open()
-    check("no adapter: the panel opens", surfaceOf(panel).open, true)
-    check("no adapter: the header's title", headerOf(panel)?.title, "Bluetooth")
-    check("no adapter: the header's note says so plainly", headerOf(panel)?.note, "No adapter")
-    const keys = surfaceOf(panel).keys
-    keys.stepped(0, 1)
-    keys.stepped(0, -1)
-    keys.stepped(1, 0)
-    keys.stepped(-1, 0)
-    keys.activated(Qt.Key_Return)
-    keys.erased()
-    keys.struck("b")
-    check("no adapter: the cursor, Return, x and b leave the panel open", panel.opened, true)
-    surfaceOf(panel).close()
-    check("no adapter: the surface's close closes the panel", panel.opened, false)
-    panel.destroy()
-    events.setText("idx 0 type 2 op 0 soft 1 hard 0\n")
+    input.parent = card.contentItem
+    when(() => titles().length > 0, "the rows are there", () => {
+      check("those connected, those paired, those around; none without a name", titles(), first)
+      check("headphones say their battery and how their sound is sent", row("WH-1000XM5").status, "80% · LDAC")
+      check("the header counts", header().note, "1 connected")
+      check("a scan runs", radio.discovering, true)
+      picture("open", go)
+    })
   }
 
-  // With the switch set, rfkill says so when the panel starts.
-  function second() {
-    blocked = made.createObject(stage)
-    until(() => blocked.visible, third)
+  function stays() {
+    input.mouseMove(row("MX Master 3"), 100, 10)
+    const at = row("MX Master 3").mapToItem(null, 0, 0).y
+    stack.devices = { values: [late, mouse, speaker, headphones] }
+    speaker.connected = true
+    when(() => row(late.deviceName) !== null, "a device is found", () => {
+      check("no row moved", [titles(), row("MX Master 3").mapToItem(null, 0, 0).y], [first.concat([late.deviceName]), at])
+      check("each says what it is now", [row("Kitchen speaker").status, row("Keyboard K380").status], ["Connected", "Out of reach"])
+      speaker.connected = false
+      stack.devices = { values: [late, keyboard, mouse, speaker, headphones] }
+      when(() => row("Keyboard K380").status === "", "it is back", go)
+    })
   }
 
-  // Calls <next> once <ready> holds, looking every 50 ms, or after 10 s,
-  // when its checks say what did not come. A stub is a process to start,
-  // which under load takes more than the second this once waited.
-  Timer {
-    id: wait
-    property var ready: null
-    property var next: null
-    property real deadline: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready() || Date.now() > deadline) {
-        stop()
-        next()
-      }
-    }
+  function refused() {
+    choose("Keyboard K380")
+    check("a click on a new device pairs it", row("Keyboard K380").status, "Pairing…")
+    when(() => row("Keyboard K380").failed, "one that refuses says so", () => {
+      check("and what to do", [row("Keyboard K380").status, row("Keyboard K380").detail], ["Could not pair", "Put it in pairing mode and try again."])
+      check("its pairing was asked for", called("nova-bluetooth-device --quiet pair AA:BB:CC:00:00:04"), true)
+      picture("refused", go)
+    })
   }
 
-  function until(ready, next) {
-    wait.ready = ready
-    wait.next = next
-    wait.deadline = Date.now() + 10000
-    wait.start()
+  function connects() {
+    choose("Kitchen speaker")
+    when(() => called("nova-bluetooth-device --quiet connect AA:BB:CC:00:00:02"), "a click on a paired device connects it", () => {
+      check("what failed before is no longer said", row("Keyboard K380").failed, false)
+      speaker.connected = true
+      when(() => row("Kitchen speaker").status === "Connected", "it is connected", () => {
+        pipewire.nodes = { values: [output(40, headphones.address, "ldac"), output(41, speaker.address, "sbc")] }
+        when(() => called("nova-audio-output-set-default 41 bluez_output.AA_BB_CC_00_00_02.1"), "the sound goes to it", go)
+      })
+    })
   }
 
-  function third() {
-    check("the radio's switch set: the widget stays, for the switch", blocked.visible, true)
-    blocked.open()
-    check("the radio's switch set: the header's note says it is off", headerOf(blocked)?.note, "Turned Off")
-    surfaceOf(blocked).keys.struck("b")
-    check("b with the radio off: the note says it is turning on, at once", headerOf(blocked)?.note, "Turning On…")
-    until(() => {
-      calls.reload()
-      return calls.text().trim() !== ""
-    }, fourth)
+  // The keys: to a row, onto its button, which forgets.
+  function forgets() {
+    away()
+    panel.close()
+    panel.open()
+    when(() => titles()[0] === "Kitchen speaker", "opened again, the rows are in order", () => {
+      input.keyClick(Qt.Key_Down)
+      input.keyClick(Qt.Key_Right)
+      input.keyClick(Qt.Key_Return)
+      when(() => called("nova-bluetooth-device --quiet forget AA:BB:CC:00:00:02"), "the button forgets the device", go)
+    })
   }
 
-  function fourth() {
-    check("b with the radio off asks nova-bluetooth-power to turn it on", calls.text().trim(), "nova-bluetooth-power on")
-    blocked.close()
-    finish()
+  function closes() {
+    when(() => radio.discovering, "the scan runs", () => {
+      input.keyClick(Qt.Key_Escape)
+      check("Escape closes the menu", panel.opened, false)
+      when(() => !radio.discovering, "and the scan ends", go)
+    })
+  }
+
+  function off() {
+    radio.enabled = false
+    panel.open()
+    when(() => says("Turn on Bluetooth to see your devices."), "off, it says what to do", () => {
+      check("and lists nothing", [header().note, titles()], ["Turned off", []])
+      picture("off", () => {
+        input.keyClick(Qt.Key_B)
+        check("b turns it on", header().note, "Turning on…")
+        when(() => called("nova-bluetooth-power on"), "as asked", go)
+      })
+    })
+  }
+
+  function blocked() {
+    events.setText("idx 0 type 2 op 0 soft 0 hard 1\n")
+    when(() => says("Bluetooth is turned off by a switch or a key on this computer."), "held off by the computer, it says so", () => {
+      check("with no switch that would do nothing", switches().length, 0)
+      picture("blocked", go)
+    })
   }
 }

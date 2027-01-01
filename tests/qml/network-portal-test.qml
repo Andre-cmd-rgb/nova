@@ -1,16 +1,19 @@
 import QtQuick
 import Quickshell
 import Quickshell.Networking
+import "lib"
 import "plugins/services/network" as Portal
 
-// Native NetworkManager state, supplied as fixtures: no real radio, bus or
-// notification is touched. The service runs once regardless of bar count.
+// The notification of a network that wants a sign-in, on made-up networks: one
+// for each connection, however NetworkManager's word of it comes and goes;
+// and NetworkManager asked again behind a portal alone, not under the lock.
 ShellRoot {
   id: test
   property var notices: []
 
-  function check(ok, what) {
-    console.log((ok ? "ok   " : "FAIL ") + what)
+  function check(what, got, want) {
+    const same = JSON.stringify(got) === JSON.stringify(want)
+    console.log((same ? "ok   " : "FAIL ") + what + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
   QtObject {
@@ -23,107 +26,88 @@ ShellRoot {
     id: radio
     property string name: "wlan0"
     property int type: DeviceType.Wifi
-    property bool connected: true
+    property bool connected: wifi.connected
     property var networks: ({ values: [wifi] })
   }
 
   QtObject {
-    id: wired
+    id: cable
     property int type: DeviceType.Wired
     property bool connected: false
   }
 
   QtObject {
-    id: network
+    id: manager
     property int connectivity: NetworkConnectivity.Portal
-    property var devices: ({ values: [radio, wired] })
+    property var devices: ({ values: [radio, cable] })
+    property bool canCheckConnectivity: true
+    property int checks: 0
+    function checkConnectivity() { checks++ }
+  }
+
+  QtObject {
+    id: guard
+    property bool locked: false
+    property bool darkened: false
   }
 
   Portal.Service {
     id: portal
-    networking: network
+    networking: manager
+    lock: guard
     function notifyPortal(name) { test.notices = test.notices.concat([notificationCommand(name)]) }
   }
 
-  Component.onCompleted: Qt.callLater(function() { Qt.callLater(run) })
+  Waiter { id: waiter }
 
-  function run() {
-    check(notices.length === 1, "already behind a portal at startup: one notification")
-    var command = notices[0] || []
-    check(command[0] === "nova-notification-send" && command[2] === "normal", "Nova's notification helper, at normal urgency")
-    check(command[5] === "--" && command[6] === "Sign in to " + wifi.name, "the network name stays one literal argument, after --")
-    check(JSON.stringify(command.slice(-3)) === '["--exec","nova-launch-browser","http://ping.archlinux.org/nm-check.txt"]', "one click opens the default browser at the check URI")
+  // Each change, and how many notifications there have been in all after it.
+  readonly property var changes: [
+    ["NetworkManager's word comes and goes", 1, () => { manager.connectivity = NetworkConnectivity.Limited }],
+    ["the same portal again", 1, () => { manager.connectivity = NetworkConnectivity.Portal }],
+    ["online", 1, () => { manager.connectivity = NetworkConnectivity.Full }],
+    ["a portal again after that", 2, () => { manager.connectivity = NetworkConnectivity.Portal }],
+    ["another network", 3, () => { wifi.name = "Train" }],
+    ["off it", 3, () => { wifi.connected = false }],
+    ["on it again", 4, () => { wifi.connected = true }],
+    ["with a cable in", 4, () => { cable.connected = true }],
+    ["the cable out", 5, () => { cable.connected = false }],
+    ["no device", 5, () => { manager.devices = { values: [] } }]
+  ]
 
-    portal.checkPortal()
-    network.connectivity = NetworkConnectivity.Limited
-    portal.checkPortal()
-    network.connectivity = NetworkConnectivity.None
-    portal.checkPortal()
-    network.connectivity = NetworkConnectivity.Unknown
-    portal.checkPortal()
-    network.connectivity = NetworkConnectivity.Portal
-    portal.checkPortal()
-    check(notices.length === 1, "duplicates and limited/none/unknown flicker do not repeat a toast")
+  Component.onCompleted: waiter.when(() => notices.length === 1, "behind a portal as the shell starts: a notification", () => {
+    const command = notices[0]
+    check("Nova's own, the network's name one word of it", [command[0], command.indexOf("--") < command.indexOf("Sign in to " + wifi.name)], ["nova-notification-send", true])
+    check("a click opens the sign-in page", command.slice(-3), ["--exec", "nova-launch-browser", "http://ping.archlinux.org/nm-check.txt"])
+    change(0)
+  })
 
-    network.connectivity = NetworkConnectivity.Full
-    portal.checkPortal()
-    network.connectivity = NetworkConnectivity.Portal
-    portal.checkPortal()
-    check(notices.length === 2, "full connectivity rearms the same network")
-
-    wifi.name = "Train"
-    portal.checkPortal()
-    check(notices.length === 3 && notices[2][6] === "Sign in to Train", "another network can ask immediately")
-    wifi.connected = false
-    portal.checkPortal()
-    check(notices.length === 3, "a disconnected station stays quiet")
-    wifi.connected = true
-    portal.checkPortal()
-    check(notices.length === 4, "rejoining the same network is a new connection")
-
-    wired.connected = true
-    portal.checkPortal()
-    check(notices.length === 4 && portal.connection === null, "wired takes precedence, with no portal toast")
-    wired.connected = false
-    network.devices = { values: [] }
-    portal.checkPortal()
-    check(notices.length === 4, "no devices, no toast")
-
-    network.devices = { values: [radio] }
-    var quietStates = [NetworkConnectivity.Full, NetworkConnectivity.Limited, NetworkConnectivity.None, NetworkConnectivity.Unknown]
-    for (var i = 0; i < quietStates.length; i++) {
-      network.connectivity = quietStates[i]
-      wifi.name = "Quiet " + i
-      portal.checkPortal()
-    }
-    check(notices.length === 4, "fresh connections in full/limited/none/unknown do not notify")
-    network.connectivity = NetworkConnectivity.Portal
-    wifi.name = ""
-    portal.checkPortal()
-    check(notices.length === 5 && notices[4][6] === "Sign in to Wi-Fi", "a hidden name has a short fallback")
-    radio.name = "wlan1"
-    portal.checkPortal()
-    check(notices.length === 6, "another radio is a different connection")
-
-    // This last change is handled by the service's subscription alone.
-    wifi.name = "Hotel"
-    Qt.callLater(finish)
+  function change(index) {
+    if (index === changes.length) return asks()
+    const [what, count, make] = changes[index]
+    make()
+    Qt.callLater(() => Qt.callLater(() => {
+      check(what, notices.length, count)
+      change(index + 1)
+    }))
   }
 
-  function finish() {
-    check(notices.length === 7 && notices[6][6] === "Sign in to Hotel", "native property changes notify without a poll")
-    network.connectivity = NetworkConnectivity.Full
-    Qt.callLater(reenterPortal)
-  }
-
-  function reenterPortal() {
-    network.connectivity = NetworkConnectivity.Portal
-    Qt.callLater(verifyReentry)
-  }
-
-  function verifyReentry() {
-    check(notices.length === 8, "native connectivity changes rearm and notify without a poll")
-    console.log("DONE")
-    Qt.quit()
+  function asks() {
+    const before = manager.checks
+    portal.recheck.interval = 50
+    waiter.when(() => manager.checks > before + 1, "behind a portal it is asked again and again", () => {
+      guard.locked = true
+      const locked = manager.checks
+      waiter.stays(() => manager.checks === locked, "not while the computer is locked", () => {
+        guard.locked = false
+        waiter.when(() => manager.checks > locked, "asked again once it is unlocked", () => {
+          manager.connectivity = NetworkConnectivity.Full
+          const online = manager.checks
+          waiter.stays(() => manager.checks === online, "nor online", () => {
+            console.log("DONE")
+            Qt.quit()
+          })
+        })
+      })
+    })
   }
 }

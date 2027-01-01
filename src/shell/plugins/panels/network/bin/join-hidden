@@ -1,0 +1,63 @@
+#!/bin/bash
+# Joins a Wi-Fi network that does not say its name, for the network menu,
+# which reads in the exit code how it went (Model.js):
+#
+#   join-hidden <ssid> <interface>
+#
+# Its password comes on stdin, a line, empty for an open network: a command
+# line is read by every user. Failed, nothing of it stays.
+
+set -uo pipefail
+
+REFUSED=11 LOST=14
+
+(($# == 2)) || { echo "Usage: join-hidden <ssid> <interface>" >&2; exit 2; }
+ssid=$1 iface=$2 u=$(uuidgen)
+IFS= read -r password || exit 2
+
+give_up() { # exit code
+  trap '' TERM INT HUP
+  exec 3<&-
+  nmcli connection delete uuid "$u" >/dev/null 2>&1
+  exit "$1"
+}
+trap 'give_up 1' TERM INT HUP
+
+# In memory alone until it has joined; the password tried once. wpa-psk is
+# WPA2 and WPA3 both.
+security=()
+[[ -z $password ]] || security=(wifi-sec.key-mgmt wpa-psk)
+nmcli connection add save no type wifi con-name "$ssid" ssid "$ssid" connection.uuid "$u" connection.autoconnect no \
+  connection.auth-retries 1 802-11-wireless.hidden yes "${security[@]}" >/dev/null || exit 1
+
+# The password as nmcli's password file has it, a line in octal escapes,
+# which stand for any character.
+secrets() {
+  local byte
+  [[ -n $password ]] || return 0
+  printf '802-11-wireless-security.psk:'
+  for byte in $(printf %s "$password" | od -An -v -to1); do printf '\\%s' "$byte"; done
+  echo
+}
+
+attempt() {
+  trap exit TERM PIPE
+  trap 'kill $(jobs -p) 2>/dev/null' EXIT
+  LC_ALL=C nmcli --wait 60 connection up uuid "$u" ifname "$iface" passwd-file /dev/stdin < <(secrets) 2>&1 &
+  wait $!
+  echo "ended $?"
+}
+
+exec 3< <(attempt)
+code=1
+while IFS= read -r line <&3; do
+  case $line in
+    *"Secrets were required"*) code=$REFUSED ;;
+    *"could not be found"*) code=$LOST ;;
+    "ended 0") code=0 ;;
+    "ended 3") code=3 ;;
+  esac
+done
+((code == 0)) || give_up "$code"
+# Saved to disk, and joined by itself from now on.
+nmcli connection modify uuid "$u" connection.autoconnect yes connection.auth-retries -1 >/dev/null || give_up 1

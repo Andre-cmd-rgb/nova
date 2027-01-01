@@ -1,55 +1,79 @@
 import QtQuick
 import Quickshell
 import "plugins/panels/network/Model.js" as Model
+import "plugins/panels/network/Rows.js" as Rows
 
-// The network panel's own rules: the bar's glyph, the header's words, the
-// headings over the rows, how an enterprise network's server is checked and
-// what its failed join says (network-enterprise-test.qml joins one), and
-// the keys' cursor. The rows themselves are
-// Commons/Wifi.js's (wifi-test.qml).
+// The network menu's rules (Model.js), and how a list that changes by itself
+// keeps its rows in place (Rows.js). The menu itself is
+// network-panel-test.qml's.
 ShellRoot {
-  function check(ok, what) {
-    console.log((ok ? "ok   " : "FAIL ") + what)
-  }
-
-  // JSON leaves out what is undefined, and so does the test's answer.
-  function same(one, other) {
-    return JSON.stringify(one === undefined ? null : one) === JSON.stringify(other)
+  function check(what, got, want) {
+    const same = JSON.stringify(got) === JSON.stringify(want)
+    console.log((same ? "ok   " : "FAIL ") + what + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(run)
 
-  function run() {
-    check(same([Model.linkGlyph("wifi", 55), Model.linkGlyph("ethernet", 0), Model.linkGlyph("", 0), Model.linkGlyph("wwan", 90)], ["󰤢","󰈀","󰤮","󰤮"]), "the link's glyph")
-    check(same([Model.linkName("ethernet", true), Model.linkName("wifi", true), Model.linkName("disconnected", true), Model.linkName("disconnected", false)], ["Ethernet","Wi-Fi","Wi-Fi","Network"]), "the header's title")
-    check(same([Model.linkNote("ethernet", false, true, false), Model.linkNote("wifi", false, true, false), Model.linkNote("disconnected", false, true, false), Model.linkNote("wifi", true, true, false), Model.linkNote("wifi", true, true, true), Model.linkNote("disconnected", true, true, false), Model.linkNote("disconnected", false, false, false)], ["Connected","Turned Off","Turned Off","Connected","Sign in required","Not connected","Not connected"]), "the header's note")
-    check(same([0, 1, 2, 3, 9].map(i => Model.rowHeading([{ known: true }, { known: true }, { known: false }, { known: false }], i)), ["KNOWN NETWORKS","","OTHER NETWORKS","",""]), "headings over the known and the rest")
-    check(same([0, 1].map(i => Model.rowHeading([{ known: false }, { known: false }], i)), ["OTHER NETWORKS",""]), "with none known")
-    check(same([Model.canForget({ known: true, connected: false }), Model.canForget({ known: true, connected: true }), Model.canForget({ known: false }), Model.canForget(null)], [true,false,false,false]), "what can be forgotten")
-    check(same(["ana@Uni.it", " ana@uni.it ", "ana@b@radius.uni.it", "ana@uni.it.", "ana@xn--80ak6aa92e.xn--p1ai", "ana", "UNI\\ana", "ana@", "ana@localhost", "ana@-uni.it", "ana@uni..it", "ana@10.0.0.1", "ana@[::1]", "ana@uni.it..", "", null].map(Model.realm), ["uni.it","uni.it","radius.uni.it","uni.it","xn--80ak6aa92e.xn--p1ai","","","","","","","","","","",""]), "an identity's realm: a domain name after its last @, a dot at its end let go, never an address")
-    check(same(Model.joinArgs("eduroam", " ana@Uni.it ", "wlp9s0", "check"), ["join","eduroam","wlp9s0","check","uni.it"]), "the join's arguments: a join first, no identity among them, the server checked against its realm")
-    check(same(Model.joinArgs("eduroam", "ana@uni.it", "wlp9s0", "unchecked", "uni.it"), ["join","eduroam","wlp9s0","unchecked"]), "joined without the check, no domain")
-    check(same(Model.joinArgs("eduroam", " ana@uni.it ", "wlp9s0", "saved", "uni.it"), ["join","eduroam","wlp9s0","check",""]), "checked as a saved profile of anything else's does: a check with no domain, which the script takes its checks for")
-    check(same(["", "saved:uni.it\nsaved:\nunchecked\n", "unchecked", "saved\nsaved:a.it\nother"].map(Model.looked), [{ realms: [], unchecked: false }, { realms: ["uni.it"], unchecked: true }, { realms: [], unchecked: true }, { realms: ["a.it"], unchecked: false }]), "the look's words: the realms whose joins take another's checks, none of no realm, and one checking too little")
-    check(same(["Uni.it.", "radius.uni.it", "uni", "10.0.0.1", "uni..it", "-uni.it", "", null].map(Model.domainName), ["uni.it","radius.uni.it","","","","","",""]), "a server's domain: a domain name, in lower case, a dot at its end let go, never an address")
-    check(same(["gmail.com", "outlook.it", "hotmail.co.uk", "yahoo.com.br", "libero.it", "uni.it", "outlook.uni.it", "gmail.uni.it", "studenti.unimi.it"].map(Model.mailDomain), [true,true,true,true,true,false,false,false,false]), "a big mail service's domains, in any country, and no school's")
-    check(same(["ana@Gmail.com", "ana@uni.it", "ana", ""].map(Model.serverRealm), ["","uni.it","",""]), "a mail address gives no realm to check the server against")
-    check(same(["ana@gmail.com", "ana@outlook.it", "ana@uni.it", "ana", ""].map(Model.mailRealm), [true,true,false,false,false]), "the identity a mail address")
-    check(same(["bob", "UNI\\bob", "bob@10.0.0.1", "bob@gmail.com", "bob@uni.it", " ", ""].map(Model.asksDomain), [true,true,true,true,false,false,false]), "the domain asked for where an identity is typed with no realm, or a mail service's")
-    check(same([["bob", ""], ["bob", " Uni.it "], ["bob", "uni"], ["bob", "10.0.0.1"], [" bob@Lab.uni.it ", ""], [" bob@Lab.uni.it ", "Uni.it"], ["ana@studenti.unimi.it", "unimi.it"], ["ana@studenti.unimi.it", "unimi"], ["ana@gmail.com", ""], ["ana@gmail.com", "uni.it"], ["", "uni.it"]].map(p => Model.serverDomain(p[0], p[1])), ["","uni.it","","","lab.uni.it","uni.it","unimi.it","","","uni.it","uni.it"]), "the server's domain: one typed wins, what is no domain gives none; else the realm, never a mail service's")
-    check(same(Model.joinArgs("staff", "bob", "wlan0", "check", " Corp.IT "), ["join","staff","wlan0","check","corp.it"]), "with no realm, the domain typed")
-    check(same(Model.joinArgs("staff", "bob@lab.corp.it", "wlan0", "check", ""), ["join","staff","wlan0","check","lab.corp.it"]), "with a realm and none typed, the realm")
-    check(same(Model.joinArgs("staff", "bob@lab.corp.it", "wlan0", "check", "corp.it"), ["join","staff","wlan0","check","corp.it"]), "with a realm, a domain typed wins")
-    check(same(Model.joinArgs("look", "bob@corp.it", "wlan0", "check", ""), ["join","look","wlan0","check","corp.it"]), "a network called look is joined as any other")
-    check(same([" pa ss ", "   ", "a\nb\tc", "é€😀", "\u0000x"].map(Model.passwordHex), ["0x20706120737320", "0x202020", "0x610a620963", "0xc3a9e282acf09f9880", "0x0078"]), "a password as its UTF-8 bytes in hex: spaces, line breaks and all")
-    check(same(Model.joinInput(" ana@Uni.it ", " pa ss "), "0x616e6140556e692e6974\n0x20706120737320\n"), "the join's stdin: the identity, without the spaces at its ends, and the password, in hex, a line each")
-    const reasons = { NoSecrets: 1, WifiAuthTimeout: 2, WifiNetworkLost: 3, WifiClientDisconnected: 4, WifiClientFailed: 5 }
-    check(same([[Model.UNCONFIRMED, 1], [Model.UNCONFIRMED, undefined], [Model.UNCONFIRMED_SAVED, 1], [Model.SHARED, 1], [Model.NEEDS_DOMAIN, 1], [Model.REFUSED, 1], [Model.TIMED_OUT, 1], [1, 1], [1, 3], [1, undefined], [2, 1]].map(([code, reason]) => Model.enterpriseFailure(code, reason, reasons)), [Model.UNCONFIRMED_TEXT, Model.UNCONFIRMED_TEXT, Model.UNCONFIRMED_TEXT, Model.DOMAIN_SHARED, Model.SAVED_GONE, "Wrong password", "Timed out connecting", "Passphrase required", "Network lost", "Failed to connect", "Passphrase required"]), "an enterprise join's failure: its script's word over NetworkManager's reason")
-    const own = [Model.UNCONFIRMED, Model.REFUSED, Model.BUSY, Model.UNCONFIRMED_SAVED, Model.SHARED, Model.NEEDS_DOMAIN]
-    check(same([Model.TIMED_OUT].concat(own), [3, 10, 11, 12, 13, 14, 15]) && [0, 1, 2, 126, 127, 143].every(code => own.indexOf(code) < 0), "the script's codes: nmcli's own for a timeout, and its own that no plain failure gives")
+  function link(more) {
+    return Object.assign({ service: true, radio: true, port: true, wired: false, blocked: false, on: true, joined: false, portal: false }, more)
+  }
 
-    check(same([Model.beyond("radio", 1, { rows: true }), Model.beyond("radio", 1, { rows: false }), Model.beyond("rows", -1, { radio: true }), Model.beyond("rows", -1, { radio: false }), Model.beyond("radio", -1, { rows: true }), Model.beyond("rows", 1, { radio: true })], ["rows","radio","radio","rows","radio","rows"]), "the cursor's stops: the switch above the networks")
+  function run() {
+    // The link.
+    const idle = { type: 2, connected: false }, used = { type: 2, connected: true }
+    check("the device in use comes before an idle one", [Model.deviceOf([idle, null, used], 2) === used, Model.deviceOf([idle], 2) === idle, Model.deviceOf(null, 2)], [true, true, null])
+    check("the bar's icon: a cable, bars, or none", [Model.linkGlyph(true, 20), Model.linkGlyph(false, 90), Model.linkGlyph(false, -1)], ["󰈀", "󰤨", "󰤮"])
+    check("the menu is called after what there is", [link({}), link({ radio: false }), link({ radio: false, port: false })].map(Model.title), ["Wi-Fi", "Ethernet", "Network"])
+    check("the line under it", [link({ service: false }), link({ wired: true }), link({ wired: true, radio: false }), link({ on: false }), link({ blocked: true }), link({ joined: true }), link({ joined: true, portal: true }), link({})].map(Model.note),
+      ["Not available", "Using Ethernet", "Connected", "Turned off", "Turned off", "Connected", "Sign in required", "Not connected"])
+    check("with nothing to list, what to do", [link({}), link({ on: false }), link({ radio: false }), link({ radio: false, port: false })].map(one => Model.emptyText(one, 0)),
+      ["Looking for networks…", "Turn on Wi-Fi to see the networks around you.", "", "This computer has no network device."])
+    check("a switch of the computer's, and NetworkManager not there, come first",
+      [/switch or a key/.test(Model.emptyText(link({ blocked: true, on: false }), 0)), /NetworkManager is not running/.test(Model.emptyText(link({ service: false }), 0))], [true, true])
+    check("with networks to list, no more words", Model.emptyText(link({}), 3), "")
+
+    // Signal.
+    check("bars at an edge stay as they are", [Model.steady(39, 41), Model.steady(39, 47), Model.steady(61, 59), Model.steady(61, 54)], [39, 47, 61, 54])
+    check("a signal seen first, or gone, is taken at once", [Model.steady(undefined, 41), Model.steady(-1, 20), Model.steady(80, -1)], [41, 20, -1])
+
+    // Passwords.
+    check("a WPA password's length", ["1234567", "12345678", "à".repeat(4), "a".repeat(63), "a".repeat(64), "z".repeat(64)].map(one => Model.passwordFault(one, false)),
+      ["At least 8 characters", "", "", "", "", "At most 63 characters"])
+    check("WPA3's has any", Model.passwordFault("abc", true), "")
+    const reasons = { NoSecrets: 1, WifiAuthTimeout: 4, WifiNetworkLost: 5, WifiClientDisconnected: 2, WifiClientFailed: 3 }
+    check("a password just typed and not taken is wrong", [1, 4, 2, 3, 5].map(reason => Model.failure(reason, true, true, reasons)),
+      ["Wrong password", "Wrong password", "Check the password", "Check the password", "Network lost"])
+    check("one saved that is not there is asked for", Model.failure(1, true, false, reasons), "Passphrase required")
+    check("the join scripts' ends", [3, 10, 11, 12, 14, 1].map(code => Model.scriptFailure(code, reasons)),
+      ["Timed out connecting", "Not confirmed", "Wrong password", "Cannot join", "Network lost", "Failed to connect"])
+    check("a note where there is more to say", [3, 10, 11, 12, 14, 1].map(code => Model.scriptNote(code, false) !== ""), [false, true, false, true, false, false])
+
+    // The server of a school's network.
+    check("a domain", ["Radius.Uni.it.", "uni", "10.0.0.1", "-uni.it", "uni..it", "", null].map(Model.domainName), ["radius.uni.it", "", "", "", "", "", ""])
+    check("a server's domain from the username", ["ana@Uni.it", " a@b@studenti.unimi.it ", "ana", "UNI\\ana", "ana@10.0.0.1"].map(Model.domainOf), ["uni.it", "studenti.unimi.it", "", "", ""])
+    check("none from a mail service's address", ["ana@gmail.com", "ana@hotmail.co.uk", "ana@yahoo.com.br", "ana@gmail.uni.it"].map(Model.domainOf), ["", "", "", "gmail.uni.it"])
+
+    // VPNs.
+    check("the VPNs among the profiles, by name", Model.vpns("a:802-11-wireless:yes:Home\nb:wireguard:no:Work: Rome\nc:vpn:yes:Office\n:wireguard:no:x\n"),
+      [{ uuid: "c", name: "Office", active: true }, { uuid: "b", name: "Work: Rome", active: false }])
+    check("the secret nmcli misses", [Model.missingSecret("Warning: password for 'vpn.secrets.password' not given in 'passwd-file' and nmcli cannot ask without '--ask' option."), Model.missingSecret("Error: no")], ["vpn.secrets.password", ""])
+    check("why a VPN does not connect, without nmcli's hint", [Model.trouble("Error: Connection activation failed: The connection attempt timed out\nHint: use 'journalctl -xe NM_CONNECTION=u' to get more details."), Model.trouble("")], ["The connection attempt timed out.", ""])
+    check("a secret as nmcli's file has it", Model.secretFile({ "vpn.secrets.password": "aé 9" }), "vpn.secrets.password:a\\303\\251\\0409\n")
+
+    // The rows.
+    const networks = [{ key: "Home", group: Model.KNOWN }, { key: "Cafe", group: "" }]
+    const names = entries => entries.map(one => one.key)
+    check("the sign-in first, then what is the user's, the changing part last", names(Model.entries(networks, [{ uuid: "v" }], true, true)), ["portal", "wifi:Home", "vpn:v", "wifi:Cafe", "other"])
+    const shown = Model.entries(networks, [{ uuid: "v" }], false, true)
+    check("a heading over each part", shown.map((_, index) => Rows.heading(shown, index)), ["KNOWN NETWORKS", "VPN", "OTHER NETWORKS", ""])
+    check("with Wi-Fi off, the VPNs alone", names(Model.entries([], [{ uuid: "v" }], false, false)), ["vpn:v"])
+
+    const before = [{ key: "a", group: "K" }, { key: "b", group: "" }]
+    const now = [{ key: "c", group: "K", more: 1 }, { key: "b", group: "" }]
+    check("a list no one is at is in the best order", Rows.arrange(before, now, false), [{ key: "c", group: "K" }, { key: "b", group: "" }])
+    check("held, each row stays, and a new one goes last", Rows.arrange(before, now, true), [{ key: "a", group: "K" }, { key: "b", group: "" }, { key: "c", group: "" }])
+    check("held with nothing in it, it fills", Rows.arrange([], now, true).length, 2)
 
     console.log("DONE")
     Qt.quit()
