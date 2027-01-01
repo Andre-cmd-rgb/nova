@@ -195,7 +195,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, silent, moves, hidden, asksForServer, vpn, vpnFails, names, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, silent, moves, hidden, asksForServer, vpn, vpnFails, names, portal, wired, off, blocked, gone]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -370,6 +370,20 @@ ShellRoot {
           })
         })
       })
+    })
+  }
+
+  // A new network is in reach only as long as the radio looks around.
+  function closesEarly() {
+    choose("Café Centrale")
+    panel.close()
+    check("shut while it joins, the radio looks on", radio.scannerEnabled, true)
+    cafe.state = ConnectionState.Connected
+    when(() => !radio.scannerEnabled, "joined, it is let be", () => {
+      cafe.disconnect()
+      cafe.known = false
+      panel.open()
+      when(() => row("Café Centrale") !== null, "the menu is back", go)
     })
   }
 

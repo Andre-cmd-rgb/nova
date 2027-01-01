@@ -62,10 +62,11 @@ Scope {
     places = order
   }
 
-  // The radio looks around only while the menu is open. Each screen's bar has
-  // a copy of this: one turns off only the scanner it turned on.
+  // The radio looks around only while the menu is open, or a join is under
+  // way, whose network Quickshell would drop if it is new. Each screen's bar
+  // has a copy of this: one turns off only the scanner it turned on.
   property var _scanner: null
-  readonly property var wanted: looking && on ? radio : null
+  readonly property var wanted: (looking || (doing && doing.verb === "connect" && !doing.script)) && on ? radio : null
   onWantedChanged: {
     if (_scanner && _scanner !== wanted) _scanner.scannerEnabled = false
     _scanner = wanted
