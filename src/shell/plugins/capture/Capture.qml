@@ -213,7 +213,7 @@ Item {
     if (!opened) return
     cancel()
     Quickshell.execDetached(["nova-notification-send", "-u", "critical", "--", "The screen could not be read",
-      "Try again; if it goes on, log out and in."])
+      "Try again. If that does not help, log out and back in."])
   }
 
   // ---- the corner -----------------------------------------------------------

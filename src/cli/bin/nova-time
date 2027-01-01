@@ -83,8 +83,8 @@ status() {
   read_show
   echo "Time zone: $(place "${shown[Timezone]:-UTC}") (${shown[Timezone]:-UTC})$(! automatic || echo ", set automatically")"
   case ${shown[NTP]:-}:${shown[NTPSynchronized]:-} in
-    yes:yes) echo "Network time: on, synchronised" ;;
-    yes:*) echo "Network time: on, not synchronised yet" ;;
+    yes:yes) echo "Network time: on" ;;
+    yes:*) echo "Network time: on, waiting for a time server" ;;
     *) echo "Network time: off" ;;
   esac
 }

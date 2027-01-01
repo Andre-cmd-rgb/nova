@@ -51,7 +51,7 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   [ "$output" = '{"zone":"Europe/Rome","city":"Rome","country":"Italy","ntp":true,"canNtp":true,"synced":true,"automaticZone":false}' ]
   run time_
   [ "${lines[0]}" = "Time zone: Rome, Italy (Europe/Rome)" ]
-  [ "${lines[1]}" = "Network time: on, synchronised" ]
+  [ "${lines[1]}" = "Network time: on" ]
   # A zone zone.tab leaves out, such as another name of one it has.
   sed -i 's|^Timezone=.*|Timezone=Europe/Vatican|' "$SHOW"
   [ "$(time_ --json | jq -c '[.zone, .city, .country]')" = '["Europe/Vatican","Vatican",""]' ]
@@ -154,5 +154,5 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   done
   run time_ --help
   [ "$status" -eq 0 ]
-  [[ ${lines[0]} == "Usage: nova-time "* ]]
+  [[ ${lines[0]} == "Usage: nova time "* ]]
 }
