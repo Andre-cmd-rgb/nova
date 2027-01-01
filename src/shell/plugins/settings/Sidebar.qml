@@ -17,6 +17,10 @@ FocusScope {
   property int cursor: -1
   onFoundChanged: cursor = found.best
 
+  // As high as it is with every page in sight.
+  readonly property real wants: pages.reduce((high, one, at) => high + Style.spacing.rowHeight + list.spacing + (at > 0 && pages[at - 1].group !== one.group ? Style.spacing.lg : 0),
+    field.height + 3 * Style.space(12) - list.spacing)
+
   signal opened(string page)
   signal picked(var row)
 

@@ -110,6 +110,20 @@ ShellRoot {
 
   function again() {
     settings.close()
+    settings.fitTo(1536, 960)
+    settings.open("{}")
+    const pages = shown(item => item.follow !== undefined)
+    waiter.when(() => window().height === settings.fit.height && pages.height > 0, "opened on a laptop's screen", () => {
+      same([pages.contentHeight <= pages.height, settings.fit.height <= 960 - 80], [true, true],
+        "every page's name is in sight there (" + pages.contentHeight + " in " + pages.height + ")")
+      settings.close()
+      settings.fitTo(1280, 680)
+      same(settings.fit.height, 600, "and on a small screen the window is no higher than that has room for")
+      first()
+    })
+  }
+
+  function first() {
     settings.open("{}")
     same(settings.page, settings.pages[0].id, "opened with no page, it is at the first")
     settings.open(JSON.stringify({ page: "bar" }))

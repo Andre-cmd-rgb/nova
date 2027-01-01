@@ -183,18 +183,22 @@ Item {
     return !!focused && Util.onAnotherWorkspace(Hyprland.toplevels.values, window.title, focused.id)
   }
 
-  // The size it opens at: larger on a larger screen, and never more than
-  // the screen has room for. Taken as it opens, so that it stays.
+  // The size it opens at: larger on a larger screen, high enough to show every
+  // page's name, and never more than the screen has room for. Taken as it
+  // opens, so that it stays.
   property size fit: Qt.size(Style.space(820), Style.space(600))
   property size room: fit
 
   function measure() {
     const name = hyprland && Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
     const screen = Quickshell.screens.find(one => one.name === name)
-    if (!screen) return
-    const growth = Util.windowGrowth(screen.width, screen.height, Style.spaceScale)
-    room = Qt.size(screen.width - Style.space(48), screen.height - Style.space(80))
-    fit = Qt.size(Math.min(Style.space(820 * growth), room.width), Math.min(Style.space(600 * growth), room.height))
+    if (screen) fitTo(screen.width, screen.height)
+  }
+
+  function fitTo(width, height) {
+    const growth = Util.windowGrowth(width, height, Style.spaceScale)
+    room = Qt.size(width - Style.space(48), height - Style.space(80))
+    fit = Qt.size(Math.min(Style.space(820 * growth), room.width), Math.min(Math.max(Style.space(600 * growth), sidebar.wants), room.height))
   }
 
   // ---- search
