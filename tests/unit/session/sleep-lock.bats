@@ -39,10 +39,10 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 
 asked() { grep -c '^nova-shell lock now' "$CALLS" || true; }
 
-@test "a screen that is locked already is not asked for again" {
+@test "a lock that is up already is asked for all the same, as a password may be on its way to open it" {
   run "$lock"
   [ "$status" -eq 0 ]
-  [ "$(asked)" -eq 0 ]
+  [ "$(asked)" -eq 1 ]
   fails grep -q nova-brightness-display "$CALLS"
   [ ! -e "$late" ]
 }
@@ -55,10 +55,10 @@ asked() { grep -c '^nova-shell lock now' "$CALLS" || true; }
 }
 
 @test "a lock another locker took over and opened is not taken for one" {
-  stub hyprctl '[[ $1 != locked ]] || { grep -q "lock now" "$CALLS" && echo true || echo false; }'
+  stub hyprctl '[[ $1 != locked ]] || { (($(grep -c "lock now" "$CALLS") > 1)) && echo true || echo false; }'
   run "$lock" 3
   [ "$status" -eq 0 ]
-  [ "$(asked)" -eq 1 ]
+  [ "$(asked)" -eq 2 ]
 }
 
 @test "a shell that is starting again is asked until it answers" {
@@ -67,7 +67,7 @@ asked() { grep -c '^nova-shell lock now' "$CALLS" || true; }
     [[ $2 != status ]] || echo "{\"secure\":true}"'
   run "$lock" 3
   [ "$status" -eq 0 ]
-  [ "$(asked)" -eq 3 ]
+  [ "$(asked)" -eq 4 ]
 }
 
 @test "a slow lock: the screens go off while it is waited for, and come back on it" {

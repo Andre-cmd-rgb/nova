@@ -45,6 +45,8 @@ Item {
 
   function lock() {
     if (locked && !leaving) {
+      // What was typed before it was asked for opens it no more.
+      if (password.checking) password.clear()
       doubt(true)
       return true
     }
@@ -62,6 +64,14 @@ Item {
     if (known) return hold()
     grace.give(0)
     return true
+  }
+
+  // Before a sleep. The password typed just before the lid shut, or the finger
+  // still on the power button, would have whoever wakes the computer find the
+  // desktop.
+  function lockForSleep() {
+    finger.rest()
+    return lock()
   }
 
   function hold() {
@@ -497,13 +507,19 @@ Item {
     }
 
     function start() {
-      if (session.secure && !service.leaving && !spent && !fingerPam.active && fingerRules.loaded) fingerPam.start()
+      if (session.secure && !service.leaving && !spent && !resting.running && !fingerPam.active && fingerRules.loaded) fingerPam.start()
     }
 
     function stop() {
       retry.stop()
       fingerPam.abort()
       listening = false
+    }
+
+    // Until the wake, or until no sleep came.
+    function rest() {
+      stop()
+      resting.restart()
     }
 
     function again() {
@@ -514,6 +530,7 @@ Item {
 
     function woke() {
       justWoke.restart()
+      resting.stop()
       retry.stop()
       tries = 0
       start()
@@ -569,6 +586,12 @@ Item {
   Timer {
     id: justWoke
     interval: 5000
+  }
+
+  Timer {
+    id: resting
+    interval: 5000
+    onTriggered: finger.start()
   }
 
   // ---------------------------------------------------------------- who goes by the lock
@@ -656,7 +679,7 @@ Item {
 
     function lock(): string { return service.lock() ? "ok" : "failed" }
     // What nova-sessiond's helpers call before a sleep.
-    function now(): string { return service.lock() ? "ok" : "failed" }
+    function now(): string { return service.lockForSleep() ? "ok" : "failed" }
 
     function state(): string {
       return service.secure ? "secure" : service.sessionOpen ? "unlocked" : "starting"
