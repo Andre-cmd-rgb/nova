@@ -1,0 +1,42 @@
+#!/bin/bash
+
+# nova:summary=Have Hyprland take its settings again, if a file of them has changed
+# nova:args=[now]
+# nova:hidden=true
+
+set -euo pipefail
+
+# Nova has Hyprland's own watch off, which would load a config half replaced
+# in the middle of an update. nova-hyprland-config.path runs this instead, as
+# a file of Nova's or yours changes and as pacman ends; with "now", what wrote
+# one itself has it taken at once.
+
+files() {
+  find -L "${NOVA_PATH:-/usr/share/nova}/default/hypr" "$HOME/.config/nova/hypr" -name '*.lua' \
+    -type f -exec cksum {} + 2>/dev/null | sort || true
+}
+
+# An update at work, whose end runs this again. A lock an hour old was left by
+# one that died.
+updating() {
+  [[ -n $(find "${NOVA_PACMAN_LOCK:-/var/lib/pacman/db.lck}" -mmin -60 2>/dev/null) ]]
+}
+
+seen=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/hyprland-config
+mkdir -p "${seen%/*}"
+exec 9>"$seen.lock"
+flock 9
+
+reload=${1:-}
+while ! updating; do
+  now="$HYPRLAND_INSTANCE_SIGNATURE $(files | cksum)"
+  last=$(cat "$seen" 2>/dev/null || true)
+  printf '%s\n' "$now" >"$seen"
+  # Its first run in a session, as that starts, finds the files as Hyprland has
+  # just read them.
+  if [[ $reload != now ]]; then
+    [[ $now != "$last" && ${last%% *} == "$HYPRLAND_INSTANCE_SIGNATURE" ]] || exit 0
+  fi
+  hyprctl reload >/dev/null
+  reload=
+done
