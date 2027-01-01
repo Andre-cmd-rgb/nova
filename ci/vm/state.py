@@ -1,0 +1,101 @@
+# Runs in the virtual machine as root: what the computer is like, as JSON, to
+# be compared with what it was before Nova.
+#
+#   state.py computer    every file that somebody put there, the packages, the units
+#   state.py session     what runs for the person, and with which environment
+import glob
+import hashlib
+import json
+import os
+import pwd
+import stat
+import subprocess
+import sys
+
+USER = pwd.getpwuid(1000)
+# What changes on a computer nobody touches: caches, logs, snapshots, and the
+# package database, whose word is taken from pacman below.
+ALIVE = {
+    "/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/cache", "/var/log", "/.snapshots", "/home/.snapshots",
+    "/var/lib/pacman", "/var/lib/systemd", "/etc/pacman.d/gnupg", "/var/lib/NetworkManager", "/var/lib/upower",
+    "/var/lib/dhcpcd", "/var/lib/AccountsService", "/var/lib/colord", "/var/lib/power-profiles-daemon", "/root/.cache",
+    USER.pw_dir + "/.cache",
+}
+
+
+def run(*args, user=False):
+    extra = {}
+    if user:
+        runtime = f"/run/user/{USER.pw_uid}"
+        extra = {"user": USER.pw_uid, "group": USER.pw_gid, "extra_groups": [], "env": {
+            "PATH": "/usr/bin", "HOME": USER.pw_dir, "XDG_RUNTIME_DIR": runtime, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime}/bus"}}
+    return subprocess.run(args, capture_output=True, text=True, **extra).stdout
+
+
+def describe(path):
+    at = os.lstat(path)
+    about = f"{stat.filemode(at.st_mode)} {at.st_uid}:{at.st_gid}"
+    if stat.S_ISLNK(at.st_mode):
+        return f"{about} -> {os.readlink(path)}"
+    if not stat.S_ISREG(at.st_mode):
+        return about
+    if path.startswith("/usr/") or at.st_size > 50_000_000:
+        return f"{about} {at.st_size}"
+    with open(path, "rb") as file:
+        return f"{about} {hashlib.sha256(file.read()).hexdigest()[:16]}"
+
+
+def files():
+    found, left = {}, ["/"]
+    while left:
+        for entry in os.scandir(left.pop()):
+            if entry.path in ALIVE:
+                continue
+            try:
+                found[entry.path] = describe(entry.path)
+                if entry.is_dir(follow_symlinks=False):
+                    left.append(entry.path)
+            except OSError:
+                pass
+    return found
+
+
+def computer():
+    units = [line.split()[:2] for scope in ("--system", "--global")
+             for line in run("systemctl", scope, "list-unit-files", "--no-legend", "--no-pager").splitlines()]
+    return {
+        "files": files(),
+        "packages": sorted(run("pacman", "-Qq").split()),
+        "asked for": sorted(run("pacman", "-Qqe").split()),
+        "units": {name: state for name, state in units},
+        "keys": sorted(line.split(":")[9] for line in run("pacman-key", "--list-keys", "--with-colons").splitlines() if line.startswith("fpr")),
+    }
+
+
+def session():
+    programs, environment = set(), {}
+    for folder in glob.glob("/proc/[0-9]*"):
+        try:
+            if os.stat(folder).st_uid != USER.pw_uid:
+                continue
+            with open(folder + "/cmdline", "rb") as file:
+                words = [word.decode(errors="replace") for word in file.read().split(b"\0") if word]
+            name = os.path.basename(words[0].split()[0])
+            if name in ("bash", "sh", "python3", "env") and len(words) > 1:
+                name += " " + os.path.basename(words[1])
+            programs.add(name)
+            with open(folder + "/comm") as file:
+                if file.read().strip() in ("plasmashell", "Hyprland", ".Hyprland-wrapp", "quickshell"):
+                    with open(folder + "/environ", "rb") as file:
+                        environment = dict(pair.decode(errors="replace").split("=", 1) for pair in file.read().split(b"\0") if b"=" in pair)
+        except (OSError, IndexError):
+            pass
+    units = [line.split()[0] for line in run("systemctl", "--user", "list-units", "--no-legend", "--plain", "--state=active", user=True).splitlines()]
+    return {
+        "programs": sorted(programs), "units": sorted(units), "environment": environment,
+        "manager": dict(line.split("=", 1) for line in run("systemctl", "--user", "show-environment", user=True).splitlines() if "=" in line),
+        "bus": sorted(line.split()[0] for line in run("busctl", "--user", "--acquired", "--no-legend", "list", user=True).splitlines() if not line.startswith(":")),
+    }
+
+
+json.dump({"computer": computer, "session": session}[sys.argv[1]](), sys.stdout)

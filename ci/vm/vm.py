@@ -35,6 +35,12 @@ def say(text):
     print(time.strftime("%H:%M:%S"), text, flush=True)
 
 
+def processor():
+    """One without AVX-512, which only some runners have: CachyOS picks its packages by it,
+    and a disk made on one runner has to start on the next."""
+    return "EPYC-Milan" if "AuthenticAMD" in pathlib.Path("/proc/cpuinfo").read_text() else "Skylake-Client-noTSX-IBRS"
+
+
 class Failed(Exception):
     pass
 
@@ -88,8 +94,7 @@ class VM:
         }
         args = [
             "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-smp", str(min(os.cpu_count() or 4, 8)), "-m", self.memory,
-            # Without AVX-512, which only some runners have: CachyOS picks its packages by it.
-            "-cpu", "host,-avx512f",
+            "-cpu", processor(),
             "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
             "-drive", f"if=pflash,format=raw,unit=1,file={self.firmware}",
             "-drive", f"file={self.disk},if=none,id=disk,cache=unsafe,discard=unmap,detect-zeroes=unmap",

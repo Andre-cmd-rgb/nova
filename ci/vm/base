@@ -80,7 +80,8 @@ def main(name, out):
         vm.shot("iso", still=False)
         vm.run("systemctl isolate multi-user.target", check=False)
         vm.wait("curl -sfo /dev/null https://cachyos.org", 60, "a network")
-        vm.run("systemctl start pacman-init 2>/dev/null; pacman -Q cachyos-cli-installer-new || pacman -Sy --noconfirm cachyos-cli-installer-new", 300)
+        # The installer's last release (0.13.1) asks for a package that has since lost its -git.
+        vm.run("""sed -i '1a set -- "${@/%btrfs-assistant-git/btrfs-assistant}"' /usr/bin/pacstrap""")
         say("installing")
         vm.run("cachyos-installer --config /run/vm/settings.json", 1500, log=vm.work / "installer.log")
         vm.run("fstrim -a", check=False)
