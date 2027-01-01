@@ -93,7 +93,7 @@ function markup(body) {
     }
   }
   while (open.length > 0) close(open[open.length - 1])
-  const lines = whole => whole.trim().replace(/\s*\n\s*/g, "\n")
+  const lines = whole => whole.split("\n").map(line => line.trim()).filter(line => line !== "").join("\n")
   return { text: lines(text).replace(/\n/g, "<br/>"), links: links, plain: lines(plain) }
 }
 
@@ -113,8 +113,9 @@ function named(value) {
 // with the site's address on a line of its own, which the card shows apart.
 function withSite(app, entry, body) {
   const browser = /chrom|brave|vivaldi|microsoft-edge|opera/i.test(app + " " + entry)
-  const first = browser && /^\s*(?:<a\b[^>]*>)?\s*((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?)\/?\s*(?:<\/a>\s*|\n\s*|$)/i.exec(body)
-  return first ? { site: first[1].replace(/^https?:\/\//i, ""), body: body.slice(first[0].length) } : { site: "", body: body }
+  const words = browser ? body.trim() : body
+  const first = browser && /^(?:<a\b[^>]*>)?\s*((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?)\/?\s*(?:<\/a>\s*|\n\s*|$)/i.exec(words)
+  return first ? { site: first[1].replace(/^https?:\/\//i, ""), body: words.slice(first[0].length) } : { site: "", body: body }
 }
 
 // --------------------------------------------------------------- commands

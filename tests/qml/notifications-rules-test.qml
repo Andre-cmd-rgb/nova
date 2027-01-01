@@ -36,6 +36,13 @@ ShellRoot {
     is("a link opens the web or a mail, and names its place", [linked.text, linked.links],
       ["<a href=\"0\">here</a> no no <a href=\"1\">mail</a>", ["https://a.b/?x=1&y=2", "mailto:a@b.c"]])
 
+    const began = Date.now()
+    for (let i = 0; i < 100; i++) {
+      text("x" + " ".repeat(4000) + "x")
+      Notes.withSite("Chromium", "", " ".repeat(4000) + "x")
+    }
+    is("a body of spaces takes no time", Date.now() - began < 1000, true)
+
     const site = (app, body) => [Notes.withSite(app, "", body).site, Notes.withSite(app, "", body).body]
     is("a browser's notification says whose page it is", [site("Google Chrome", "<a href=\"https://mail.x.org/\">mail.x.org</a>\n\nHi"), site("Chromium", "x.org\nHi")],
       [["mail.x.org", "Hi"], ["x.org", "Hi"]])
