@@ -208,21 +208,24 @@ ShellRoot {
   }
 
   function two() {
-    command.go(["swaymsg", "create_output"], () => waiter.when(() => laid("HEADLESS-2", 8), "a second screen has its bar", () => {
-      same(row("HEADLESS-2"), row("HEADLESS-1"), "a second screen has the same bar")
+    // Named by how many there were before it, in the tests before this one too.
+    const second = () => Quickshell.screens.find(screen => screen.name !== "HEADLESS-1")?.name ?? ""
+    command.go(["swaymsg", "create_output"], () => waiter.when(() => laid(second(), 8), "a second screen has its bar", () => {
+      const other = second()
+      same(row(other), row("HEADLESS-1"), "a second screen has the same bar")
       const shown = bar.slots.filter(slot => slot.widgetId === "disk").map(slot => slot.widget.said.text)
       same([shown, runs()], [["91%", "91%"], 1], "a user's command shows on both, and ran once")
       const on = screen => bar.slotsOf("one").find(slot => slot.screenName === screen).widget
-      bar.focusedScreen = "HEADLESS-2"
+      bar.focusedScreen = other
       bar.openPanel("one")
-      check(on("HEADLESS-2").opened && !on("HEADLESS-1").opened, "a panel opens on the focused screen")
+      check(on(other).opened && !on("HEADLESS-1").opened, "a panel opens on the focused screen")
       bar.focusedScreen = "HEADLESS-1"
-      check(bar.panelOpen("one") && bar.closePanel("one") && !on("HEADLESS-2").opened, "and closes wherever it is open")
+      check(bar.panelOpen("one") && bar.closePanel("one") && !on(other).opened, "and closes wherever it is open")
       ipc(["call", "nova.clock", "refresh"], () => {
         same(bar.copiesOf("nova.clock").map(clock => clock.refreshed), [1, 1], "a new time zone reaches the clock on both")
-        bar.focusedScreen = "HEADLESS-2"
+        bar.focusedScreen = other
         bar.openPanel("one")
-        command.go(["swaymsg", "output HEADLESS-2 unplug"], () =>
+        command.go(["swaymsg", "output " + other + " unplug"], () =>
           waiter.when(() => bar.slots.every(slot => slot.screenName === "HEADLESS-1") && bar.copiesOf("a").length === 1, "and its bar goes with it", finish))
       })
     }))
