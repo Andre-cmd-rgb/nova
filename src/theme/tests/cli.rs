@@ -368,6 +368,20 @@ fn a_power_cut_just_after_a_switch_does_not_lose_the_theme() {
 }
 
 #[test]
+fn a_background_that_cannot_be_put_in_place_leaves_the_theme_too() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    // In the way of the new link, as a full disk is.
+    let way = s.file("home/.local/state/nova/current/background.new/x", "");
+    s.refuses(&["set", "white"], 1, "background.new");
+    assert_eq!(s.ok(&["current"]), "nord\n");
+    assert_eq!(s.switches(), 1);
+    fs::remove_dir_all(way.parent().unwrap()).unwrap();
+    s.ok(&["set", "white"]);
+    assert_eq!(s.ok(&["current"]), "white\n");
+}
+
+#[test]
 fn the_users_theme_files_win_over_novas_and_may_be_links() {
     let s = Sandbox::new();
     // As a dotfile manager has them: links into a folder of its own.

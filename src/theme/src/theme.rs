@@ -15,7 +15,7 @@ use crate::backdrop;
 use crate::background;
 use crate::daylight;
 use crate::error::{bail, Context, Error, Result};
-use crate::fsutil::{self, base64, copy_tree, images_in, replace_symlink, write_atomic};
+use crate::fsutil::{self, base64, copy_tree, images_in, replace_symlinks, write_atomic};
 use crate::palette::Palette;
 use crate::paths::Paths;
 use crate::picker;
@@ -340,10 +340,8 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
 
     fs::create_dir_all(paths.current()).context(paths.current().display())?;
     let before = fs::canonicalize(paths.theme()).unwrap_or_default();
-    replace_symlink(&stage, &paths.theme())?;
-    // Through current/theme, a path outlives the render.
     let (background, _) = background::for_theme(paths, &name);
-    replace_symlink(&background, &paths.background())?;
+    replace_symlinks(&[(&stage, &paths.theme()), (&background, &paths.background())])?;
     let file = fs::canonicalize(&background).unwrap_or_else(|_| background.clone());
 
     let read = |file: &str| base64(&fs::read(stage.join(file)).unwrap_or_default());

@@ -30,11 +30,21 @@ pub fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
 
 /// Points `link` at `target` with one rename.
 pub fn replace_symlink(target: &Path, link: &Path) -> Result<()> {
-    let tmp = sibling(link, ".new");
-    remove_if_present(&tmp).context(tmp.display())?;
-    symlink(target, &tmp)
-        .and_then(|()| fs::rename(&tmp, link))
-        .context(link.display())
+    replace_symlinks(&[(target, link)])
+}
+
+/// Points each link at its target, (target, link), with a rename each. All are
+/// made first: where one cannot be (a full disk), none changes.
+pub fn replace_symlinks(links: &[(&Path, &Path)]) -> Result<()> {
+    for (target, link) in links {
+        let new = sibling(link, ".new");
+        remove_if_present(&new).context(new.display())?;
+        symlink(target, &new).context(link.display())?;
+    }
+    for (_, link) in links {
+        fs::rename(sibling(link, ".new"), link).context(link.display())?;
+    }
+    Ok(())
 }
 
 pub fn remove_if_present(path: &Path) -> io::Result<()> {
