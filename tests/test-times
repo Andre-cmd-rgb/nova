@@ -153,8 +153,8 @@
 0.3 tests/unit/battery/low.bats
 1.1 tests/unit/bluetooth/device.bats
 1.1 tests/unit/bluetooth/power.bats
-0.4 tests/unit/browser/first-run.bats
-0.4 tests/unit/browser/theme.bats
+2 tests/unit/browser/editors.bats
+53 tests/unit/browser/firefox.bats
 8.7 tests/unit/caffeine/caffeine.bats
 28.8 tests/unit/cli/apps-autoupdate.bats
 28.9 tests/unit/cli/apps.bats

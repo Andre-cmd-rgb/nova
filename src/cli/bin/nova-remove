@@ -192,6 +192,9 @@ main() {
   ((${#list[@]})) || { say 'Nova is not installed as a package on this computer.' >&2; exit 1; }
   plan
   agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
+  # Nova's entries in the apps' own lists of themes and extensions, while there
+  # is a Nova to take them out.
+  for app in firefox vscode zed t3code; do "${bin%/bin}/theme.d/$app" || true; done
   login=$(readlink "$screen" || true)
   if ((EUID == 0)); then "$0" --agreed $purge || status=$?; else
     echo
