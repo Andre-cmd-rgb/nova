@@ -130,7 +130,7 @@ touch plan flatpak flatpak.old aur news
 # On the next Qt it crashes at the first panel, on an older one it does not
 # start, and the servers can have one of the two days before the other. Its
 # package names the Qt it was built with; then all of it waits, for what else
-# is built on that Qt comes with it.
+# is built on that Qt comes with it. install.sh looks the same way.
 fit_shell() {
   local qt shell version url built
   read -r qt shell < <(awk '

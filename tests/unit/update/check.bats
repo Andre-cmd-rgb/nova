@@ -151,14 +151,6 @@ ago() { # seconds: the last answer is that old
   [[ $(names system) == *linux-test* ]]
 }
 
-# What the servers have from now on. pacman fetches a list again only when it
-# is newer by a second.
-offer() { # name version
-  package "$COMPUTER/repos/cachyos" "$@"
-  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/$1-$2-any.pkg.tar.gz" >/dev/null
-  touch -d "@$((EPOCHSECONDS + ++offers))" "$COMPUTER/repos/cachyos/cachyos.db.tar.gz"
-}
-
 @test "a Qt the servers have before the Quickshell for it holds the updates back; a patch release does not" {
   # Arch's news are asked with it too.
   stub curl '[[ ${*: -1} != file://* ]] || exec /usr/bin/curl "$@"; exit 1'

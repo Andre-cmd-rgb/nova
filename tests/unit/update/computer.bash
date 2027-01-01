@@ -87,6 +87,14 @@ stub() { # name script
   chmod +x "$BIN/$1"
 }
 
+# What the servers have from now on. pacman fetches a list again only when it
+# is newer by a second.
+offer() { # name version
+  package "$COMPUTER/repos/cachyos" "$@"
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/$1-$2-any.pkg.tar.gz" >/dev/null
+  touch -d "@$((EPOCHSECONDS + ++offers))" "$COMPUTER/repos/cachyos/cachyos.db.tar.gz"
+}
+
 installed() { pacman -Q "$1" | cut -d ' ' -f 2; }
 
 # The power went while `painter` was unpacked, the last of an update: its
