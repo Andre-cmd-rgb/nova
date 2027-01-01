@@ -86,16 +86,19 @@ Item {
       }
     }
 
-    Dropdown {
+    Plate {
       visible: view.greeter.desktops.length > 1
       anchors.horizontalCenter: parent.horizontalCenter
       y: Math.round(parent.height / 2 + Style.space(67) / 2 + Style.space(16))
-      foreground: Commons.Color.lock.text
-      value: view.greeter.desktop ? view.greeter.desktop.id : ""
-      options: view.greeter.desktops.map(desktop => ({ value: desktop.id, label: desktop.name }))
-      onChanged: id => {
-        view.greeter.desktop = view.greeter.desktops.find(desktop => desktop.id === id)
-        lock.focusField()
+
+      Dropdown {
+        foreground: Commons.Color.lock.text
+        value: view.greeter.desktop ? view.greeter.desktop.id : ""
+        options: view.greeter.desktops.map(desktop => ({ value: desktop.id, label: desktop.name }))
+        onChanged: id => {
+          view.greeter.desktop = view.greeter.desktops.find(desktop => desktop.id === id)
+          lock.focusField()
+        }
       }
     }
 

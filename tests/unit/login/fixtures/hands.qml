@@ -33,9 +33,7 @@ ShellRoot {
   }
 
   function window() {
-    for (const child of greeter.children)
-      if (child && child.instances !== undefined) return child.instances[0]
-    return null
+    return greeter.displays.instances[0] ?? null
   }
 
   function view() {

@@ -151,7 +151,10 @@ Scope {
   Idle { act: root.dark; enabled: UPower.onBattery; timeout: IdleTimes.screenOff({}, true) }
   Idle { act: ["systemctl", "suspend"]; enabled: UPower.onBattery; timeout: 900 }
 
+  readonly property alias displays: screens
+
   Variants {
+    id: screens
     model: Quickshell.screens
 
     PanelWindow {
