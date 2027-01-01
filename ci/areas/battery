@@ -3,11 +3,9 @@ src/battery/*
 data/battery/*
 src/shell/plugins/services/battery/*
 src/shell/plugins/settings/BatteryLifeView.qml
-src/shell/plugins/settings/ChargeLimitModel.js
 src/cli/bin/nova-battery-critical
 src/cli/bin/nova-hw-battery
 src/cli/bin/nova-power-profile
 tests/unit/battery/*
 tests/unit/cli/power-profile.bats
 tests/qml/battery*
-tests/qml/charge-limit-*

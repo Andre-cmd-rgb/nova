@@ -23,7 +23,6 @@
 1.2 tests/qml/calendar-window-test.qml
 0.0 tests/qml/calendar-zones-test.qml
 2.2 tests/qml/capture-test.qml
-0.0 tests/qml/charge-limit-test.qml
 0.8 tests/qml/charge-test.qml
 0.1 tests/qml/choice-test.qml
 0.0 tests/qml/clipboard-test.qml
