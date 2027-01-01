@@ -3,7 +3,7 @@
 # nova:summary=Install every update, saying how far it is
 # nova:args=[--json-progress] [--if-running]
 
-# A full system update, then Flatpak's apps, after one password (polkit's).
+# A full system update, then Flatpak's apps, after one password.
 # The work is done by a system unit: ending this, or closing what shows it,
 # stops nothing, and a second run follows the first one's progress.
 #
@@ -48,7 +48,7 @@ if ! running; then
     end failed "Plug in the charger first: the battery is at $battery %, and an update must not be cut off."
   say '{"phase":"password","percent":0,"text":"Waiting for your password"}'
   status=0
-  pkexec /usr/lib/nova/nova-update-system || status=$?
+  nova-as-root /usr/lib/nova/nova-update-system || status=$?
   case $status in
     0) ;;
     126 | 127) end cancelled "The update was not started." ;;

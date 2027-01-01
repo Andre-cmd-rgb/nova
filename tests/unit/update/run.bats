@@ -10,7 +10,7 @@ setup() {
   BIN=$SCRATCH/bin
   export NOVA_UPDATE_RUN=$SCRATCH/run NOVA_SYS=$SCRATCH/sys UNIT=$SCRATCH/unit
   mkdir "$BIN" "$NOVA_UPDATE_RUN"
-  export PATH="$BIN:$PATH"
+  export PATH="$BIN:$REPO_ROOT/src/cli/bin:$PATH" WAYLAND_DISPLAY=test
   stub systemd-ac-power 'exit 0'
   stub systemctl 'case "$*" in
     *is-active*) [[ -e $UNIT ]] ;;
@@ -69,6 +69,19 @@ update() { "$REPO_ROOT/src/update/nova-update-run" "$@"; }
   [ "$(jq -r .phase <<<"${lines[1]}")" = failed ]
   # The unit is gone with its failure: only the journal knows.
   [[ $(jq -r .text <<<"${lines[1]}") == *"journalctl -u nova-update"* ]]
+}
+
+@test "on a text console sudo asks, and without a password there is no update" {
+  unset WAYLAND_DISPLAY
+  stub pkexec 'exit 9'
+  stub sudo '[[ $1 == -v ]] || { [[ $* == "-- /usr/lib/nova/nova-update-system" ]] || exit 9; unit >/dev/null 2>&1 & sleep 0.2; }'
+  run update --json-progress
+  [ "$status" -eq 0 ]
+  [ "${lines[2]}" = "$DONE" ]
+  stub sudo 'exit 1'
+  run update --json-progress
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .phase <<<"${lines[1]}")" = cancelled ]
 }
 
 @test "one that runs is followed from its start, and asks for nothing" {

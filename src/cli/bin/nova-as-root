@@ -1,0 +1,24 @@
+#!/bin/bash
+
+# nova:summary=Run a command as root, asking for the password on the desktop or on a text console
+# nova:args=[<command> [<argument>...]]
+# nova:hidden=true
+
+# polkit asks on a desktop. On a text console its pkexec turns down the right
+# password (polkit 127 and 128, github.com/polkit-org/polkit/issues/686), so
+# there, and over ssh, it is sudo. No password given ends with 126, as pkexec
+# does. Without a command it says which of the two would ask.
+
+set -euo pipefail
+
+ask=pkexec
+[[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]] || ask=sudo
+
+if (($# == 0)); then
+  echo "$ask"
+elif [[ $ask == pkexec ]]; then
+  exec pkexec "$@"
+else
+  sudo -v || exit 126
+  exec sudo -- "$@"
+fi

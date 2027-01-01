@@ -210,3 +210,12 @@ bob:1001:bob" ]
   grep -qx 'StartLimitBurst=3' "$unit"
   grep -qx 'Conflicts=getty@tty1.service kmsconvt@tty1.service' "$unit"
 }
+
+@test "without root it asks for the password, and does nothing where none is given" {
+  ((EUID != 0)) || needs "an account other than root"
+  printf '#!/bin/sh\necho "as root: $*"\nexit 126\n' >"$SCRATCH/bin/nova-as-root"
+  chmod +x "$SCRATCH/bin/nova-as-root"
+  run env -u NOVA_ROOT "$REPO_ROOT/src/cli/bin/nova-login" off
+  [ "$status" -eq 1 ]
+  [ "$output" = "as root: /usr/lib/nova/bin/nova-login off" ]
+}
