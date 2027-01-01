@@ -50,7 +50,7 @@ sudo -u ada sh -c 'mkdir -p ~/.config/foot ~/dotfiles && echo font=mono >~/dotfi
 sudo -u bob sh -c 'mkdir ~/.config && printf "one\ntwo\n" >~/.config/app.conf'
 chmod -R a+rX "$packages" "$here"
 # A package of somebody's own, which needs bluez.
-mkdir -p /tmp/files /tmp/own/usr/share/greetings
+mkdir -p /tmp/files /tmp/way /tmp/own/usr/share/greetings
 echo hello >/tmp/own/usr/share/greetings/hello.txt
 printf '%s\n' 'pkgname = greetings' 'pkgbase = greetings' 'pkgver = 1-1' 'pkgdesc = a test' 'arch = any' \
   'size = 1' 'builddate = 1' 'depend = bluez' >/tmp/own/.PKGINFO
@@ -178,7 +178,6 @@ else
 
   step 'Something of theirs is in the way of what Nova needs: it says what, and leaves it'
   stop=''
-  mkdir /tmp/way
   sed -E 's/greetings/other-shell/; s/^depend = .*/conflict = quickshell/' /tmp/own/.PKGINFO >/tmp/way/.PKGINFO
   bsdtar -C /tmp/way --zstd -cf /tmp/way.pkg.tar.zst .PKGINFO
   pacman -U --noconfirm /tmp/way.pkg.tar.zst >/dev/null
@@ -187,6 +186,24 @@ else
   must pacman -Rn --noconfirm other-shell
   never pacman -Qq nova
   rm -f /var/log/nova-install.log
+  computer >/tmp/after
+  must same_as /tmp/before /tmp/after
+fi
+
+if [[ $how == files ]]; then
+  step "CachyOS has a Qt that its Quickshell is not built for yet: it says so, and changes nothing"
+  mkdir /tmp/early
+  printf '%s\n' 'pkgname = qt6-base' 'pkgbase = qt6-base' 'pkgver = 99.0-1' 'pkgdesc = a test' 'arch = any' >/tmp/way/.PKGINFO
+  bsdtar -C /tmp/way --zstd -cf /tmp/early/qt6-base-99.0-1-any.pkg.tar.zst .PKGINFO
+  repo-add -q /tmp/early/early.db.tar.gz /tmp/early/*.zst
+  cp -a /etc/pacman.conf /tmp/pacman.conf
+  { printf '%s\n' '[early]' 'SigLevel = Never' 'Server = file:///tmp/early'; cat /tmp/pacman.conf; } >/etc/pacman.conf
+  never install early
+  must grep -q 'CachyOS has Qt 99.0, and Quickshell for Qt 6' "$shown/early"
+  never grep -q 'This will' "$shown/early"
+  # As root, which it is on the stick.
+  must grep -qE '^99\.0 6\.[0-9]+$' <(bash -c 'source <(sed "\$d" "$1"); apart' - "$here/install.sh")
+  cp -a /tmp/pacman.conf /etc/pacman.conf
   computer >/tmp/after
   must same_as /tmp/before /tmp/after
 fi

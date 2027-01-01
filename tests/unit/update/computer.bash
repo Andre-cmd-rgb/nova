@@ -73,6 +73,7 @@ take_computer() {
   configure "$COMPUTER"
   mkdir "$SCRATCH/home" "$SCRATCH/sys"
   for name in curl paru yay flatpak systemctl nova-update-restart-needed systemd-ac-power nm-online; do stub "$name" 'exit 1'; done
+  ln -s "$REPO_ROOT/src/cli/bin/nova-written-out" "$BIN/"
   stub ip 'echo "default via 10.0.2.2 dev eth0"'
   export COMPUTER BIN HOME=$SCRATCH/home NOVA_SYS=$SCRATCH/sys NOVA_PACMAN_LOG=$SCRATCH/computer/pacman.log
   export NOVA_MODULES_DIR=$SCRATCH/modules NOVA_NVIDIA_VERSION_FILE=$SCRATCH/nvidia NOVA_UPDATE_RUN=$SCRATCH/run
@@ -84,6 +85,14 @@ take_computer() {
 stub() { # name script
   printf '#!/bin/bash\n%s\n' "$2" >"$BIN/$1"
   chmod +x "$BIN/$1"
+}
+
+# What the servers have from now on. pacman fetches a list again only when it
+# is newer by a second.
+offer() { # name version
+  package "$COMPUTER/repos/cachyos" "$@"
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/$1-$2-any.pkg.tar.gz" >/dev/null
+  touch -d "@$((EPOCHSECONDS + ++offers))" "$COMPUTER/repos/cachyos/cachyos.db.tar.gz"
 }
 
 installed() { pacman -Q "$1" | cut -d ' ' -f 2; }

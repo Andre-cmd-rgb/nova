@@ -19,7 +19,8 @@ setup() {
 "$greeter_session" --client &
 trap "kill $! 2>/dev/null; exit 0" TERM
 while sleep 0.05; do :; done'
-  stub agreety 'echo "$*" >"$SCRATCH/agreety"'
+  # As the real one: what it makes of CachyOS's /etc/issue, then its question.
+  stub agreety 'echo "$*" >"$SCRATCH/agreety"; echo "CachyOS{PRETTY_NAME}"; echo "computer login: " >&2'
   stub systemctl ''
   stub nova-greeter-list 'echo "{\"last\":\"ada\"}"' "$NOVA_LIB"
 }
@@ -100,7 +101,8 @@ ada	wayland-sessions/plasma	1" ]
   [ "$status" -eq 0 ]
   ((SECONDS < 10))
   [ "$(cat "$SCRATCH/agreety")" = '--cmd "$SHELL" -l' ]
-  [[ $output == *"login screen could not start"*"journalctl -b -t nova-greeter"*"nova login off"* ]]
+  [[ $output == *"login screen could not start"*"journalctl -b -t nova-greeter"*"nova login off"*"computer login:"* ]]
+  [[ $output != *PRETTY_NAME* ]]
 }
 
 @test "a cold start off a slow disk, in which all gets on, is waited for" {

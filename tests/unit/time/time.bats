@@ -28,9 +28,9 @@ case $1 in
 esac
 STUB
   # The root half: what it would have timedated do.
-  cat >"$SCRATCH/bin/pkexec" <<'STUB'
+  cat >"$SCRATCH/bin/nova-as-root" <<'STUB'
 #!/bin/bash
-echo "pkexec $*" >>"$CALLS"
+echo "nova-as-root $*" >>"$CALLS"
 [[ -z ${REFUSED:-} ]] && sed -i "s|^Timezone=.*|Timezone=$2|" "$SHOW"
 STUB
   printf '#!/bin/bash\necho "nova-shell $*" >>"$CALLS"\n' >"$SCRATCH/bin/nova-shell"
@@ -78,7 +78,7 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   run time_ zone Europe/Lisbon
   [ "$status" -eq 0 ]
   [ "$output" = "The time zone is Lisbon, Portugal (Europe/Lisbon)." ]
-  grep -qx 'pkexec /usr/lib/nova/nova-time-zone-apply Europe/Lisbon' "$CALLS"
+  grep -qx 'nova-as-root /usr/lib/nova/nova-time-zone-apply Europe/Lisbon' "$CALLS"
   grep -qx 'nova-shell -q nova.clock refresh' "$CALLS"
   [ "$(time_ zone)" = Europe/Lisbon ]
   [ "$(time_ zone automatic)" = off ]
@@ -93,7 +93,7 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
     run time_ zone "$zone"
     [ "$status" -ne 0 ]
   done
-  fails grep -q pkexec "$CALLS"
+  fails grep -q nova-as-root "$CALLS"
   for zone in ../../etc/passwd -h 'Europe/Rome x' ''; do
     run "$REPO_ROOT/data/time/nova-time-zone-apply" "$zone"
     [ "$status" -eq 2 ]
@@ -105,11 +105,11 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   [ "$(time_ zone)" = Europe/Rome ]
   time_ zone automatic on
   time_ zone --automatic Europe/Rome
-  fails grep -q pkexec "$CALLS"
+  fails grep -q nova-as-root "$CALLS"
   # polkit would ask for a password, and nobody is there to type it.
   PKCHECK_STATUS=2 run time_ zone --automatic Europe/Lisbon
   [ "$status" -eq 75 ]
-  fails grep -q 'pkexec\|notify' "$CALLS"
+  fails grep -q 'nova-as-root\|notify' "$CALLS"
   time_ zone --automatic Europe/Lisbon
   grep -q '^notify Time zone changed to Lisbon, Portugal' "$CALLS"
   [ "$(time_ zone automatic)" = on ]

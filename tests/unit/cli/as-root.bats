@@ -7,7 +7,10 @@ load ../test_helper
 setup() {
   setup_scratch
   mkdir "$SCRATCH/bin"
-  export PATH="$SCRATCH/bin:$PATH" CALLS=$SCRATCH/calls
+  export PATH="$SCRATCH/bin:$PATH" CALLS=$SCRATCH/calls NOVA_POLKIT_ACTIONS=$SCRATCH/actions
+  mkdir "$NOVA_POLKIT_ACTIONS"
+  cp "$REPO_ROOT"/data/*/org.nova.*.policy "$NOVA_POLKIT_ACTIONS/"
+  stub pkcheck 'echo "pkcheck $2" >>"$CALLS"; exit "${PKCHECK_STATUS:-0}"'
   stub pkexec 'echo "pkexec $*" >>"$CALLS"; exit 7'
   stub sudo 'echo "sudo $*" >>"$CALLS"; [[ $1 == -v ]] || exit 7'
 }
@@ -35,6 +38,14 @@ as_root() { "$REPO_ROOT/src/cli/bin/nova-as-root" "$@"; }
   [ "$(cat "$CALLS")" = $'sudo -v\nsudo -- true two words' ]
   run as_root
   [ "$output" = sudo ]
+}
+
+@test "what the person at the computer may do without a password asks for none on a text console, and over ssh sudo does" {
+  run as_root /usr/lib/nova/nova-battery-critical-apply
+  [ "$(cat "$CALLS")" = $'pkcheck org.nova.battery-critical\npkexec /usr/lib/nova/nova-battery-critical-apply' ]
+  rm "$CALLS"
+  PKCHECK_STATUS=2 run as_root /usr/lib/nova/nova-locale-apply it_IT.UTF-8
+  [ "$(cat "$CALLS")" = $'pkcheck org.nova.locale\nsudo -v\nsudo -- /usr/lib/nova/nova-locale-apply it_IT.UTF-8' ]
 }
 
 @test "without the password nothing runs, and it ends as pkexec does" {

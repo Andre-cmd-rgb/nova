@@ -51,13 +51,51 @@ look() { "$REPO_ROOT/src/update/nova-snapshots"; }
   [ "$(grep -cx 'This is a snapshot of the system' "$SCRATCH/sent")" -eq 1 ]
   sed -n '/^--buttons$/,$p' "$SCRATCH/sent" | sed 1d >"$SCRATCH/buttons"
   [ "$(jq -r '[.[].says] | join(" ")' "$SCRATCH/buttons")" = 'Restore now Restart' ]
-  [ "$(jq -r '.[1].argv | join(" ")' "$SCRATCH/buttons")" = nova-system-reboot ]
-  # What the button runs, in its terminal: no second one is opened.
-  stub limine-snapper-restore 'echo "restore in $XDG_SESSION_TYPE" >"$SCRATCH/restored"'
+  # What the buttons run: the restart after either starts the system itself.
+  stub pkexec 'echo "$*" >>"$SCRATCH/did"'
+  stub limine-snapper-restore 'echo "restore in $XDG_SESSION_TYPE" >>"$SCRATCH/did"'
+  stub nova-system-reboot 'echo restart >>"$SCRATCH/did"'
   mapfile -t argv < <(jq -r '.[0].argv[]' "$SCRATCH/buttons")
   [ "${argv[0]}" = nova-launch-tui ]
+  # In its terminal: no second one is opened.
   XDG_SESSION_TYPE=wayland "${argv[@]:2}" </dev/null || true
-  [ "$(cat "$SCRATCH/restored")" = "restore in tty" ]
+  [ "$(cat "$SCRATCH/did")" = $'/usr/lib/nova/nova-leave-snapshot\nrestore in tty' ]
+  rm "$SCRATCH/did"
+  mapfile -t argv < <(jq -r '.[1].argv[]' "$SCRATCH/buttons")
+  "${argv[@]}"
+  [ "$(cat "$SCRATCH/did")" = $'/usr/lib/nova/nova-leave-snapshot\nrestart' ]
+}
+
+@test "what Limine starts next is the system itself, and not the snapshot it was left in" {
+  local efivars=$SCRATCH/efivars last
+  last=$efivars/LimineLastBootedEntry-03884334-1756-4978-9c8c-86fb8998b4ea
+  sed "s,/sys/firmware/efi/efivars,$efivars,; s,PATH=/usr/bin,PATH=$BIN:/usr/bin," "$REPO_ROOT/src/update/nova-leave-snapshot" >"$SCRATCH/leave"
+  chmod +x "$SCRATCH/leave"
+  stub chattr 'echo "$1 ${2##*/}" >>"$CALLS"'
+  # A computer that starts without UEFI has none, one without Limine not this one.
+  "$SCRATCH/leave"
+  mkdir "$efivars"
+  "$SCRATCH/leave"
+  [ -z "$(ls "$efivars")" ]
+  # Four bytes of attributes, then the path of the entry, as Limine writes it.
+  printf '\7\0\0\0CachyOS/linux-cachyos\0' >"$SCRATCH/itself"
+  printf '\7\0\0\0CachyOS/Snapshots/9  │ 2027-01-01 21:42:04/linux-cachyos\0' >"$last"
+  "$SCRATCH/leave"
+  cmp "$last" "$SCRATCH/itself"
+  [ "$(cat "$CALLS")" = "-i ${last##*/}"$'\n'"+i ${last##*/}" ]
+  printf '\7\0\0\0CachyOS/Snapshots/9 │ a\\/b/linux-cachyos\0' >"$last"
+  "$SCRATCH/leave"
+  cmp "$last" "$SCRATCH/itself"
+  # Anything else is not even written.
+  printf '\7\0\0\0Others/Windows\0' >"$last"
+  cp "$last" "$SCRATCH/windows"
+  : >"$CALLS"
+  "$SCRATCH/leave"
+  cmp "$last" "$SCRATCH/windows"
+  [ ! -s "$CALLS" ]
+  # It takes nothing from who calls it.
+  run "$SCRATCH/leave" "$last"
+  [ "$status" -eq 2 ]
 }
 
 @test "as the session starts, it speaks once there is something that waits for the shell" {

@@ -55,7 +55,7 @@ LIVES = [(re.compile(pattern), why) for pattern, why in [
     (r"^/var/lib/(logrotate|plymouth|man-db|PackageKit|fwupd|flatpak/.*lock|geoclue|rpcbind|bluetooth|alsa|cups|snapper|limine.*|private|machines|portables|lastlog|logind|dbus|plocate|pkgfile|cachyos.*|systemd-.*)(/|$)", "services' own"),
     (r"^/var/lib/(sddm|plasmalogin|greetd|gdm)(/|$)", "the login screens' memory of who came last"),
     (r"^/usr/(share|lib)/.*(\.cache|mimeinfo\.cache|gschemas\.compiled|loaders\.cache|mime/.*|info/dir|fonts\.(dir|scale))$", "made again from what is installed"),
-    (r"^/usr/share/(vulkan|glib-2.0)$|__pycache__", "made again from what is installed"),
+    (r"^/usr/share/(vulkan|glib-2.0)$|__pycache__|^/usr/lib/modules/[^/]+/modules\.", "made again from what is installed"),
     (r"^/root/\.(gnupg|local|config|bash_history|lesshst)(/|$)", "root's own"),
 ]]
 
@@ -67,7 +67,7 @@ HOME_LIVES = [(re.compile(rf"^/home/{USER}/" + pattern), why) for pattern, why i
     (r"\.local/state/wireplumber(/|$)", "the sound server's memory"),
     (r"\.local/share/(hyprland|sddm)(/|$)", "Hyprland's and the login screen's own"),
     (r"\.config/cachyos(/|$|-hello\.json$)", "CachyOS's welcome, which starts in every desktop"),
-    (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc)$", "Plasma's memory"),
+    (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc(\.lock)?)$", "Plasma's memory"),
     (r"\.config/dolphinrc$|\.local/share/(dolphin|baloo|user-places\.xbel.*)(/|$)|\.local/state/dolphinstaterc$", "KDE's file manager's own, opened in Nova"),
     (r"\.config/konsolesshconfig(\.lock)?$", "Konsole's own, made by Plasma when it looks for its profiles"),
     (r"\.config/ibus(/|$)|\.local/share/(gnome-shell|icc)(/|$)", "GNOME's memory"),
@@ -163,7 +163,8 @@ class Computer(VM):
         files = f"/run/vm/packages/{packages}/*.zst".replace("//", "/")
         begun = time.time()
         done = self.console(f"bash /run/vm/install.sh --yes --package {files}")
-        time.sleep(2)
+        self.wait(f"pgrep -t tty4 -x sudo || test -s {done}", 120, "the question for the password")
+        time.sleep(1)
         self.type(PASSWORD + "\n")
         if not wait:
             return done
@@ -297,14 +298,27 @@ class Computer(VM):
             self.check(f"{when}: no errors from Hyprland", "\n".join(line for line in log.splitlines() if re.match(r"\W*(ERR|CRIT)", line) and not HYPRLAND_NOISE.search(line)))
         self.mark()
 
+    def renewed(self, before, after):
+        """The packages CachyOS had a newer version of meanwhile, which came along with Nova or its
+        update, and whether a file is theirs alone and as they brought it, both by pacman's word."""
+        packages = {name for name, version in after["versions"].items() if before["versions"].get(name, version) != version}
+        said = self.run(f"LC_ALL=C pacman -Qkk {' '.join(sorted(packages))} 2>&1", 300, check=False) if packages else ""
+        altered = set(re.findall(r"^(?:warning|backup file): [^:]+: (/.*) \([^()]*\)$", said, re.M))
+
+        def theirs(path):
+            owners = {*before["owners"].get(path, ()), *after["owners"].get(path, ())}
+            return bool(owners) and owners <= packages and path not in altered
+        return sorted(packages), theirs
+
     def compare(self, what, before, after, kept=(), includes=False):
         """Two states of the whole computer. includes: a line that names a file
         which is there only while Nova runs may have come to a file."""
         lives = LIVES + HOME_LIVES + [(re.compile(pattern), "Nova's to keep") for pattern in kept]
-        changed, details, fine = {}, [], []
+        packages, theirs = self.renewed(before, after)
+        changed, details, fine = {}, [f"renewed {name}   {before['versions'][name]} => {after['versions'][name]}" for name in packages], []
         old, new = before["files"], after["files"]
         for path in sorted(old.keys() | new.keys()):
-            if old.get(path) == new.get(path) or any(rule.search(path) for rule, _ in lives):
+            if old.get(path) == new.get(path) or any(rule.search(path) for rule, _ in lives) or theirs(path):
                 continue
             said = [state["texts"].get(path, "").split() for state in (before, after)]
             if all(said) and said[0] == said[1]:

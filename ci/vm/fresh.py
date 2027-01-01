@@ -1,6 +1,6 @@
 """An empty computer, all the way: CachyOS's stick, its installer with no
-desktop, Nova, the first start. Once with Nova put on from the stick, once
-from the text login that CachyOS starts with."""
+desktop, Nova, the first start. Once with Nova put on from the stick, and on
+through the first hour; once from the text login that CachyOS starts with."""
 import importlib.machinery
 import importlib.util
 import json
@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from computer import PASSWORD, USER, Failed
-from first_hour import close_all, menu, opened
+from first_hour import close_all, hour, menu, opened, stage
 from login import GREETER
 
 DISK = "violet"  # the encrypted disk's own password
@@ -46,14 +46,30 @@ def first_start(vm, name):
     vm.check("nova doctor finds nothing wrong", vm.me("nova doctor --json | jq -r '.problems[] | \"\\(.title): \\(.detail)\"'", check=False))
     vm.well("at the first login")
     vm.text(f"start-{name}.txt", vm.run("systemd-analyze; systemd-analyze critical-chain nova-login.service; systemd-analyze blame | head -30", check=False))
-    vm.press("Close window")
-    vm.press("Terminal")
-    time.sleep(4)
-    vm.shot("the first terminal")
+
+
+def power_on(vm):
+    """From the button to the login screen, with the disk's password on the way."""
+    vm.start()
+    begun = time.time()
+    time.sleep(20)  # a key pressed in the boot menu would stop it there
+    for _ in range(10):
+        vm.shot("the disk's password", still=False)
+        vm.type(DISK + "\n")
+        try:
+            vm.booted(10)
+            break
+        except Failed as error:
+            last = error
+    else:
+        raise last
+    vm.wait(GREETER, 60, "the login screen")
+    print(f"from power on to the login screen: {time.time() - begun:.0f} s", flush=True)
 
 
 def stick(vm):
-    """CachyOS's stick, its installer, and the one command before the restart."""
+    """CachyOS's stick, its installer, and the one command before the restart;
+    then the first hour, on that very disk, and the next morning."""
     base = maker()
     vm.pull_the_plug()
     work = pathlib.Path(tempfile.mkdtemp())  # not among the pictures, which are kept
@@ -99,27 +115,25 @@ def stick(vm):
     vm.off()
 
     vm.iso, vm.memory = None, "6G"
-    vm.start()
-    begun = time.time()
-    time.sleep(20)  # a key pressed in the boot menu would stop it there
-    for _ in range(10):
-        vm.shot("the disk's password", still=False)
-        vm.type(DISK + "\n")
-        try:
-            vm.booted(10)
-            break
-        except Failed as error:
-            last = error
-    else:
-        raise last
-    vm.wait(GREETER, 60, "the login screen")
-    print(f"from power on to the login screen: {time.time() - begun:.0f} s", flush=True)
+    power_on(vm)
     told(vm, "stick")
+    stage(vm)
     first_start(vm, "stick")
     keys = vm.me("hyprctl -j getoption input:kb_layout | jq -r .str")
     vm.check("the keys are those chosen in CachyOS's installer", "" if keys.strip() == "pt" else keys)
     vm.check("a snapshot from before Nova is there", "" if vm.ok("snapper --csvout list --columns type | grep -x pre") else vm.run("snapper list"))
     vm.check("its packages are whole", vm.run("pacman -Dk | grep -v '^No'; pacman -Qkq nova nova-wallpapers nova-keyring", check=False))
+
+    vm.cable(False)
+    hour(vm)
+    looks = "readlink -f ~/.local/state/nova/current/background; nova theme current"
+    used = vm.me(looks)
+    vm.off()
+    power_on(vm)
+    vm.log_in(picture="login screen the next morning")
+    vm.shot("the desktop the next morning")
+    vm.check("it looks as it was left", "" if vm.me(looks) == used else f"{used} => {vm.me(looks)}")
+    vm.well("the next morning")
 
 
 def unpacked(vm):
@@ -176,6 +190,10 @@ def text(vm):
     print(f"from the command to the login screen: {time.time() - begun:.0f} s", flush=True)
     told(vm, "text")
     first_start(vm, "text")
+    vm.press("Close window")
+    vm.press("Terminal")
+    time.sleep(4)
+    vm.shot("the first terminal")
     vm.log_out()
     vm.reboot()
     vm.log_in()

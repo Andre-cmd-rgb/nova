@@ -16,7 +16,7 @@ setup() {
       fi
       if [[ -n ${DEPENDENCY_ERROR:-} ]]; then echo "$DEPENDENCY_ERROR" >&2; exit 1; fi ;;
   esac'
-  stub pkexec 'if [[ -n ${REMOVE_ERROR:-} ]]; then echo "$REMOVE_ERROR" >&2; exit "${REMOVE_CODE:-1}"; fi'
+  stub nova-as-root 'if [[ -n ${REMOVE_ERROR:-} ]]; then echo "$REMOVE_ERROR" >&2; exit "${REMOVE_CODE:-1}"; fi'
   stub nova-notification-send ':'
   stub update-desktop-database ':'
   stub flatpak 'case $1 in
@@ -34,28 +34,28 @@ stub() {
 @test "launcher removal checks dependencies before one polkit removal and reports success" {
   run "$remove" editor 'Text Editor'
   [ "$status" -eq 0 ]
-  [[ $(cat "$CALLS") == *'pacman -Rs --print --print-format %n -- editor'*'pkexec pacman -Rns --noconfirm -- editor'*'nova-notification-send Removed Text Editor'* ]]
-  [ "$(grep -c '^pkexec ' "$CALLS")" -eq 1 ]
+  [[ $(cat "$CALLS") == *'pacman -Rs --print --print-format %n -- editor'*'nova-as-root pacman -Rns --noconfirm -- editor'*'nova-notification-send Removed Text Editor'* ]]
+  [ "$(grep -c '^nova-as-root ' "$CALLS")" -eq 1 ]
 }
 
 @test "Nova and its required packages cannot be removed" {
   OWNER=nova run "$remove" editor
   [ "$status" -eq 1 ]
   [[ $(cat "$CALLS") == *'part of Nova'* ]]
-  fails grep -qE '^pkexec ' "$CALLS"
+  fails grep -qE '^nova-as-root ' "$CALLS"
   OWNER=nova-keyring run "$remove" editor
   [ "$status" -eq 1 ]
   DEPENDENCY_ERROR="error: removing editor breaks dependency 'editor' required by nova" run "$remove" editor
   [ "$status" -eq 1 ]
   [[ $(cat "$CALLS") == *'Needed by nova.'* ]]
-  fails grep -qE '^pkexec ' "$CALLS"
+  fails grep -qE '^nova-as-root ' "$CALLS"
 }
 
 @test "another app needing a package refuses removal and explains why" {
   DEPENDENCY_ERROR=$'error: failed to prepare transaction (could not satisfy dependencies)\n:: removing editor breaks dependency \'editor<3\' required by another-app\n:: removing editor breaks dependency \'editor\' required by a-third' run "$remove" editor
   [ "$status" -eq 1 ]
   [[ $(cat "$CALLS") == *'Could not remove editor Needed by a-third, another-app. Remove that first.'* ]]
-  fails grep -qE '^pkexec ' "$CALLS"
+  fails grep -qE '^nova-as-root ' "$CALLS"
 }
 
 @test "what pacman stopped at is reported, and a password not accepted; closing its question is not" {
@@ -71,11 +71,11 @@ stub() {
   fails grep -q '^nova-notification-send ' "$CALLS"
 }
 
-@test "user and system flatpaks use their own scope without pkexec" {
+@test "user and system flatpaks use their own scope without nova-as-root" {
   OWNER='' FLATPAK_SCOPE=--user run "$remove" editor
   [ "$status" -eq 0 ]
   [[ $(cat "$CALLS") == *'flatpak uninstall --user -y -- editor'* ]]
-  fails grep -qE '^pkexec ' "$CALLS"
+  fails grep -qE '^nova-as-root ' "$CALLS"
   OWNER='' FLATPAK_SCOPE=--system run "$remove" editor
   [ "$status" -eq 0 ]
   [[ $(cat "$CALLS") == *'flatpak uninstall --system -y -- editor'* ]]
@@ -86,7 +86,7 @@ stub() {
   run "$remove" editor
   [ "$status" -eq 0 ]
   [ ! -e "$XDG_DATA_HOME/applications/editor.desktop" ]
-  fails grep -qE '^pkexec |^pacman |^flatpak ' "$CALLS"
+  fails grep -qE '^nova-as-root |^pacman |^flatpak ' "$CALLS"
   OWNER='' run "$remove" editor
   [ "$status" -eq 1 ]
   [ -f "$XDG_DATA_DIRS/applications/editor.desktop" ]

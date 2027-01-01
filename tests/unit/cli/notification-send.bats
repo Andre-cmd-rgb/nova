@@ -181,6 +181,14 @@ commands() { cat "$CALLS.file"; }
   [ -z "$(ls -A "$FOLDER")" ]
 }
 
+@test "with no desktop to show it, it is said on the terminal, and that is no failure" {
+  touch "$CALLS.fail"
+  run script -qec "'$REPO_ROOT/src/cli/bin/nova-notification-send' -p -g x -- 'Audio restarted' 'All of it'" /dev/null
+  [ "$status" -eq 0 ]
+  [ "$(tr -d '\r' <<<"$output")" = $'Audio restarted\nAll of it\n0' ]
+  [ -z "$(ls -A "$FOLDER")" ]
+}
+
 @test "without a runtime folder: a notification goes as anyone's, and one with a command not at all" {
   unset XDG_RUNTIME_DIR
   send 'Head'

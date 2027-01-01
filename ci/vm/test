@@ -8,7 +8,8 @@
   hyprland   beside a stock Hyprland with CachyOS's settings, then removed
   plasma     beside KDE Plasma, which must not notice, then removed
   gnome      beside GNOME, likewise
-  stick      an empty disk: CachyOS's own stick and installer, Nova from there, the first start
+  stick      the whole way of a new computer: CachyOS's own stick and installer, Nova from there,
+             the first start, the first hour (first_hour.py), and the next morning
   text       a CachyOS with no desktop, from its text login to the first desktop, with no restart
   both       Plasma and Nova in turn, five times, with apps signed in in both
   update     the packages before these, with the installer stopped half way by hand
@@ -21,6 +22,7 @@
   first-hour  a CachyOS with no desktop, and what anybody does first with a new computer (first_hour.py)
   accidents  on a computer in use: the plug pulled in the middle of the installer and
              of an update, a full disk, a shell that cannot start, and back to a snapshot
+  console    Nova's commands on a text console, `nova update` too, and over ssh
   snapshots  back to those from before and after an update, and one made the system again
   screens, places, more
              odd screens, and odd places to live (odd.py)
@@ -34,6 +36,7 @@ import time
 import apps
 import beside as in_turn
 import computer
+import console
 import day
 import first_hour
 import fresh
@@ -364,6 +367,8 @@ def beside(vm, session, name, log_out):
     # A desktop's first start writes its settings, and its second some more.
     other_desktop(vm, session, name, log_out)
     alone = other_desktop(vm, session, name, log_out)
+    # CachyOS has a newer nano by the time Nova comes, with another file in it.
+    vm.run(AGE + "nano; echo >>/usr/share/nano/c.nanorc")
     before, login = vm.state("computer"), vm.login_screen()
     vm.install(picture=False)
     vm.check("the login screen is still the one it was", "" if vm.login_screen() == login else vm.login_screen())
@@ -794,17 +799,16 @@ def snapshots(vm):
     now = vm.run(BOOT)
     vm.check("the boot partition is as it was", "" if now == boot else "\n".join(sorted(set(now.splitlines()) ^ set(boot.splitlines()))))
 
-    vm.press("Notifications")
-    time.sleep(1)
-    vm.key("right")
-    vm.shot("restore now")
-    vm.key("enter")
+    button(vm, "restore now", 1)
     opens(vm, 1, "a terminal")
     vm.still(20)
     vm.type(PASSWORD + "\n")
     time.sleep(8)
     vm.shot("whether to restore it")
     vm.type("r\n")
+    time.sleep(3)
+    vm.shot("a name for the system as it was")
+    vm.type("\n")
     time.sleep(15)
     vm.shot("whether to restart")
     vm.type("y\n")
@@ -818,8 +822,30 @@ def snapshots(vm):
     updated(vm)
     close_all(vm)
     newer_kernel(vm, older)
-    vm.check("every snapshot in the boot menu has its kernel's modules still", vm.run(IN_THE_MENU))
+    # The system as it was before the restore is one of them now, and its modules were moved away above.
+    spoiled = vm.run("grep -l 'backup before restore' /.snapshots/*/info.xml | cut -d/ -f3").strip()
+    others = [line for line in vm.run(IN_THE_MENU).splitlines() if not line.startswith(f"{spoiled}:")]
+    vm.check("every other snapshot in the boot menu has its kernel's modules still", "\n".join(others))
     vm.well("after the next update")
+
+    boot_menu(vm)
+    for key in ("down", "enter", "down", "enter", "down"):
+        vm.key(key, 0.7)
+    in_a_snapshot(vm, newer)
+    button(vm, "restart", 2)
+    vm.booted()
+    runs = vm.run("cat /proc/cmdline")
+    vm.check("the notice's Restart starts the system itself", "" if ".snapshots" not in runs else runs)
+
+
+def button(vm, name, number):
+    """Presses one of the notice's, from the list of them."""
+    vm.press("Notifications")
+    time.sleep(1)
+    for _ in range(number):
+        vm.key("right", 0.5)
+    vm.shot(name)
+    vm.key("enter")
 
 
 # Limine's own memory aside.
@@ -859,7 +885,8 @@ TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": (
          "update": ("bare", update), "login": ("bare", login.login), "first-hour": ("bare", first_hour.first_hour),
          "morning": ("bare", day.day(day.MORNING)), "evening": ("bare", day.day(day.EVENING)),
          "morning-kde": ("kde", day.day(day.MORNING)), "evening-kde": ("kde", day.day(day.EVENING)),
-         "accidents": ("bare", accidents), "snapshots": ("bare", snapshots), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
+         "accidents": ("bare", accidents), "snapshots": ("bare", snapshots),
+         "console": ("bare", console.console), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
          "more": ("bare", odd.more), "pictures": ("bare", pictures)}
 
 if __name__ == "__main__":
