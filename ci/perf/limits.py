@@ -8,8 +8,9 @@ def nova(rows):
 
 
 def wakes(still):
-    """Times a second any thread of Nova's was woken."""
-    return sum(row["times"] for row in nova(still["wakes"])) / still["seconds"]
+    """Times a second any thread of Nova's was woken; but for nova-sessiond's watch for a full
+    processor, which the other computers on this runner fill."""
+    return sum(row["times"] for row in nova(still["wakes"]) if row["thread"] != "batch-jobs") / still["seconds"]
 
 
 def megabytes(rows):
@@ -33,7 +34,7 @@ LIMITS = [
     ("Settings drawn, from the ask, the first time", "ms", 1500, "the largest window there is",
      lambda found: found["hands"]["open"]["settings"]["first"]),
     ("Theme on everywhere", "s", 4, "the slowest of three; every app is told at once",
-     lambda found: max(row["done"] for row in found["hands"]["theme"])),
+     lambda found: max(found["hands"]["theme"])),
     ("Nova's memory after login", "MB", 250, "the shell and all its helpers",
      lambda found: megabytes(found["hands"]["memory"]["start"])),
     ("Nova's memory once all was opened", "MB", 320, "what Qt keeps of windows made once",

@@ -51,7 +51,7 @@ def write(found, file):
 
     opens = found["hands"]["open"]
     parts += ["\n## From the key to the first frame, ms\n",
-              table(["", "first", "again"], [[name, number(row["first"]), number(row["again"])] for name, row in opens.items()])]
+              table(["", "first", "again", "MB kept by 18 more"], [[name, *map(number, row.values())] for name, row in opens.items()])]
 
     parts.append("\n## Memory, MB\n")
     steps = found["hands"]["memory"]
