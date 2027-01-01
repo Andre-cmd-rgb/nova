@@ -815,13 +815,14 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
         "sam@example.org",
     ));
     // The browser: it opens the address, and Google's page (the fake's)
-    // signs in at once and sends it back to this computer with a code.
+    // signs in at once and sends it back to this computer with a code. First
+    // it connects once and says nothing, as Chrome keeps a spare connection.
     let asked = pc.dir.join("asked.txt");
     let browser = pc.dir.join("bin/xdg-open");
     runnable(
         &browser,
         &format!(
-            "#!/bin/sh\nprintf '%s' \"$1\" > '{}'\ncurl --silent --location --max-time 30 --output /dev/null \"$1\"\n",
+            "#!/bin/bash\nprintf '%s' \"$1\" > '{}'\nport=${{1#*127.0.0.1%3A}}\nexec 3<>\"/dev/tcp/127.0.0.1/${{port%%[!0-9]*}}\"\ncurl --silent --location --max-time 30 --output /dev/null \"$1\"\n",
             asked.display()
         ),
     );
@@ -829,7 +830,13 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
     pc.set_env("NOVA_CALENDAR_GOOGLE_AUTH", &format!("{url}auth"));
     pc.set_env("NOVA_CALENDAR_GOOGLE_TOKEN", &format!("{url}token"));
     pc.set_env("NOVA_CALENDAR_GOOGLE_CALDAV", &url);
+    let start = Instant::now();
     let done = pc.run(&["add"], Some(&request(&[("type", "google")])));
+    let took = start.elapsed().as_secs_f64();
+    pc.check(
+        took < 6.0,
+        format!("a connection that says nothing does not hold the sign-in up ({took:.1}s)"),
+    );
     let address = fs::read_to_string(&asked).unwrap_or_default();
     let query: BTreeMap<String, String> =
         url::decode(address.split_once('?').map_or("", |(_, q)| q))
