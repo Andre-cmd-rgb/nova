@@ -137,7 +137,6 @@ def ready(vm, packages, in_plasma=None):
     vm.run("pacman -Syu --noconfirm --needed " + packages, 900)
     vm.install(picture=False)
     vm.run("timedatectl set-ntp false; date -s 10:24")
-    put(vm, ".config/nova/hypr/monitors.lua", scenes.MONITOR)
     for name, said in scenes.DOCUMENTS.items():
         put(vm, f"Documents/{name}", said)
     (vm.share / "ticket.svg").write_text(TICKET)
@@ -156,6 +155,7 @@ def ready(vm, packages, in_plasma=None):
     time.sleep(3)
     see(vm, "first login")
     close_all(vm)
+    scenes.sharp(vm)
 
 
 def apps(vm):
