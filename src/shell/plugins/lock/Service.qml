@@ -919,7 +919,7 @@ Item {
     }
 
     // Something lit a screen under the lock that was no key or touch (the
-    // lid opened: nova caffeine open): every screen comes on, and the time
+    // lid opened: nova-system-lid opened): every screen comes on, and the time
     // to dark starts again, which nothing else would start.
     function wake(): string {
       if (service.wanted) service.wake()

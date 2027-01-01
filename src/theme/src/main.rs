@@ -108,8 +108,6 @@ fn run(args: &[&str]) -> Result<()> {
         ["color", rest @ ..] => color(rest),
         ["wallpaper", "--design", design, rest @ ..] => wallpaper(design, rest),
         ["wallpaper", rest @ ..] => wallpaper("stepped", rest),
-        // Until nova-sessiond and nova-monitor stop asking.
-        ["sharpen", ..] => Ok(()),
         _ => on_paths(&Paths::from_env()?, args),
     }
 }

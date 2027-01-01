@@ -10,7 +10,6 @@ data/systemd/*
 data/mime/*
 data/skel/*
 src/session/launch/*
-src/session/xwayland/*
 src/cli/bin/nova-session-*
 src/cli/bin/nova-launch-*
 src/cli/bin/nova-cmd-*

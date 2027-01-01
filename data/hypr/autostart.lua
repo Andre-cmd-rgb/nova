@@ -28,6 +28,5 @@ hl.on("hyprland.start", function()
   -- The theme again if an update changed what it is made from, so that the
   -- shell starts in it; never for long, as a hook of yours may hang.
   hl.exec_cmd("timeout -k 2 15 nova-theme refresh; exec nova-launch-shell")
-  hl.exec_cmd("nova-caffeine reconcile")
   hl.exec_cmd("sleep 2 && nova-hook post-boot")
 end)

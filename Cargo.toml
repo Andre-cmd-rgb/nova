@@ -1,7 +1,7 @@
 # Nova's Rust components. One lock file and one target/ for all of them.
 [workspace]
 resolver = "2"
-members = ["src/theme", "src/calendar", "src/apps", "src/sd", "src/session/daemon", "src/session/launch", "src/session/xwayland", "src/preview", "src/account", "src/shell/alloc", "src/shell/app-library", "src/shell/ipc", "src/shell/clipboard", "src/dictation", "src/battery"]
+members = ["src/theme", "src/calendar", "src/apps", "src/sd", "src/session/daemon", "src/session/launch", "src/preview", "src/account", "src/shell/alloc", "src/shell/app-library", "src/shell/ipc", "src/shell/clipboard", "src/dictation", "src/battery"]
 
 [profile.release]
 opt-level = "s"

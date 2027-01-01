@@ -34,9 +34,8 @@ if [[ $other_on == true ]] && nova-hw-clamshell; then
 elif [[ -f $flag ]]; then
   rm -f "$flag"
   hyprctl reload >/dev/null
-  # Undocked with the lid still shut: it did not move, so Hyprland's lid bind
-  # never fires, and the computer would stay up in a bag, its panel lit. So
-  # this is the lid shutting now.
-  if nova-hw-laptop-closed; then exec nova-caffeine close; fi
+  # Undocked with the lid still shut: the panel stays dark, and nova-sessiond
+  # has nova-system-lid do what a shut lid calls for.
+  if nova-hw-laptop-closed; then exit 0; fi
   [[ -z $panel ]] || hyprctl dispatch "hl.dsp.dpms({ action = \"enable\", monitor = \"$panel\" })" >/dev/null
 fi

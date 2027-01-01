@@ -96,17 +96,13 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   [ "$(cat "$CALLS")" = "hyprctl monitors all -j" ]
 }
 
-@test "clamshell: undocked with the lid still shut, the panel is not lit: it is the lid shutting now" {
-  # An update or Caffeine holding the lid keeps logind from sleeping, and the
-  # lid did not move, so no bind runs: the pass runs the lid bind's command.
-  stub nova-caffeine
+@test "clamshell: undocked with the lid still shut, the panel is not lit" {
   write_file "$toggles/internal-monitor-clamshell.lua" "$panel_rule"$'\n'
   displays "$(display eDP-1 2 off)"
   lid closed
   clamshell
   [ "$status" -eq 0 ]
   [ ! -e "$toggles/internal-monitor-clamshell.lua" ]
-  grep -qx "nova-caffeine close" "$CALLS"
   fails grep -q 'action = "enable"' "$CALLS"
 }
 

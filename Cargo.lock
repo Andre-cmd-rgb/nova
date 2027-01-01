@@ -85,9 +85,3 @@ dependencies = [
  "nova-sd",
 ]
 
-[[package]]
-name = "nova-xwayland"
-version = "1.0.0"
-dependencies = [
- "nova-sd",
-]

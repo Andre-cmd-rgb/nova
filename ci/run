@@ -52,15 +52,22 @@ install_all() {
   cp -a out/cursor/. out/wallpapers/. "$root"
 }
 
-lint() { ci/areas.py check; make -s -k -j4 --output-sync lint; }
+# Nothing here counts on set -e: bash has it off in what `area` attempts.
+lint() {
+  local bad=0
+  ci/areas.py check || bad=1
+  make -s -k -j4 --output-sync lint || bad=1
+  return "$bad"
+}
 
 rust() {
-  local crates=() crate
+  local crates=() crate bad=0
   for crate; do crates+=(-p "$crate"); done
   ((${#crates[@]})) || crates=(--workspace)
-  cargo fmt --check
-  cargo clippy --locked "${crates[@]}" --all-targets -- -D warnings
-  cargo test --locked "${crates[@]}"
+  cargo fmt --check || bad=1
+  cargo clippy --locked "${crates[@]}" --all-targets -- -D warnings || bad=1
+  cargo test --locked "${crates[@]}" || bad=1
+  return "$bad"
 }
 
 bats_files() {
@@ -90,8 +97,8 @@ qml() {
 windows() { tools/qml-smoke --root "$root" --shots "$shots/windows"; }
 
 session() {
-  sudo install -Dm644 -t /etc/pam.d "$root"/etc/pam.d/nova-lock-password
-  tools/shell-smoke --root "$root" --shots "$shots/session"
+  sudo install -Dm644 -t /etc/pam.d "$root"/etc/pam.d/nova-lock-password &&
+    tools/shell-smoke --root "$root" --shots "$shots/session"
 }
 
 # One branch's part: that it kept to its area's files, then the lints and the

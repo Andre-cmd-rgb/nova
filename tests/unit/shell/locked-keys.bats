@@ -27,8 +27,6 @@ SAFE=(
   'nova-toggle-touchpad on'
   'nova-toggle-touchpad off'
   'eject'                           # the tray of a drive
-  'nova-caffeine close'             # the lid shut: locks, or sleeps
-  'nova-caffeine open'              # the lid opened: the displays
   'nova-power-button press'         # opens nothing while locked: it asks the lock
 )
 

@@ -61,7 +61,3 @@ nova.bind("SUPER + CTRL + L", "Lock screen", "nova-system-lock", { id = "lock-sc
 
 -- What Settings says it does; behind the lock, nothing but the sleep.
 nova.bind("XF86PowerOff", "Power button", "nova-power-button press", { id = "power-button", locked = true })
-
--- The lid, through nova-caffeine, which keeps the computer on while it is on.
-nova.bind("switch:on:Lid Switch", nil, "nova-caffeine close", { locked = true })
-nova.bind("switch:off:Lid Switch", nil, "nova-caffeine open", { locked = true })

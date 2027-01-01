@@ -7,13 +7,6 @@
 // capped an app's words, names, paths and globs before they come here
 // (filechooser.rs).
 
-// What it caps an app's globs to. Its tests hold these to its own.
-var GLOB_WILDCARDS = 3
-var GLOB_LENGTH = 32
-var GLOBS = 4096
-var GLOBS_PER_FILTER = 512
-var SLOW_GLOBS_PER_FILTER = 8
-
 // ---------------------------------------------------------------- the request
 
 var TITLES = { "open": "Open", "save": "Save", "folder": "Choose a Folder", "save-files": "Save Files" }
