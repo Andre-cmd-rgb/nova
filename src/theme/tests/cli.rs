@@ -1007,7 +1007,7 @@ fn prints_the_palette_a_photo_gives() {
 #[test]
 fn picks_the_ink_and_shade_of_a_see_through_bar() {
     let s = Sandbox::new();
-    let bar = ["bar", "top", "40", "1920x1080", "#d8dee9", "#2e3440"];
+    let bar = ["bar", "top", "40", "#d8dee9", "#2e3440", "1920x1080"];
     // Nothing behind the bar yet: the theme's text, unshaded.
     assert_eq!(s.ok(&bar), "#d8dee9 #2e3440 0.00\n");
     // A pale sky over deep water; the bar is on the sky.
@@ -1015,10 +1015,16 @@ fn picks_the_ink_and_shade_of_a_see_through_bar() {
     s.ok(&["set", "nord"]);
     s.set_background(&lake);
     assert_eq!(s.ok(&bar), "#2e3440 #d8dee9 0.00\n");
+    // A screen with a background of its own has that one behind its bar.
+    let night = s.photo("night.png", ppm(DEEP_BLUE, PAPER));
+    let own = format!("1920x1080={}", text(&night));
+    let bar = |screens: &[&str]| s.ok(&[&bar[..5], screens].concat());
+    assert_eq!(bar(&[&own]), "#d8dee9 #2e3440 0.00\n");
+    assert_ne!(bar(&["1920x1080", &own]), bar(&["1920x1080"]));
     for bad in [
-        ["bar", "middle", "40", "1920x1080", "#d8dee9", "#2e3440"],
-        ["bar", "top", "40", "1920", "#d8dee9", "#2e3440"],
-        ["bar", "top", "40", "1920x1080", "d8dee9", "#2e3440"],
+        ["bar", "middle", "40", "#d8dee9", "#2e3440", "1920x1080"],
+        ["bar", "top", "40", "#d8dee9", "#2e3440", "1920"],
+        ["bar", "top", "40", "d8dee9", "#2e3440", "1920x1080"],
     ] {
         s.refuses(&bad, 2, "Usage: ");
     }

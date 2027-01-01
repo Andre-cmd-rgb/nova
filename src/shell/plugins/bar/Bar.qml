@@ -56,10 +56,16 @@ Item {
   Behavior on background { Fade {} }
   Behavior on urgent { Fade {} }
 
+  // The background behind the bar, which a screen may have its own of.
+  readonly property var desktops: shell?.serviceFor?.("nova.background") ?? null
+
   readonly property SeeThrough seeThrough: SeeThrough {
     wanted: root.config?.transparent === true
     thickness: root.thickness
-    screens: Array.from(new Set(Quickshell.screens.map(screen => screen.width + "x" + screen.height))).sort().join()
+    screens: Array.from(new Set(Quickshell.screens.map(screen => {
+      const own = root.desktops ? root.desktops.own[root.desktops.keyOf(screen)] : ""
+      return screen.width + "x" + screen.height + (own ? "=" + own : "")
+    })))
     text: root.foreground
     backdrop: Commons.Color.background
   }

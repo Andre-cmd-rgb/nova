@@ -12,7 +12,8 @@ import "plugins/bar/widgets" as Widgets
 // The real bar with widgets that are not as they should be, and the pointer
 // where nothing is drawn: a width that is none, a setting of the wrong kind,
 // a user's widget over a save of shell.json; the corners of the screen, the
-// room between workspaces, and a press on the bar with a card open.
+// room between workspaces, a press on the bar with a card open, and a
+// screen with a background of its own.
 ShellRoot {
   id: test
 
@@ -150,6 +151,14 @@ ShellRoot {
     card.open()
     input.mouseClick(widget("last"), 30, 10)
     check(!card.opened, "  and one on another widget")
+    backgrounds()
+  }
+
+  function backgrounds() {
+    const size = Quickshell.screens[0].width + "x" + Quickshell.screens[0].height
+    same(bar.seeThrough.screens, [size], "a see-through bar is read over the background in use")
+    bar.shell = { serviceFor: id => id === "nova.background" ? { keyOf: screen => screen.name, own: { [Quickshell.screens[0].name]: "/lake.jpg" } } : null }
+    same(bar.seeThrough.screens, [size + "=/lake.jpg"], "  and over a screen's own where it has one")
     console.log("DONE")
     Qt.quit()
   }

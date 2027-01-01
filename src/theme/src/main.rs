@@ -62,10 +62,11 @@ Usage: nova-theme <command> [args]
   palette <image> [dark|light]
                             print the colors the adaptive theme takes from an
                             image
-  bar top <thickness> <width>x<height>[,...] <#text> <#background>
-                            for a see-through bar on screens of those sizes: the
-                            text color that reads on the background there, and
-                            the shade behind it: <#ink> <#shade> <strength>
+  bar top <thickness> <#text> <#background> <width>x<height>[=<image>]...
+                            for a see-through bar on screens of those sizes, one
+                            with a background of its own naming it: the text
+                            color that reads on the background there, and the
+                            shade behind it: <#ink> <#shade> <strength>
   render <dir> <template>...
                             render templates into <dir> with <dir>/colors.toml
   greeter-file colors.toml|shell.toml
@@ -138,15 +139,18 @@ fn on_paths(paths: &Paths, args: &[&str]) -> Result<()> {
         ["bg", "set", image] => background::set(paths, Path::new(image)),
         ["bg", "next"] => background::next(paths),
         ["bg", "pick"] => background::pick(paths),
-        ["bar", "top", thickness, screens, text, backdrop] => {
+        ["bar", "top", thickness, text, backdrop, screens @ ..] if !screens.is_empty() => {
             let (Ok(thickness), Some(screens), Some(text), Some(backdrop)) = (
                 thickness.parse(),
-                screens.split(',').map(size).collect::<Option<Vec<_>>>(),
+                screens
+                    .iter()
+                    .map(|word| screen(paths, word))
+                    .collect::<Option<Vec<_>>>(),
                 Rgb::parse(text),
                 Rgb::parse(backdrop),
             ) else {
                 return Err(Error::usage(
-                    "bar takes a thickness, the screens' sizes and two #rrggbb colors",
+                    "bar takes a thickness, two #rrggbb colors and the screens' sizes",
                 ));
             };
             let ink = bar::on_background(paths, thickness, &screens, text, backdrop);
@@ -266,4 +270,13 @@ fn color(args: &[&str]) -> Result<()> {
 fn size(size: &str) -> Option<(u32, u32)> {
     let (width, height) = size.split_once('x')?;
     Some((width.parse().ok()?, height.parse().ok()?))
+}
+
+/// <width>x<height>[=<image>]: a screen's size and its background, which is
+/// the one in use unless it has its own.
+fn screen(paths: &Paths, word: &str) -> Option<((u32, u32), PathBuf)> {
+    match word.split_once('=') {
+        Some((screen, own)) => Some((size(screen)?, own.into())),
+        None => Some((size(word)?, paths.background())),
+    }
 }

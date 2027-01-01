@@ -8,6 +8,8 @@
 //! shade is only as strong as the photo there needs: over a dark sky there is
 //! none, and the bar is the photo and the text.
 
+use std::path::PathBuf;
+
 use crate::color::{apca_luminance, apca_of};
 use crate::palette::Rgb;
 use crate::paths::Paths;
@@ -85,24 +87,23 @@ pub fn ink(strips: &[Vec<Rgb>], text: Rgb, backdrop: Rgb) -> Ink {
 }
 
 /// The ink and shade for a bar `thickness` deep along the top of each of
-/// `screens`, by their size in pixels, over the background in use: one for
-/// all, though each cuts the background to its own shape. With no background
-/// that can be read, the theme's text and no shade.
+/// `screens`, each by its size in pixels and its background: one for all,
+/// though each cuts its background to its own shape. With no background that
+/// can be read, the theme's text and no shade.
 pub fn on_background(
     paths: &Paths,
     thickness: u32,
-    screens: &[(u32, u32)],
+    screens: &[((u32, u32), PathBuf)],
     text: Rgb,
     backdrop: Rgb,
 ) -> Ink {
-    let strips: Vec<_> = thumbnails::sample(paths, &paths.background())
-        .map(|pixels| {
-            screens
-                .iter()
-                .map(|&screen| pixels.behind_bar(screen, thickness))
-                .collect()
+    let strips: Vec<_> = screens
+        .iter()
+        .filter_map(|(size, background)| {
+            let pixels = thumbnails::sample(paths, background).ok()?;
+            Some(pixels.behind_bar(*size, thickness))
         })
-        .unwrap_or_default();
+        .collect();
     ink(&strips, text, backdrop)
 }
 
