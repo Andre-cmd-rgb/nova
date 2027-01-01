@@ -128,6 +128,9 @@ ShellRoot {
     return all
   }
   function rowOf(name) { return names().indexOf(name) }
+  function placeRows(item) {
+    return Array.from(item.children).reduce((all, child) => all.concat(child.glyph && child.label ? [child] : placeRows(child)), [])
+  }
   function at(name) { return test.scratch + "/" + name }
   function key(code, text, modifiers) {
     return win.handleKey({ key: code, text: text || "", modifiers: modifiers || Qt.NoModifier, accepted: false })
@@ -196,6 +199,7 @@ ShellRoot {
         same(names(), ["docs", "empty", "locked", "Pictures", "Photo.PNG", "Sunset.jpg"], "the folders, then the files the filter takes, a link to nothing and a pipe left out")
         same([win.title, win.chosenPaths], ["Import pictures", [at("Sunset.jpg")]], "the app's words, and the file it was on")
         same([win.place, win.recent.map(r => r.label)], [test.home, ["Downloads", "Documents"]], "the place it is in, and the folders used last, each once")
+        same(Array.from(new Set(placeRows(win.contentItem).map(row => row.height))), [Commons.Style.spacing.rowHeight], "a place's row is as high as a page's in Settings")
         click("Photo.PNG", Qt.ControlModifier)
       },
       picture("picker-open"),

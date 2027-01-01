@@ -6,7 +6,7 @@ import qs.Ui
 // A word of the file picker's to click: a place in the sidebar, a part of the
 // path, a column's title. A button, but for its words, which begin where the
 // words above and below do and are cut short where there is no room. <lit> is
-// the one in use.
+// the one in use. With a <glyph> it is a row as SidebarRow's.
 Button {
   id: entry
 
@@ -18,24 +18,22 @@ Button {
 
   tabStop: true
   implicitWidth: Math.ceil(words.implicitWidth) + words.x + Style.spacing.md
-  implicitHeight: Math.max(Style.spacing.controlHeight, words.implicitHeight)
+  implicitHeight: Math.max(glyph !== "" ? Style.spacing.rowHeight : Style.spacing.controlHeight, words.implicitHeight)
 
   Accessible.role: Accessible.Button
   Accessible.name: label
   Accessible.onPressAction: clicked()
 
-  Text {
+  CentredGlyph {
     id: picture
     visible: entry.glyph !== ""
     x: Style.spacing.md
     anchors.verticalCenter: parent.verticalCenter
-    width: visible ? Math.max(Style.space(20), implicitWidth) : 0
-    horizontalAlignment: Text.AlignHCenter
+    width: visible ? Style.space(20) : 0
+    height: width
     text: entry.glyph
-    textFormat: Text.PlainText
     color: entry.lit ? Commons.Color.accent : Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.icon
+    fontSize: Style.font.icon
   }
 
   Text {
