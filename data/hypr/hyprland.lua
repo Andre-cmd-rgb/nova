@@ -34,3 +34,5 @@ end
 
 -- What Settings and the menu switch, last, so that they win over all of it.
 require("default.hypr.toggles")
+-- Once the keyboard's layout is settled.
+require("default.hypr.letters")

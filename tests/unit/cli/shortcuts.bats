@@ -155,6 +155,32 @@ nova_binds() {
   [ ! -e "$(file)" ]
 }
 
+# What is wrong with Nova's keys on <layout[:variant]> as the first layout: a
+# line for two shortcuts on one key, and for a layout with no Latin letters.
+on_layout() { # layout[:variant]
+  local layout=${1%%:*} variant='' state
+  [[ $1 != *:* ]] || variant=${1#*:}
+  state=$(mktemp -d)
+  mkdir -p "$state/nova/toggles/hypr"
+  cat >"$state/nova/toggles/hypr/input-settings.lua" <<EOF
+local first = require("default.hypr.keyboard").chosen({ "$layout" }, { "$variant" }, "")
+hl.config({ input = { kb_layout = first.kb_layout, kb_variant = first.kb_variant } })
+EOF
+  XDG_STATE_HOME=$state lua "$NOVA_PATH/shortcuts.lua" --json | jq -r --arg on "$1" '
+    ([.shortcuts[] | select(.state != "off") | { keys: (.caps | join("+")), id }] | group_by(.keys)[] | select(length > 1)
+      | "\($on): \(.[0].keys) is \(map(.id) | join(" and "))"),
+    (.letters // {} | select(length < 13) | "\($on): types no Latin letters, and is not in NON_LATIN (data/hypr/keyboard.lua)")'
+}
+
+@test "on every layout Settings offers, no key does two things, and SUPER with a letter does the one it should" {
+  export -f on_layout
+  run xargs -P "$(nproc)" -I{} bash -c 'on_layout "$1"' _ {} < <(awk '/^!/ { kind = $2; next }
+    kind == "layout" && $1 != "custom" { print $1 }
+    kind == "variant" { sub(/:$/, "", $2); print $2 ":" $1 }' /usr/share/X11/xkb/rules/evdev.lst)
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { sort <<<"$output"; false; }
+}
+
 @test "set: a shortcut on new keys is kept by its id, and the config binds it there" {
   run shortcuts set close-window "SUPER + q"
   [ "$status" -eq 0 ]
