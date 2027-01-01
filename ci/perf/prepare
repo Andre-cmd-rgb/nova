@@ -1,0 +1,42 @@
+#!/bin/bash
+# What a laptop with Nova has and CI's container has not: the daemons Nova
+# talks to, Nova itself at its real place, a person's account, and from the
+# runner's kernel displays, a battery and tracing.
+set -euo pipefail
+
+root=${NOVA_ROOT:-/tmp/nova-root}
+
+host() { nsenter -t 1 -m -u -i -n -- "$@"; }
+host modprobe vkms create_default_dev=0
+host modprobe test_power ac_online=off usb_online=off battery_status=discharging battery_capacity=70
+mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config
+mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracing
+
+pacman -Sy --noconfirm --needed --noprogressbar $(sed 's/#.*//' ci/perf/packages) | tail -3
+
+cp -a "$root"/. /
+useradd -m -k /usr/share/nova/skel -G video,input sam
+echo sam:lantern | chpasswd
+
+# The login, as the login screen makes it.
+cat >/etc/systemd/system/nova-login.service <<'UNIT'
+[Unit]
+After=systemd-user-sessions.service systemd-logind.service seatd.service dbus.service NetworkManager.service
+
+[Service]
+User=sam
+PAMName=login
+WorkingDirectory=~
+Environment=NOVA_LOGIN=password LIBSEAT_BACKEND=seatd XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user
+ExecStart=/usr/lib/nova/bin/nova-session-start
+
+[Install]
+WantedBy=graphical.target
+UNIT
+mkdir -p /etc/systemd/system/seatd.service.d
+printf '[Service]\nEnvironment=SEATD_VTBOUND=0\nExecStart=\nExecStart=seatd -g video\n' >/etc/systemd/system/seatd.service.d/perf.conf
+systemctl enable --quiet nova-login seatd NetworkManager bluetooth power-profiles-daemon
+systemctl set-default --quiet graphical.target
+# The runner's own business.
+systemctl mask --quiet systemd-udevd.service systemd-udevd-kernel.socket systemd-udevd-control.socket systemd-udev-trigger.service \
+  systemd-networkd.service systemd-resolved.service getty@.service console-getty.service systemd-modules-load.service
