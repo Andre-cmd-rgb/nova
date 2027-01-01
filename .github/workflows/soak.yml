@@ -6,7 +6,7 @@ name: soak
 
 on:
   push:
-    branches: [nova2, n2/soak, n2/all/soak]
+    branches: [nova2-check, n2/soak, n2/all/soak]
   workflow_dispatch:
 
 permissions:
