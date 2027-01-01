@@ -52,6 +52,9 @@ use std::time::{Duration, Instant};
 
 use common::{Backoff, Context};
 
+#[global_allocator]
+static MEMORY: common::Emptied = common::Emptied;
+
 type Duty = fn(&Context) -> Result<(), String>;
 
 const DUTIES: [(&str, Duty); 12] = [
@@ -102,6 +105,7 @@ const SIGINT: c_int = 2;
 const SIGTERM: c_int = 15;
 
 fn main() {
+    common::keep_memory_private();
     // The same program is the screen-sharing portal's picker and the file
     // picker of Nova's own programs, under other names: the card's code once.
     let called = std::env::args_os()

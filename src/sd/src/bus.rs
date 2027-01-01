@@ -844,6 +844,9 @@ impl Drop for OwnedMessage {
 
 impl OwnedMessage {
     fn append_all(&self, values: &[Value]) -> Result<()> {
+        // Emptied as it is freed: it may hold a password.
+        // SAFETY: a message of ours, being written.
+        unsafe { ffi::sd_bus_message_sensitive(self.0) };
         values.iter().try_for_each(|v| append(self.0, v))
     }
 }
