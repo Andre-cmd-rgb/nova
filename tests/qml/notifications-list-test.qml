@@ -38,20 +38,18 @@ ShellRoot {
     id: strip
     anchors { top: true; left: true; right: true }
     implicitHeight: 28
-    Item { id: thing; x: 20; width: 20; height: 28 }
+    Item { id: thing; property string screenName: strip.screen.name; x: 20; width: 20; height: 28 }
   }
   property Item bar: Item {
     readonly property int thickness: 28
     readonly property bool tucked: false
     readonly property string fontFamily: "monospace"
     readonly property color textColour: "white"
-    readonly property string focusedOutput: ""
+    readonly property string focusedScreen: ""
     readonly property var slots: [thing]
     readonly property var buttons: []
     property var popup: null
     function slotsOf(id) { return [] }
-    function screenOf(slot) { return strip.screen.name }
-    function windowOf(slot) { return strip }
     function inWindow(item, window) { return window === strip }
     function claimPopup(key, open) { popup = open ? key : null }
   }

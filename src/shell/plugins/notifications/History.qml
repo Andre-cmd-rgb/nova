@@ -86,12 +86,12 @@ PanelSurface {
   function anchorNow() {
     const bar = panel.bar
     if (!bar) return
-    const here = slots => slots.find(slot => bar.screenOf(slot) === bar.focusedOutput) || slots[0] || null
+    const here = slots => slots.find(slot => slot.screenName === bar.focusedScreen) || slots[0] || null
     const bell = here(bar.slotsOf("nova.notifications"))
     const any = here(bar.slots)
     if (bell) list.widget = bell.widget
     else if (any) {
-      end.parent = bar.windowOf(any).contentItem
+      end.parent = any.QsWindow.window.contentItem
       list.widget = end
     }
   }
