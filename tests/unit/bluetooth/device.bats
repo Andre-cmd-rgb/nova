@@ -26,6 +26,10 @@ case $1 in
     cat "$XDG_RUNTIME_DIR/nova/bluetooth-pairing" >"$SCRATCH/switch" 2>/dev/null || true
     # A no on the card, and the agent takes the switch away.
     [[ -z ${NO:-} ]] || rm "$XDG_RUNTIME_DIR/nova/bluetooth-pairing"
+    if [[ -n ${SLOW:-} ]]; then
+      sleep 1
+      grep -q "$2" "$XDG_RUNTIME_DIR/nova/bluetooth-pairing" || echo "lost $2" >>"$CALLS"
+    fi
     echo "${PAIR_OUT:-}"
     exit "${PAIR:-0}"
     ;;
@@ -82,6 +86,16 @@ device() { "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" "$@" 00:1B:66:AA:BB:CC
     [ "$status" -eq 1 ]
     grep -q '^notify .*Could not pair with HD 450SE' "$CALLS"
   done
+}
+
+@test "a device picked while another pairs waits for its turn" {
+  for device in 00:1B:66:AA:BB:CC 00:1B:66:AA:BB:DD; do
+    SLOW=1 "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" pair "$device" &
+  done
+  wait
+  [ "$(grep -c '^bluetoothctl pair' "$CALLS")" -eq 2 ]
+  # The agent had each one's name for as long as it paired.
+  fails grep '^lost' "$CALLS"
 }
 
 @test "a device paired already is connected, not reported" {

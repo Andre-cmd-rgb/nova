@@ -82,6 +82,10 @@ case $action in
     # registered. bluetoothctl, given its command, registers none of its own.
     switch=${XDG_RUNTIME_DIR:?}/nova/bluetooth-pairing
     (umask 077 && mkdir -p "${switch%/*}")
+    # One pairing at a time: another picked meanwhile waits for this one to
+    # end, and would take its questions otherwise.
+    exec 9>"$switch.lock"
+    flock 9
     trap 'rm -f "$switch" "$switch.$$"' EXIT
     printf '%s\n%s\n' "${HYPRLAND_INSTANCE_SIGNATURE:-}" "$device" >"$switch.$$"
     mv -f "$switch.$$" "$switch"
