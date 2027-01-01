@@ -15,6 +15,17 @@ There are twelve: Adaptive, Catppuccin, Catppuccin Latte, Everforest, Flexoki Li
 
 Most apps change while they are open. A few take the new colours only when you open them again: GNOME's newer ones do, when you go from one dark theme to another.
 
+## Accent
+
+Every theme has an accent, the colour of switches, links, chosen rows and the border of the window you are in. Settings → Appearance has others, which stay when you change the theme. Any colour will do in a terminal:
+
+```sh
+nova theme accent "#e62d42"   # in every theme from now on
+nova theme accent theme       # each theme's own again
+```
+
+Nova makes the colour lighter or darker where it would be hard to read on the theme. GNOME's newer apps take a new accent when you open them again.
+
 ## Adaptive
 
 The Adaptive theme takes its colours from your wallpaper, and changes with it. A pale picture gives a light theme and a dark one a dark theme. Settings → Appearance keeps it light or dark if you prefer, or makes it light by day and dark by night. While you use it, the wallpaper picker shows the colours each picture would give.

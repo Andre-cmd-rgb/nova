@@ -42,6 +42,9 @@ Usage: nova-theme <command> [args]
                             print what the adaptive theme goes by, or change it:
                             its picture, always dark, always light, or light by
                             day and dark by night
+  accent [<#rrggbb>|theme]  print the accent picked, or pick the one every theme
+                            is drawn in, lighter or darker where it must be to
+                            read; theme, printed or picked, is each theme's own
   bg list [--thumbnails]    list the backgrounds offered for the current theme;
                             --thumbnails adds each one's thumbnail, whose it is
                             (nova or user), its file and its tile's thumbnail,
@@ -59,7 +62,7 @@ Usage: nova-theme <command> [args]
   mix <#a> <#b> <amount>    blend a toward b by a fraction (0.3) or percent (30%)
   palette <image> [dark|light]
                             print the colors the adaptive theme takes from an
-                            image
+                            image, in the accent picked
   bar top <thickness> <width>x<height> <#text> <#background>
                             for a see-through bar on a screen of that size: the
                             text color that reads on the background there, and
@@ -127,6 +130,8 @@ fn on_paths(paths: &Paths, args: &[&str]) -> Result<()> {
         }
         ["adaptive"] => theme::adaptive(paths, None),
         ["adaptive", choice] => theme::adaptive(paths, Some(choice)),
+        ["accent"] => theme::accent(paths, None),
+        ["accent", choice] => theme::accent(paths, Some(choice)),
         ["bg", "list"] => print_lines(background::list(paths)?.iter().map(|p| p.display())),
         ["bg", "list", "--thumbnails"] => print_lines(background::list_with_thumbnails(paths)?),
         ["bg", "add", rest @ ..] => add(paths, rest),
@@ -154,9 +159,10 @@ fn on_paths(paths: &Paths, args: &[&str]) -> Result<()> {
             });
             let pixels = thumbnails::sample(paths, Path::new(image))?;
             let colors = adaptive::colors(&pixels.rgb, mode.transpose()?);
+            let colors = theme::in_accent(paths, Palette::from_text(&colors));
             print_lines([format!(
                 "# The adaptive theme's colors, taken from\n# {image}\n{}",
-                colors.trim_end()
+                colors.to_toml().trim_end()
             )])
         }
         _ => Err(Error::usage("")),

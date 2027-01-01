@@ -15,8 +15,11 @@ use crate::backdrop;
 use crate::background;
 use crate::daylight;
 use crate::error::{bail, Context, Error, Result};
-use crate::fsutil::{self, base64, copy_tree, images_in, replace_symlinks, write_atomic};
-use crate::palette::Palette;
+use crate::fsutil::{
+    self, base64, copy_tree, images_in, remove_if_present, replace_symlink, replace_symlinks,
+    write_atomic,
+};
+use crate::palette::{Palette, Rgb};
 use crate::paths::Paths;
 use crate::picker;
 use crate::template;
@@ -181,10 +184,59 @@ fn follow_the_sun(paths: &Paths) {
     }
 }
 
+// ---- the accent ---------------------------------------------------------------
+
+/// The accent picked with `nova theme accent`: a link to its name, as a power
+/// cut may empty a file just written.
+fn picked_link(paths: &Paths) -> PathBuf {
+    paths.state.join("accent")
+}
+
+/// The accent picked, which every theme is drawn in instead of its own.
+fn picked(paths: &Paths) -> Option<Rgb> {
+    Rgb::parse(fs::read_link(picked_link(paths)).ok()?.to_str()?)
+}
+
+/// <palette> as it is drawn: in the accent picked, or else its own.
+pub fn in_accent(paths: &Paths, palette: Palette) -> Palette {
+    match picked(paths) {
+        Some(accent) => palette.with_accent(accent),
+        None => palette,
+    }
+}
+
+/// `nova theme accent`: prints the accent picked, "theme" for each theme's
+/// own, or takes another and sets the theme again.
+pub fn accent(paths: &Paths, choice: Option<&str>) -> Result<()> {
+    let Some(choice) = choice else {
+        match picked(paths) {
+            Some(accent) => println!("{accent}"),
+            None => println!("theme"),
+        }
+        return Ok(());
+    };
+    // Also without its #, which begins a comment in most shells.
+    let accent = Rgb::parse(choice).or_else(|| Rgb::parse(&format!("#{choice}")));
+    if accent.is_none() && choice != "theme" {
+        return Err(Error::usage("accent takes a #rrggbb color, or theme"));
+    }
+    fs::create_dir_all(&paths.state).context(paths.state.display())?;
+    let one = lock(paths)?;
+    let link = picked_link(paths);
+    match accent {
+        Some(accent) => replace_symlink(Path::new(&accent.to_string()), &link)?,
+        None => remove_if_present(&link).context(link.display())?,
+    }
+    match current(paths) {
+        Some(name) => apply(paths, &name, one),
+        None => Ok(()),
+    }
+}
+
 // ---- rendering ----------------------------------------------------------------
 
-/// The colors a theme is drawn in: its colors.toml's, the user's before
-/// Nova's, or its picture's.
+/// A theme's own colors: its colors.toml's, the user's before Nova's, or its
+/// picture's.
 fn palette_of(paths: &Paths, name: &str) -> Result<Palette> {
     let file = file_of(paths, name, Path::new("colors.toml"))
         .ok_or_else(|| Error::new(format!("no theme named '{name}' (see nova theme list)")))?;
@@ -266,7 +318,7 @@ fn wordmark(paths: &Paths) -> PathBuf {
 /// `name` rendered whole into `stage`.
 fn fill(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
     let made = made_from(paths, name);
-    let palette = palette_of(paths, name)?;
+    let palette = in_accent(paths, palette_of(paths, name)?);
     let backgrounds = stage.join("backgrounds");
     fs::create_dir_all(&backgrounds).context(backgrounds.display())?;
     for dir in sources(paths, name) {
@@ -283,8 +335,8 @@ fn fill(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
 }
 
 /// What a render of `name` is made from, a line each: the templates and the
-/// theme's files, Nova's and the user's, with their marks, and what an
-/// adaptive theme goes by.
+/// theme's files, Nova's and the user's, with their marks, what an adaptive
+/// theme goes by, and the accent picked.
 fn made_from(paths: &Paths, name: &str) -> String {
     let mut files = templates(paths);
     files.push(wordmark(paths));
@@ -299,6 +351,9 @@ fn made_from(paths: &Paths, name: &str) -> String {
     if let Some(adaptive) = palette.and_then(|p| adaptive_of(paths, name, &p)) {
         lines = format!("{:?}\n", adaptive.mode);
         files.extend(adaptive.picture);
+    }
+    if let Some(accent) = picked(paths) {
+        lines += &format!("accent {accent}\n");
     }
     for file in files {
         lines += &format!("{} {}\n", fsutil::mark(&file), file.display());

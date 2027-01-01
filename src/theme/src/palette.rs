@@ -129,6 +129,14 @@ impl Palette {
         Palette::derive(parse(text).0)
     }
 
+    /// The palette in another accent, moved as a theme's own is until it reads,
+    /// and the focused window's border in it, whatever the theme has there.
+    pub fn with_accent(mut self, accent: Rgb) -> Palette {
+        self.colors.remove("hyprland_active_border");
+        self.put("accent", accent);
+        Palette::derive(self.colors)
+    }
+
     /// The palette with every key it leaves out worked out from the others.
     /// What is text reads on the background, whatever the theme wrote: the
     /// foregrounds, muted, the accent, and the terminal's colors 1 to 15, each
@@ -399,6 +407,12 @@ pub mod tests {
         for (what, got, least) in pairs {
             assert!(got >= least, "{name}: {what} is {got:.2}:1");
         }
+        for accent in accents() {
+            let p = Palette::from_text(&p.to_toml()).with_accent(accent);
+            for (what, got, least) in self::pairs(&p, &|key: &str| p.rgb(key).unwrap()) {
+                assert!(got >= least, "{name} in {accent}: {what} is {got:.2}:1");
+            }
+        }
 
         let sixteen: Vec<Rgb> = (0..16).map(|i| color(&format!("color{i}"))).collect();
         for (i, a) in sixteen.iter().enumerate() {
@@ -407,6 +421,19 @@ pub mod tests {
                 assert!(far >= 0.03, "{name}: colors {i} {a} and {j} {b}: {far:.3}");
             }
         }
+    }
+
+    /// What somebody may pick as the accent: Settings' own, and the hardest.
+    fn accents() -> Vec<Rgb> {
+        let settings = include_str!("../../shell/plugins/settings/Swatches.qml");
+        let mut all: Vec<Rgb> = settings
+            .split("value: \"")
+            .filter_map(|rest| Rgb::parse(rest.get(..7)?))
+            .collect();
+        assert!(all.len() > 7);
+        let hard = ["#000000", "#ffffff", "#ffff00", "#0000ff", "#808080"];
+        all.extend(hard.iter().filter_map(|color| Rgb::parse(color)));
+        all
     }
 
     pub fn heading() {
@@ -454,6 +481,11 @@ pub mod tests {
         });
         let selected = color("selection_background");
         let selected = contrast(color("selection_foreground"), selected);
+        // A mark in the accent, where it has the least round it, and the text
+        // on a button filled with it.
+        let mark = contrast(accent, chosen).min(contrast(accent, raised));
+        let on = crate::template::render("{{ on accent }}", p);
+        let on = contrast(Rgb::parse(&on).unwrap(), accent);
         vec![
             ("text", contrast(fg, bg), 6.5),
             ("text/hover", contrast(fg, hover), 4.5),
@@ -462,6 +494,8 @@ pub mod tests {
             ("selected", selected, 4.5),
             ("accent", contrast(accent, bg), 4.5),
             ("accent/hover", contrast(accent, hover), 4.5),
+            ("accent mark", mark, 3.0),
+            ("on accent", on, 4.5),
             ("quiet", contrast(muted, bg), 4.5),
             // Beside the row's own text, which says what it is.
             ("quiet/hover", contrast(muted, hover), 3.5),
@@ -641,6 +675,24 @@ pub mod tests {
         let (was, now) = (p.rgb("red").unwrap(), p.rgb("color1").unwrap());
         let turned = hue_turn(Oklch::from_rgb(was).h, Oklch::from_rgb(now).h);
         assert!(turned.abs() < 4.0, "{was} to {now}");
+    }
+
+    #[test]
+    fn another_accent_keeps_its_hue_and_is_the_focused_windows_border() {
+        let text = "background = \"#ffffff\"\nforeground = \"#121212\"\nred = \"#c02030\"\n\
+            accent = \"#575757\"\nhyprland_active_border = \"#575757 #c02030 45deg\"\n";
+        let yellow = Rgb::parse("#c88800").unwrap();
+        let p = Palette::from_text(text).with_accent(yellow);
+        let accent = p.rgb("accent").unwrap();
+        assert_ne!(accent, yellow);
+        let turned = hue_turn(Oklch::from_rgb(yellow).h, Oklch::from_rgb(accent).h);
+        assert!(turned.abs() < 4.0, "{yellow} to {accent}");
+        assert_eq!(p.get("hyprland_active_border"), None);
+        // The rest is the theme's.
+        let own = Palette::from_text(text);
+        for (key, value) in p.iter().filter(|(key, _)| *key != "accent") {
+            assert_eq!(own.get(key), Some(value), "{key}");
+        }
     }
 
     /// The theme's folder has the palette with every key resolved; read again,

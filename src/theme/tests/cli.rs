@@ -800,6 +800,119 @@ fn the_pickers_apply_what_is_picked_and_nothing_when_dismissed() {
     s.refuses(&["pick"], 1, "the shell did not open the picker");
 }
 
+// ---- the accent --------------------------------------------------------------------
+
+#[test]
+fn an_accent_picked_is_in_all_that_has_the_themes_own() {
+    let s = Sandbox::new();
+    // An accent like no other color of the theme, and a border of two.
+    s.file(
+        "home/.config/nova/themes/mine/colors.toml",
+        "background = \"#101418\"\nforeground = \"#e0e4e8\"\naccent = \"#7fd1b9\"\n\
+         hyprland_active_border = \"accent #7fd1ba 45deg\"\n",
+    );
+    s.ok(&["set", "mine"]);
+    let files_with = |digits: &str| {
+        let mut files: Vec<String> = fs::read_dir(s.state().join("current/theme"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_file() && fs::read_to_string(p).unwrap().contains(digits))
+            .map(|p| p.file_name().unwrap().to_str().unwrap().to_owned())
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        files.sort();
+        files
+    };
+    let own = files_with("7fd1b9");
+    for file in [
+        "colors.toml",
+        "shell.toml",
+        "hyprland.lua",
+        "gtk3.css",
+        "gtk4.css",
+        "icons.sed",
+        "kdeglobals",
+        "foot.ini",
+        "firefox-chrome.css",
+        "vscode-theme.json",
+        "zed.json",
+    ] {
+        assert!(own.iter().any(|f| f == file), "{file} is not in {own:?}");
+    }
+
+    s.ok(&["accent", "#FF6020"]);
+    assert_eq!(s.ok(&["accent"]), "#ff6020\n");
+    assert_eq!(files_with("ff6020"), own);
+    assert_eq!(files_with("7fd1b"), [""; 0]);
+    let wordmark = fs::read_to_string(s.theme("backgrounds/nova.svg")).unwrap();
+    assert!(wordmark.contains("#ff6020"));
+    // The login screen has it too, and the apps and the shell were told once.
+    for file in ["colors.toml", "shell.toml"] {
+        assert!(s.ok(&["greeter-file", file]).contains("#ff6020"), "{file}");
+    }
+    assert_eq!(s.switches(), 2);
+    let told = s.log("nova-theme-apply");
+    assert_eq!(told.lines().filter(|l| l.is_empty()).count(), 2, "{told}");
+    // The list shows each theme as it is without.
+    let themes = s.ok(&["list", "--colors"]);
+    assert!(
+        themes.contains("mine\t#101418\t#e0e4e8\t#7fd1b9\n"),
+        "{themes}"
+    );
+
+    s.ok(&["accent", "theme"]);
+    assert_eq!(s.ok(&["accent"]), "theme\n");
+    assert_eq!(files_with("7fd1b9"), own);
+    assert!(!s.state().join("accent").is_symlink());
+}
+
+#[test]
+fn an_accent_picked_stays_across_themes_and_logins() {
+    let s = Sandbox::new();
+    assert_eq!(s.ok(&["accent"]), "theme\n");
+    for bad in ["red", "#12345", "#1234567", ""] {
+        s.refuses(&["accent", bad], 2, "#rrggbb");
+    }
+    // Before any theme, and without the # that begins a comment in a shell.
+    s.ok(&["accent", "3584e4"]);
+    assert_eq!(s.ok(&["accent"]), "#3584e4\n");
+    s.ok(&["refresh"]);
+    assert_eq!(s.ok(&["current"]), "catppuccin\n");
+    let on_dark = s.color("accent");
+    s.ok(&["set", "white"]);
+    let on_white = s.color("accent");
+    // Moved to where it reads: lighter on the dark theme, darker on white.
+    assert!(on_dark.as_str() > "#3584e4", "{on_dark}");
+    assert!(on_white.as_str() < "#3584e4", "{on_white}");
+
+    // An adaptive theme has it with a picture's colors, as the picker shows
+    // before it is chosen, and goes on taking those.
+    let dusk = s.photo("dusk.png", ppm(DUSK_PINK, DEEP_BLUE));
+    let paper = s.photo("paper.png", ppm(PAPER, PAPER));
+    s.ok(&["accent", "#c88800"]);
+    s.ok(&["set", "adaptive"]);
+    for picture in [&dusk, &paper] {
+        let shown = s.ok(&["palette", text(picture)]);
+        s.set_background(picture);
+        let accent = s.color("accent");
+        assert!(shown.contains(&format!("\naccent = \"{accent}\"\n")));
+        assert!(!shown.contains("border"), "{shown}");
+    }
+    assert_eq!(s.color("mode"), "light");
+    assert_eq!(s.ok(&["adaptive"]), "auto\n");
+
+    // A login has nothing to do, unless the switch to it was cut short.
+    let switches = s.switches();
+    s.ok(&["refresh"]);
+    assert_eq!(s.switches(), switches);
+    let picked = s.state().join("accent");
+    fs::remove_file(&picked).unwrap();
+    symlink("#9141ac", &picked).unwrap();
+    s.ok(&["refresh"]);
+    assert_eq!(s.color("accent"), "#9141ac");
+    assert_eq!(s.switches(), switches + 1);
+}
+
 // ---- the adaptive theme ------------------------------------------------------------
 
 #[test]

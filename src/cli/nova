@@ -32,7 +32,7 @@ readonly everyday=(
 declare -A compiled=(
   [nova-battery]="Show how long a charge lasts and what used it|"
   [nova-shell]="Send a message to the running Nova shell|"
-  [nova-theme]="Change the theme and the wallpaper|set | list | current | pick | adaptive | bg | refresh"
+  [nova-theme]="Change the theme and the wallpaper|set | list | current | pick | adaptive | accent | bg | refresh"
 )
 
 # Every helper but the hidden ones, a line each: name, summary and arguments,
