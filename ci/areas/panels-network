@@ -5,7 +5,6 @@ src/shell/plugins/services/network/*
 src/cli/bin/nova-network-*
 src/cli/bin/nova-bluetooth-*
 src/cli/bin/nova-dns
-data/bluetooth/*
 tests/unit/bluetooth/*
 tests/unit/cli/network-*.bats
 tests/unit/cli/dns.bats

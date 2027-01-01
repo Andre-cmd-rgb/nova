@@ -39,7 +39,6 @@ depends=(
   rtkit
   libpulse # pactl
   networkmanager
-  iw
   bluez
   bluez-utils
   upower

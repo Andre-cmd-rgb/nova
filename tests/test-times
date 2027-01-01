@@ -80,11 +80,8 @@
 1.1 tests/qml/menu-test.qml
 0.4 tests/qml/mic-light-test.qml
 0.0 tests/qml/monitor-test.qml
-30.5 tests/qml/network-enterprise-test.qml
 0.2 tests/qml/network-panel-test.qml
 0.0 tests/qml/network-portal-test.qml
-4.0 tests/qml/network-prompt-test.qml
-2.0 tests/qml/network-recheck-test.qml
 0.0 tests/qml/network-test.qml
 0.0 tests/qml/nightlight-schedule-test.qml
 0.6 tests/qml/nightlight-service-test.qml
@@ -155,7 +152,6 @@
 4.4 tests/unit/battery/limit.bats
 0.3 tests/unit/battery/low.bats
 1.1 tests/unit/bluetooth/device.bats
-1.1 tests/unit/bluetooth/le.bats
 1.1 tests/unit/bluetooth/power.bats
 0.4 tests/unit/browser/first-run.bats
 0.4 tests/unit/browser/theme.bats
@@ -190,7 +186,6 @@
 2.1 tests/unit/cli/monitor-scaling.bats
 0.3 tests/unit/cli/monitor-state.bats
 10.3 tests/unit/cli/monitor.bats
-1.1 tests/unit/cli/network-band.bats
 2.1 tests/unit/cli/nightlight.bats
 1.1 tests/unit/cli/notification-schedule.bats
 2.3 tests/unit/cli/notification-send.bats

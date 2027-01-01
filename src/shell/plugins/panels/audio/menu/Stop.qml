@@ -15,9 +15,11 @@ CursorSurface {
   width: parent ? parent.width : implicitWidth
   foreground: Commons.Color.popups.text
   hasCursor: menu.cursor.on(place)
-  onHasCursorChanged: if (hasCursor) menu.reveal(stop)
+  // Not under the pointer: a row at the edge would move away from it.
+  onHasCursorChanged: if (hasCursor && !hover.hovered) menu.reveal(stop)
 
   HoverHandler {
+    id: hover
     onHoveredChanged: if (hovered) stop.menu.cursor.point(stop.place)
   }
 }

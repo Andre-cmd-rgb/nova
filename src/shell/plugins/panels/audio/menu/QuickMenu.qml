@@ -63,6 +63,8 @@ PanelSurface {
         width: view.width
         spacing: Style.spacing.panelGap
       }
+
+      TouchpadScroll { z: -1; flickable: view }
     }
   }
 }
