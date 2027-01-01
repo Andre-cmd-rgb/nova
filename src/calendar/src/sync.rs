@@ -647,11 +647,12 @@ impl<'a> CalendarSync<'a> {
         let Some((uid, remote)) = self.read_item(&item.text) else {
             return;
         };
-        let known = self.state.items.remove(key);
-        if known.is_none() {
+        let items = &mut self.state.items;
+        let known = items.remove(key).or_else(|| {
             // The same item at another address: the old one is gone.
-            self.state.items.retain(|_, e| e.uid != uid);
-        }
+            let old = items.iter().find(|(_, e)| e.uid == uid)?.0.clone();
+            items.remove(&old)
+        });
         // Sent as a new item, it is no other one: what the server made of it
         // is a change to what was sent.
         let sent = self.state.sending.remove(&uid);

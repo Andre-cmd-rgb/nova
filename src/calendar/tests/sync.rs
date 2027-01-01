@@ -1042,6 +1042,32 @@ fn an_event_whose_answer_never_came_is_not_made_twice() {
 }
 
 #[test]
+fn an_item_at_a_new_address_is_the_same_item() {
+    let pc = Pc::new("address");
+    let server = Server::new();
+    let phone = Phone::new(&server);
+    phone.event("home", "a", "A");
+    pc.add(&server);
+    pc.sync();
+    pc.set("Home", "a", "LOCATION", "Room 2");
+    let text = phone
+        .item("home", "a")
+        .replace("END:VEVENT", "STATUS:CONFIRMED\r\nEND:VEVENT");
+    phone.delete("home", "a.ics");
+    phone.put("home", "elsewhere.ics", &text);
+    pc.sync();
+    let (here, there) = (pc.items("Home"), phone.all("home"));
+    pc.check(
+        here.uids() == ["a"] && there.keys().eq(["a"]),
+        format!("it is there once ({:?}, {:?})", here.uids(), there.keys()),
+    );
+    pc.check(
+        there["a"].contains("Room 2") && there["a"].contains("STATUS:CONFIRMED"),
+        "with what either side changed in it",
+    );
+}
+
+#[test]
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
     let server = Server::of(Some("me@icloud.com"), Some("abcd-efgh-ijkl-mnop"), None);
