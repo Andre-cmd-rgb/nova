@@ -305,7 +305,7 @@ class VM:
         end = time.time() + timeout
         while not (at := self.find(text, beside)):
             if time.time() > end:
-                seen = " | ".join(" ".join(word for word, _, _ in line) for line in self.read())
+                seen = " | ".join(" ".join(word for word, _, _ in line) for line in self.written_now())
                 raise Failed(f"{text!r} is not on the screen" + (f" beside {beside!r}" if beside else "") + f", where it says: {seen}")
         say(f"click: {text} at {at[0]}, {at[1]}")
         self.click(*at, button)
@@ -314,7 +314,7 @@ class VM:
 
     def find(self, text, beside=None):
         """Where this is written on the screen, or None."""
-        lines = self.read()
+        lines = self.written_now()
         places = written(lines, text)
         if beside:
             here = written(lines, beside)
@@ -322,7 +322,7 @@ class VM:
             places = [place[1:] for place in places]
         return places[0] if places else None
 
-    def read(self):
+    def written_now(self):
         """The lines on the screen, each a list of words and the middle of each.
         Read twice, as light text on dark and the other way round."""
         self.look(self.work / "read.png")

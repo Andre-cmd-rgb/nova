@@ -13,6 +13,7 @@ nova.bind("XF86Favorites", "Nova menu", shell("menu-root"), { id = "star-key", f
 nova.bind("SUPER + SHIFT + code:201", nil, shell("menu-root"), { field = "nova-menu" })
 nova.bind("SUPER + ALT + SPACE", "Apps menu", shell("menu-apps"), { id = "apps-menu", field = "nova-menu" })
 nova.bind("SUPER + ESCAPE", "System menu", shell("menu-system"), { id = "system-menu", field = "nova-menu" })
+nova.bind("CTRL + ALT + DELETE", "System menu", shell("menu-system"), { id = "ctrl-alt-delete", field = "nova-menu" })
 nova.bind("SUPER + CTRL + O", "Toggle menu", shell("menu-toggle"), { id = "toggle-menu", field = "nova-menu" })
 nova.bind("SUPER + K", "Search keyboard shortcuts", "nova-menu-keybindings", { id = "search-shortcuts", field = "nova-menu" })
 nova.bind("SUPER + CTRL + E", "Emoji", shell("panel-emojis"), { id = "emoji", field = "nova-emojis" })

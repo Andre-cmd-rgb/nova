@@ -591,7 +591,7 @@ below 54' ] || { echo "$output"; false; }
   run typing '
     for keys, layer in pairs({
       ["SUPER + SPACE"] = "nova-menu", ["SUPER + SHIFT + code:201"] = "nova-menu", ["SUPER + ALT + SPACE"] = "nova-menu",
-      ["SUPER + ESCAPE"] = "nova-menu", ["SUPER + CTRL + O"] = "nova-menu", ["SUPER + K"] = "nova-menu", ["SUPER + CTRL + C"] = "nova-menu",
+      ["SUPER + ESCAPE"] = "nova-menu", ["CTRL + ALT + DELETE"] = "nova-menu", ["SUPER + CTRL + O"] = "nova-menu", ["SUPER + K"] = "nova-menu", ["SUPER + CTRL + C"] = "nova-menu",
       ["SUPER + CTRL + E"] = "nova-emojis", ["SUPER + CTRL + V"] = "nova-clipboard",
       ["SUPER + CTRL + SPACE"] = "nova-image-picker", ["SUPER + SHIFT + CTRL + SPACE"] = "nova-image-picker",
     }) do
