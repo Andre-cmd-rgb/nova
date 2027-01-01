@@ -139,32 +139,10 @@ vscode_home() {
   [ -s "$T3/themes/nova.json" ]
 }
 
-@test "T3 Code's text reads on what it is drawn on, in every palette" {
+@test "the editors' text reads on what it is drawn on, in every palette" {
   for palette in "$REPO_ROOT"/theme/palettes/*/; do
     use_theme "$(basename "$palette")"
-    run python3 - "$THEME/t3code.json" <<'PY'
-import json, sys
-colors = json.load(open(sys.argv[1]))["colors"]
-pairs = """text canvas 4.5|text surfaceRaised 4.5|text secondary 4.5|textMuted canvas 4.5|textMuted surfaceRaised 4.5
-toolbarForeground toolbar 4.5|mutedForeground muted 4.5|placeholder surfaceRaised 4.5|iconMuted canvas 3|focus canvas 3
-accentForeground accent 4.5|messageForeground messageSurface 4.5|messageActionForeground messageAction 4.5
-errorForeground errorSurface 4.5|warningForeground warningSurface 4.5|updateForeground updateSurface 4.5
-codeForeground codeBackground 4.5|searchMatchActiveForeground searchMatchActiveBackground 4.5
-sidebarForeground sidebar 4.5|sidebarForeground sidebarRowSelected 4.5|sidebarMutedForeground sidebar 4.5
-terminalForeground terminalBackground 4.5|terminalCursor terminalBackground 3"""
-def light(name):
-    part = [int(colors[name][i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    part = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in part]
-    return 0.2126 * part[0] + 0.7152 * part[1] + 0.0722 * part[2]
-bad = 0
-for pair in pairs.replace("\n", "|").split("|"):
-    text, ground, floor = pair.split()
-    a, b = sorted((light(text), light(ground)))
-    if (b + 0.05) / (a + 0.05) < float(floor) - 0.05:
-        bad = 1
-        print(f"{text} on {ground}: {(b + 0.05) / (a + 0.05):.2f}")
-sys.exit(bad)
-PY
+    run python3 "$BATS_TEST_DIRNAME/contrast.py" "$THEME"
     echo "$palette: $output"
     [ "$status" -eq 0 ]
   done
