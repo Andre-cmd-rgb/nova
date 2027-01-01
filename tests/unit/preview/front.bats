@@ -39,7 +39,8 @@ EOF
   sed "s#^Exec=.*#Exec=$PREVIEWER#" "$REPO_ROOT/src/preview/org.gnome.NautilusPreviewer.service" >"$service"
   sed -n -e "s#%t#$XDG_RUNTIME_DIR#g" -e "s#/usr/share/nova/quick-look/org.gnome.NautilusPreviewer.service#$service#" \
     -e 's/^ExecStart=-\?//p' "$REPO_ROOT/src/preview/nova-quick-look.service" >"$SCRATCH/start"
-  sed -n -e "s#%t#$XDG_RUNTIME_DIR#g" -e 's/^ExecStop=-\?//p' "$REPO_ROOT/src/preview/nova-quick-look.service" >"$SCRATCH/stop"
+  sed -n -e "s#%t#$XDG_RUNTIME_DIR#g" -e "s#/usr/lib/nova/bin#$REPO_ROOT/src/cli/bin#" \
+    -e 's/^ExecStop=-\?//p' "$REPO_ROOT/src/preview/nova-quick-look.service" >"$SCRATCH/stop"
 }
 
 teardown() { teardown_scratch; }
@@ -98,7 +99,6 @@ teardown() { teardown_scratch; }
     asks && echo "before"
     bash "$SCRATCH/start"
     asks && echo "during"
-    pkill -xf "$PREVIEWER"
     bash "$SCRATCH/stop"
     asks && echo "after"; true'
   echo "$output"
