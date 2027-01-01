@@ -27,13 +27,24 @@ ready() { # [name=value...]
 @test "the environment goes out before Nova's units start, and uwsm is told the same names last" {
   ready 'MINE=two words' $'LINES_OF=a\nb=c'
   mapfile -t calls <"$SCRATCH/calls"
-  [ "${#calls[@]}" -eq 3 ]
   [[ ${calls[0]} == "dbus-update-activation-environment --systemd "* ]]
   [ "${calls[1]}" = "systemctl --user start --no-block nova-session.target" ]
-  [[ ${calls[2]} == "uwsm finalize "* ]]
-  [ "${calls[0]#*--systemd }" = "${calls[2]#*finalize }" ]
-  [ "$(tr ' ' '\n' <<<"${calls[2]#*finalize }" | LC_ALL=C sort | paste -sd' ')" = \
+  [[ ${calls[-1]} == "uwsm finalize "* ]]
+  [ "${calls[0]#*--systemd }" = "${calls[-1]#*finalize }" ]
+  [ "$(tr ' ' '\n' <<<"${calls[-1]#*finalize }" | LC_ALL=C sort | paste -sd' ')" = \
     "DE DISPLAY LINES_OF MINE PATH WAYLAND_DISPLAY" ]
+}
+
+# Before uwsm says the desktop is up, which is what they wait for, and one by
+# one: systemctl stops none of several units where it does not know one.
+@test "two updaters, two welcomes and two voices for the snapshots are one too many: CachyOS's do not start" {
+  ready
+  local name
+  for name in arch-update-tray cachyos-hello limine-restore-notify limine-snapper-notify; do
+    # An entry in an autostart folder is a unit of this name.
+    grep -qxF "systemctl --user stop --no-block app-${name//-/\\x2d}@autostart.service" "$SCRATCH/calls"
+  done
+  [[ $(tail -n 1 "$SCRATCH/calls") == "uwsm finalize "* ]]
 }
 
 # Any of them in the user manager would be every later unit's.

@@ -12,7 +12,10 @@ one that does not hold what it says. A word menu:<width>x<height>:<RGBA>
 gives the item a menu (com.canonical.dbusmenu), with an entry for each
 such word whose icon-data is a PNG of that size in that colour, made a
 row at a time: one of 8192 by 8192 is 256 MiB of pixels in a few hundred
-KiB.
+KiB. tip:<words> is the item's tooltip, and leaves it without a Title; and
+later:<folder>:<RGBA> gives it its IconName and IconThemePath only once it was
+asked for all it has, a picture in that folder in that colour: both as
+Electron does.
 
     dbus-app replace <times> <picture> <other picture>
 
@@ -149,6 +152,13 @@ def items_from(args):
             _, size, colour = arg.split(":")
             width, height = (int(n) for n in size.split("x"))
             item.setdefault("menu", []).append(png(width, height, colour))
+        elif arg.startswith("tip:"):
+            item["tip"] = arg[4:]
+        elif arg.startswith("later:"):
+            _, item["later"], colour = arg.split(":")
+            os.makedirs(item["later"], exist_ok=True)
+            with open(item["later"] + "/status_icon_0.png", "wb") as out:
+                out.write(png(32, 32, colour))
         else:
             size, count, *colour = arg.split(":")
             width, height = (int(n) for n in size.split("x"))
@@ -171,15 +181,23 @@ def properties(item):
                 o.array(1, lambda: o.b.extend(data))
         o.array(8, each)
 
+    def tip(o):
+        o.align(8)
+        o.string("")
+        o.array(8, lambda: None)
+        o.string(item["tip"])
+        o.string("")
+
+    icon = [("IconName", "s", text(item["name"])), ("IconPixmap", "a(iiay)", pictures)]
+    if "later" in item:
+        icon = [("IconName", "s", text("status_icon_0")), ("IconThemePath", "s", text(item["later"]))] if item.get("asked") else []
     return [
         ("Category", "s", text("ApplicationStatus")),
         ("Id", "s", text(item["id"])),
-        ("Title", "s", text(item["id"])),
+        ("Title", "s", text("" if "tip" in item else item["id"])),
         ("Status", "s", text("Active")),
-        ("IconName", "s", text(item["name"])),
-        ("IconPixmap", "a(iiay)", pictures),
         ("ItemIsMenu", "b", lambda o: o.u32(0)),
-    ] + ([("Menu", "o", text(item["menu_path"]))] if "menu" in item else [])
+    ] + icon + ([("Menu", "o", text(item["menu_path"]))] if "menu" in item else []) + ([("ToolTip", "(sa(iiay)ss)", tip)] if "tip" in item else [])
 
 
 def layout(o, entries):
@@ -344,13 +362,20 @@ class Bus:
                         o.signature(sig)
                         write(o)
                 o.array(8, each)
-                return self.send(2, to, o.b, "a{sv}")
+                self.send(2, to, o.b, "a{sv}")
+                if "later" in item and not item.get("asked"):
+                    item["asked"] = True
+                    self.send(4, [(1, "o", path), (2, "s", wanted), (3, "s", "NewIcon")])
+                return None
             for prop, sig, write in props:
                 if wanted == "org.kde.StatusNotifierItem" and prop == name:
                     o = Out()
                     o.signature(sig)
                     write(o)
                     return self.send(2, to, o.b, "v")
+            o = Out()
+            o.string("no such property")
+            return self.send(3, [(4, "s", "org.freedesktop.DBus.Error.InvalidArgs")] + to, o.b, "s")
         o = Out()
         o.string("dbus-app answers only for its tray items' properties")
         self.send(3, [(4, "s", "org.freedesktop.DBus.Error.UnknownMethod")] + to, o.b, "s")

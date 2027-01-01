@@ -10,9 +10,13 @@ ConditionUser=!@system
 PathChanged=%h/.mozilla/firefox
 PathChanged=%E/mozilla/firefox
 PathChanged=%h/.vscode/extensions/extensions.json
+PathChanged=%h/.vscode-insiders/extensions/extensions.json
 PathChanged=%h/.vscode-oss/extensions/extensions.json
 PathChanged=%h/.cursor/extensions/extensions.json
 PathChanged=%h/.windsurf/extensions/extensions.json
+# The App Center's, from Flathub.
+PathChanged=%h/.var/app/com.visualstudio.code/data/vscode/extensions/extensions.json
+PathChanged=%h/.var/app/com.vscodium.codium/data/codium/extensions/extensions.json
 
 [Install]
 WantedBy=nova-session.target
