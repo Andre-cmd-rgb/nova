@@ -20,7 +20,8 @@ import "plugins/bar/widgets" as Widgets
 // The tray on the real bar: each click and turn of the wheel does what the
 // app expects, an icon with nothing but a menu opens it, the icons past the
 // room are behind a chevron, and a real app on the bus that answers no click
-// (as libappindicator's) has its menu opened by one.
+// (as libappindicator's) has its menu opened by one; and two of Electron's,
+// which have one id and say late where their icons are, show them.
 ShellRoot {
   id: test
 
@@ -230,7 +231,9 @@ ShellRoot {
 
   Process {
     id: onBus
-    command: ["dbus-app", "tray", "nm-applet", "", "menu:16x16:3584e4ff", "menu:16x16:e01b24ff", "menu:16x16:33d17aff"]
+    command: ["dbus-app", "tray", "nm-applet", "", "menu:16x16:3584e4ff", "menu:16x16:e01b24ff", "menu:16x16:33d17aff",
+      "--", "chrome_status_icon_1", "", "tip:Mail", "later:/tmp/nova-tray-mail:33d17aff",
+      "--", "chrome_status_icon_1", "", "tip:Calls", "later:/tmp/nova-tray-calls:3584e4ff"]
   }
 
   function onTheBus() {
@@ -245,11 +248,22 @@ ShellRoot {
         const glyph = all(tile("nm-applet"), item => item.missing !== undefined)[0]
         check(glyph.missing && all(glyph, item => item.visible && item.text === "N").length === 1, "one with no picture shows its initial")
         widget.close()
-        waiter.when(() => !card.visible, "closed", () => {
+        waiter.when(() => !card.visible && electrons().every(([, missing]) => !missing), "the icons that come later are there", () => {
+          same(electrons(), [["Calls", false, "/tmp/nova-tray-calls"], ["Mail", false, "/tmp/nova-tray-mail"]],
+            "an icon whose folder the app names later is shown, each of two apps with one id its own")
           click(tile("nm-applet"))
           waiter.when(() => card.visible, "it opens again", () => picture("tray-menu", goes))
         })
       })
+    })
+  }
+
+  // The name, whether a letter stands in, and the folder of each of theirs.
+  function electrons() {
+    return widget.onBar.filter(item => item.id === "chrome_status_icon_1").map(item => {
+      const at = all(widget, one => one.visible && one.modelData === item)[0]
+      const glyph = at ? all(at, one => one.missing !== undefined)[0] : null
+      return [item.tooltipTitle, glyph?.missing ?? true, decodeURIComponent(glyph?.url.split("?path=")[1] || "")]
     })
   }
 

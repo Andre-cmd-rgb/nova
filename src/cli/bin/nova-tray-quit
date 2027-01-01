@@ -7,7 +7,8 @@
 # For the Quit row of the tray's menu. check: whether the app can be quit, and
 # its name where its desktop entry gives one. quit: ends it, a Flatpak with all
 # its processes, another app by asking the process the icon is from, which
-# saves and leaves as it would at its own Exit.
+# saves and leaves as it would at its own Exit. <title> is the icon's or, where
+# it has none, its tooltip's: the icons of all Electron's apps have one Id.
 
 set -euo pipefail
 
@@ -32,11 +33,16 @@ property() { # service path interface name
 # holds up no other's Quit.
 owner() {
   local item service path
-  said() { [[ $(property "$service" "$path" org.kde.StatusNotifierItem "$1" | jq -r .data) == "$2" ]]; }
+  said() { property "$service" "$path" org.kde.StatusNotifierItem "$1" | jq -r "$2"; }
+  titled() {
+    local own
+    own=$(said Title .data)
+    [[ ${own:-$(said ToolTip '.data[2]')} == "$title" ]]
+  }
   while read -r item; do
     service=${item%%/*} path=/StatusNotifierItem
     [[ $item != */* ]] || path=/${item#*/}
-    { ! said Id "$id" || { [[ -n $title ]] && ! said Title "$title"; } || echo "$service"; } &
+    { [[ $(said Id .data) != "$id" ]] || { [[ -n $title ]] && ! titled; } || echo "$service"; } &
   done < <(property org.kde.StatusNotifierWatcher /StatusNotifierWatcher org.kde.StatusNotifierWatcher \
     RegisteredStatusNotifierItems | jq -r '.data[]')
   wait
