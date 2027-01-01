@@ -27,6 +27,22 @@ Then there is only text on the screen. Type your name and your password, and the
 
 The Wi-Fi you chose on the stick works here too. If there is no network, run `nmtui`, choose "Activate a connection", and pick yours.
 
+## Taking your Nova along
+
+To another computer, or to this one when you install it anew:
+
+```sh
+nova pack
+```
+
+That writes one file with your settings, look, shortcuts, calendars and the names of your apps. Keep it on another disk or a stick, and on the new computer give its name:
+
+```sh
+nova unpack Nova-2027-01-01.tar.gz
+```
+
+It does not install the apps, but says which are missing and the command that gets them. Your documents, browser and passwords are not in the file: those you take along yourself.
+
 ## Taking it off
 
 `nova remove` shows what goes, and then leaves the computer as it was before. On one that had no desktop, that is the text on the screen.

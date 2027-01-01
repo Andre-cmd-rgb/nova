@@ -1,0 +1,59 @@
+#!/bin/bash
+
+# nova:summary=Write your settings, look, shortcuts, calendars and list of apps to one file
+# nova:args=[<file or folder>]
+
+# For another computer, or for this one installed anew: nova unpack reads it
+# there. Without a file it is Nova-<date>.tar.gz in your home folder.
+# Not in it: passwords (also the calendars'), what you copied, and wallpapers
+# other than the one you see.
+
+set -euo pipefail
+
+case ${1:-} in
+  -h | --help) exec nova-cmd-help "$(readlink -f -- "$0")" ;;
+  -*) echo "nova-pack: there is no option $1" >&2; exit 2 ;;
+esac
+
+file=${1:-$HOME}
+[[ ! -d $file ]] || file=${file%/}/Nova-$(date +%F).tar.gz
+state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+nova=$work/nova
+mkdir -p "$nova"/{config,calendar,state,wallpaper}
+
+keep() { # <folder> <into> <name>...: those that are there, links as links
+  local from=$1 into=$2 name
+  shift 2
+  for name; do
+    [[ ! -e $from/$name && ! -L $from/$name ]] || cp -a -- "$from/$name" "$into/"
+  done
+}
+
+keep "${XDG_CONFIG_HOME:-$HOME/.config}/nova" "$nova/config" .
+keep "${XDG_DATA_HOME:-$HOME/.local/share}/nova/calendar" "$nova/calendar" .
+keep "$state" "$nova/state" accent adaptive defaults display-arrangements.json input.json monitors.json settings toggles windows
+# What is off only for now, such as the built-in display, would be off there.
+rm -f -- "$nova/state/toggles/hypr/"{internal-monitor,touchpad-disabled}*
+cat "${NOVA_DMI_PATH:-/sys/class/dmi/id}/product_name" >"$nova/computer" 2>/dev/null || true
+
+nova-theme current >"$nova/theme" 2>/dev/null || true
+# A picture of your own goes along; for one of Nova's, its name is enough.
+picture=$(nova-theme bg current 2>/dev/null) || picture=''
+case $picture in
+  '' | "$state"/*) ;;
+  "${NOVA_PATH:-/usr/share/nova}"/*) ln -s -- "$picture" "$nova/wallpaper/" ;;
+  *) cp -- "$picture" "$nova/wallpaper/" ;;
+esac
+
+# The apps that were asked for by name and have a window, but for KDE's own:
+# they came with its desktop.
+pacman -Qgq plasma kde-applications >"$work/kde" 2>/dev/null || true
+comm -12 <(pacman -Qqe | sort) <(pacman -Qqo /usr/share/applications/*.desktop 2>/dev/null | sort -u) |
+  { grep -vxFf "$work/kde" || true; } >"$nova/apps"
+{ flatpak list --app --columns=application 2>/dev/null || true; } >"$nova/flatpaks"
+
+(umask 077 && tar -C "$work" -czf "$file" nova)
+echo "Your Nova is in $file. Keep it on another disk or stick, and there: nova unpack <file>"
