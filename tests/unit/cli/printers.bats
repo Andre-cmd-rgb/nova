@@ -133,6 +133,22 @@ two_printers() {
   [[ $stderr == *"CUPS cannot be reached"* ]]
 }
 
+# ipptool as it is from CUPS 2.4.21 on: an address with a socket in it is none,
+# and where nobody listens it writes a list with no answer in it.
+@test "CUPS asleep behind its socket is woken and asked again, where ipptool can ask it" {
+  two_printers
+  mv "$SCRATCH/bin/ipptool" "$SCRATCH/bin/answers"
+  quiet ipptool '[[ $2 != *%2F* ]] || exit 1
+    [[ ! -e $SCRATCH/awake ]] || exec answers "$@"
+    printf "<plist version=\"1.0\">\n<dict>\n<key>Tests</key>\n<array>\n</array>\n<key>Successful</key>\n<false />\n</dict>\n</plist>\n"
+    exit 1'
+  quiet lpstat '[[ $1 != -a ]] || touch "$SCRATCH/awake"'
+  unset NOVA_PRINTERS_SERVER
+  run --separate-stderr "$helper" list
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '[.service, (.printers | map(.name))]' <<<"$output")" = '["on",["Office","Hall"]]' ]
+}
+
 @test "CUPS that is not on is no error: no printers, and the service said to be off" {
   rm "$SCRATCH/bin/ipptool"
   stub ipptool 'exit 1'

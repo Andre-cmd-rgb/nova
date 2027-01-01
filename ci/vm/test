@@ -11,6 +11,8 @@
   both       Plasma and Nova in turn, five times, with apps signed in in both
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
+  morning, evening          a student's day at a CachyOS that had no desktop (day.py)
+  morning-kde, evening-kde  the same beside KDE Plasma
   apps       beside KDE: the apps CachyOS brings, and more from its repositories (apps.py)
   flathub    the apps people get from Flathub, and Steam (apps.py)
   login      the login screen from power on to the desktop, with parts of it broken (login.py)
@@ -30,6 +32,7 @@ import time
 import apps
 import beside as in_turn
 import computer
+import day
 import first_hour
 import login
 import odd
@@ -840,6 +843,8 @@ def pictures(vm):
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "gnome": ("bare", gnome),
          "both": ("kde", in_turn.both), "apps": ("kde", apps.apps), "flathub": ("bare", apps.flathub),
          "update": ("bare", update), "login": ("bare", login.login), "first-hour": ("bare", first_hour.first_hour),
+         "morning": ("bare", day.day(day.MORNING)), "evening": ("bare", day.day(day.EVENING)),
+         "morning-kde": ("kde", day.day(day.MORNING)), "evening-kde": ("kde", day.day(day.EVENING)),
          "accidents": ("bare", accidents), "snapshots": ("bare", snapshots), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
          "more": ("bare", odd.more), "pictures": ("bare", pictures)}
 

@@ -149,6 +149,13 @@ echo "tesseract ${*:2}" >>"$CALLS"; printf "Ciao\nthere\n"'
   [ -z "$(find "$XDG_RUNTIME_DIR" -type f)" ]
 }
 
+@test "where nothing reads text, it can be installed from the notice" {
+  ! [ -x /usr/bin/tesseract ] || skip "this computer has one"
+  run text
+  [ "$status" -eq 1 ]
+  grep -q '^notify .* --exec nova-apps-job install tesseract-data-eng Tesseract repo tesseract-data-eng$' "$CALLS"
+}
+
 # It ended without a word, as though the key did nothing.
 @test "no text in a region is said, and the clipboard is left alone" {
   stub tesseract 'printf " \n\f"'

@@ -1,10 +1,12 @@
-# The Calendar and the Calculator.
+# The Calendar, the Calculator and the timer.
 src/calendar/*
 src/shell/plugins/calendar/*
 src/shell/plugins/calculator/*
 src/cli/bin/nova-calendar
 src/cli/bin/nova-calculator
+src/cli/bin/nova-timer
 tests/unit/cli/calendar.bats
 tests/unit/cli/calculator.bats
+tests/unit/cli/timer.bats
 tests/qml/calendar-*
 tests/qml/calculator-*

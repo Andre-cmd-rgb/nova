@@ -120,11 +120,11 @@ streams() { ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$1" | 
   [ -z "$(ls -A "$work")" ]
 }
 
-@test "without a recorder, what to install is said" {
+@test "without a recorder, it can be installed from the notice" {
   rm "$SCRATCH/bin/gpu-screen-recorder"
   PATH=$SCRATCH/bin:/usr/bin run recording
   [ "$status" -eq 1 ]
-  grep -qx 'notify -u critical -- Recording the screen needs gpu-screen-recorder sudo pacman -S gpu-screen-recorder' "$CALLS"
+  grep -qx 'notify .* Recording the screen needs gpu-screen-recorder .*--exec nova-apps-job install gpu-screen-recorder .* repo gpu-screen-recorder' "$CALLS"
 }
 
 @test "a recorder that does not end is killed, and what it recorded is saved" {

@@ -68,3 +68,12 @@ summoned() { cat "$SCRATCH/summoned"; }
   "$REPO_ROOT/src/cli/bin/nova-calendar" month next month
   [ "$(summoned)" = "shell summon nova.calendar {\"page\":\"month\",\"date\":\"$(date -d 'next month' +%F)\"}" ]
 }
+
+@test "the menu has it among the apps, with its picture" {
+  local entry=$REPO_ROOT/src/shell/plugins/calendar/nova-calendar.desktop
+  grep -qx 'Exec=nova calendar' "$entry"
+  grep -q '^Keywords=.*appointment;' "$entry"
+  make -n -C "$REPO_ROOT" install DESTDIR=/nowhere >"$SCRATCH/install" 2>/dev/null
+  grep -q 'share/applications/nova-calendar.desktop' "$SCRATCH/install"
+  grep -q "apps/$(sed -n 's/^Icon=//p' "$entry").svg" "$SCRATCH/install"
+}
