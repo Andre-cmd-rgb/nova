@@ -5,8 +5,9 @@ import qs.Commons as Commons
 // A card over a window, which the rest waits behind: a question, a form.
 // <title> and <text> head it, what it holds is its form, <actions> the
 // buttons at its foot, Cancel first. Escape and a click beside it send
-// canceled(); Return sends accepted(), unless a button has the focus. Tab stays
-// among its controls, and closed, the focus goes back to where it was.
+// canceled(); Return sends accepted(), unless a button has the focus or it is
+// still held from what opened it. Tab stays among its controls, and closed, the
+// focus goes back to where it was.
 //
 // A form taller than the window scrolls. The first field is to take the
 // focus: <first>.
@@ -65,7 +66,7 @@ FocusScope {
   Keys.onPressed: event => {
     if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) return
     if (event.key === Qt.Key_Escape) canceled()
-    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) accepted()
+    else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) accepted()
     event.accepted = true
   }
 
@@ -89,9 +90,10 @@ FocusScope {
 
     BorderSurface {
       id: card
-      anchors.centerIn: parent
-      width: Math.min(parent.width - 2 * Style.spacing.xl, sheet.cardWidth)
-      height: Math.min(parent.height - 2 * Style.spacing.xl, 2 * padding + head.height + body.contentHeight + foot.room)
+      x: sharp((parent.width - width) / 2)
+      y: sharp((parent.height - height) / 2)
+      width: sharp(Math.min(parent.width - 2 * Style.spacing.xl, sheet.cardWidth))
+      height: sharp(Math.min(parent.height - 2 * Style.spacing.xl, 2 * padding + head.height + body.contentHeight + foot.room))
       padding: Style.spacing.sheetPadding
       radius: Style.cornerRadius
       color: Commons.Color.background
@@ -106,6 +108,7 @@ FocusScope {
         x: card.padding
         y: card.padding
         width: card.width - 2 * card.padding
+        height: Style.onGrid(implicitHeight)
         spacing: Style.spacing.md
         bottomPadding: sheet.title !== "" || sheet.text !== "" ? Style.spacing.xl : 0
 

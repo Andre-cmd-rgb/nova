@@ -38,6 +38,7 @@ ControlFace {
   // (<joined>), whether it is lit (<found>, by a search), and where its words
   // start.
   readonly property bool settingsRow: true
+  readonly property bool lit: fillState !== ""
   property bool joined: false
   property bool found: false
   readonly property real textX: _padX + lead.room
@@ -48,6 +49,8 @@ ControlFace {
   readonly property bool _lit: panelCursor ? hasCursor : clickable && hand.containsMouse
   readonly property bool _ringed: activeFocus && !_byPointer
   property bool _byPointer: false
+  function _centred(high) { return sharp((height - high) / 2) }
+  readonly property color _behind: Qt.tint(_grouped ? parent.groupPaper : paper, Style.fill(fillState, ink))
   readonly property real _wordsWant: Math.min(Style.space(220),
     Math.ceil(Math.max(title.implicitWidth, detail !== "" ? note.implicitWidth : 0)))
   readonly property bool _under: slot.width > 0 && width - 2 * _padX - lead.room - slot.width - Style.spacing.xl < _wordsWant
@@ -57,8 +60,8 @@ ControlFace {
 
   width: parent ? parent.width : implicitWidth
   implicitWidth: Style.space(240)
-  implicitHeight: Math.max(_grouped ? Style.spacing.settingHeight : Style.spacing.rowHeight,
-    (_under ? words.height + Style.spacing.md + slot.height : Math.max(words.height, slot.height, lead.height)) + 2 * _padY)
+  implicitHeight: Style.onGrid(Math.max(_grouped ? Style.spacing.settingHeight : Style.spacing.rowHeight,
+    (_under ? words.height + Style.spacing.md + slot.height : Math.max(words.height, slot.height, lead.height)) + 2 * _padY))
 
   tint: ink
   fade: Style.motion.follow
@@ -79,7 +82,7 @@ ControlFace {
     _byPointer = false
     if (!tabStop || ![Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) return
     event.accepted = true
-    clicked()
+    if (!event.isAutoRepeat) clicked()
   }
 
   // Under what the row holds, which keeps its own clicks.
@@ -127,7 +130,7 @@ ControlFace {
   Column {
     id: words
     x: row.textX
-    y: row._under ? row._padY : (row.height - height) / 2
+    y: row._under ? row._padY : row._centred(height)
     width: Math.max(0, (row._under || slot.width === 0 ? row.width - row._padX : slot.x - Style.spacing.xl) - x)
     spacing: Style.spacing.xxs
 
@@ -136,6 +139,8 @@ ControlFace {
       width: parent.width
       text: row.label
       textFormat: row.labelFormat
+      // Beside its icon also in Arabic or Hebrew, which would go to the far side.
+      horizontalAlignment: Text.AlignLeft
       elide: Text.ElideRight
       color: row.ink
       font.family: Style.font.family
@@ -149,8 +154,9 @@ ControlFace {
       visible: text !== ""
       text: row.detail
       textFormat: Text.PlainText
+      horizontalAlignment: Text.AlignLeft
       wrapMode: Text.Wrap
-      color: Commons.Color.quieter(row.ink, row.paper, 0.6)
+      color: Commons.Color.quieter(row.ink, row._behind, 0.6)
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
     }
@@ -168,7 +174,7 @@ ControlFace {
     }
 
     x: row.width - row._padX - width
-    y: row._under ? words.y + words.height + Style.spacing.md : (row.height - height) / 2
+    y: row._under ? row.height - row._padY - height : row._centred(height)
     width: reach(true)
     height: reach(false)
   }

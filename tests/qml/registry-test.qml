@@ -157,6 +157,9 @@ ShellRoot {
       && registry.isOn("nova.lock") && JSON.stringify(config) === before, "nor has the lock")
     config.disabledPlugins = ["nova.lock"]
     check(registry.isOn("nova.lock"), "the lock stays on even when shell.json lists it as off")
+    config.disabledPlugins = "nova.idle"
+    check(registry.setOn("nova.idle", true) === "" && registry.setOn("nova.idle", false) === "" && !registry.isOn("nova.idle"),
+      "a list that is a word is taken for none, and a plugin still goes on and off")
     console.log("DONE")
     Qt.quit()
   }

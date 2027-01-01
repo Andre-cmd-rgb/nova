@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import "Options.js" as Options
 
 // One choice from a list: a field showing the chosen option, that opens the
-// list (DropdownPopup) below itself. <options> as Options.js reads them.
+// list (DropdownPopup) beside itself. <options> as Options.js reads them.
 // <value> is the owner's to set, on changed(): so the field shows what the
 // setting holds, also when a change fails.
 //
@@ -65,8 +65,9 @@ Item {
     onActiveFocusChanged: if (!activeFocus && !list.opened) _byPointer = false
     Keys.onPressed: event => {
       _byPointer = false
-      if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Down].includes(event.key)) dropdown.toggle()
-      else if (event.key === Qt.Key_Escape && list.opened) list.close()
+      if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Down].includes(event.key)) {
+        if (!event.isAutoRepeat) dropdown.toggle()
+      } else if (event.key === Qt.Key_Escape && list.opened) list.close()
       else return
       event.accepted = true
     }
@@ -78,6 +79,7 @@ Item {
       x: Style.spacing.controlPaddingX
       width: chevron.x - x - Style.spacing.md
       textFormat: Text.PlainText
+      horizontalAlignment: Text.AlignLeft
       text: dropdown.currentLabel()
       color: dropdown.foreground
       font.family: dropdown.fontFamily
@@ -108,7 +110,6 @@ Item {
     DropdownPopup {
       id: list
       owner: dropdown
-      y: field.height + Style.spacing.xs
       width: field.width
     }
   }

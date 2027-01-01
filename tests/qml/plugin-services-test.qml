@@ -6,7 +6,8 @@ import "services"
 
 // The services of the plugins that are on: one running object each, made one
 // after the other, once however often they are synced, and destroyed when
-// their plugin is switched off. The battery's service stands in.
+// their plugin is switched off. One whose manifest names no file holds up none
+// of the others. The battery's service stands in.
 ShellRoot {
   id: test
 
@@ -14,13 +15,14 @@ ShellRoot {
 
   property QtObject registry: QtObject {
     property var manifests: ({
+      "nova.fileless": { id: "nova.fileless", kinds: ["service"] },
       "nova.one": { id: "nova.one", kinds: ["service"] },
       "nova.two": { id: "nova.two", kinds: ["service"] },
       "nova.panel": { id: "nova.panel", kinds: ["panel"] }
     })
     function has(manifest, kind) { return manifest.kinds.indexOf(kind) >= 0 }
     function isOn(id) { return !test.off[id] }
-    function entryUrl(manifest, kind) { return Qt.resolvedUrl("plugins/services/battery/Service.qml") }
+    function entryUrl(manifest, kind) { return manifest.id === "nova.fileless" ? "" : Qt.resolvedUrl("plugins/services/battery/Service.qml") }
   }
 
   property PluginServices services: PluginServices {

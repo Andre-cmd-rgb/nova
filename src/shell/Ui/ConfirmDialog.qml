@@ -5,7 +5,8 @@ import qs.Commons as Commons
 // A yes-or-no question over a menu-like surface (the menu, the clipboard),
 // which keeps the keys and passes them to key(). <choice> is the answer lit,
 // 0 Cancel, 1 <yes>; each asking starts on <startOn>. An answer sends kept()
-// or confirmed(); Escape and a click beside the card keep.
+// or confirmed(); Escape and a click beside the card keep. A key still held
+// from what asked answers nothing.
 Item {
   id: dialog
 
@@ -24,8 +25,9 @@ Item {
   function key(event) {
     if (!asking) return false
     if (event.key === Qt.Key_Escape) kept()
-    else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) _answer(choice)
-    else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key)) choice = 1 - choice
+    else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
+      if (!event.isAutoRepeat) _answer(choice)
+    } else if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Tab, Qt.Key_Backtab].includes(event.key)) choice = 1 - choice
     else return false
     return true
   }
@@ -44,9 +46,10 @@ Item {
 
   BorderSurface {
     id: card
-    anchors.centerIn: parent
-    width: Math.min(parent.width - 2 * Style.spacing.xl, Style.space(360))
-    height: 2 * padding + words.height + Style.spacing.huge + answers.height
+    x: sharp((parent.width - width) / 2)
+    y: sharp((parent.height - height) / 2)
+    width: sharp(Math.min(parent.width - 2 * Style.spacing.xl, Style.space(360)))
+    height: sharp(2 * padding + words.height + Style.spacing.huge + answers.height)
     padding: Style.spacing.xl
     radius: Style.cornerRadius
     color: Commons.Color.menu.background

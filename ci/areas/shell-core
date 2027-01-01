@@ -20,6 +20,7 @@ tools/qml-smoke
 tools/shell-smoke
 tests/unit/cli/restart-shell.bats
 tests/unit/cli/launch-shell.bats
+tests/unit/cli/shell-config.bats
 tests/unit/cli/shell-ipc.bats
 tests/unit/cli/sandboxed.bats
 tests/unit/shell/alloc.bats
@@ -44,7 +45,7 @@ tests/qml/registry-*
 tests/qml/remap-*
 tests/qml/rfkill-*
 tests/qml/rounds-*
-tests/qml/row-icon-*
+tests/qml/row-*
 tests/qml/see-through-*
 tests/qml/service-hold-*
 tests/qml/shell-json-*

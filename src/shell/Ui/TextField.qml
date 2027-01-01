@@ -17,7 +17,7 @@ TextField {
   rightPadding: padX
   topPadding: padY
   bottomPadding: padY
-  implicitHeight: Math.max(Style.spacing.controlHeight, contentHeight + 2 * padY)
+  implicitHeight: Style.onGrid(Math.max(Style.spacing.controlHeight, contentHeight + 2 * padY))
   verticalAlignment: TextInput.AlignVCenter
 
   font.family: Style.font.family
@@ -25,7 +25,7 @@ TextField {
   color: tint
   selectedTextColor: tint
   selectionColor: Style.selectionFillFor(tint)
-  placeholderTextColor: Commons.Color.quieter(tint, paper, 0.62)
+  placeholderTextColor: Commons.Color.quieter(tint, Qt.tint(paper, Style.focusFillFor(tint)), 0.62)
   opacity: enabled ? 1 : Style.disabledOpacity
 
   Accessible.name: placeholderText

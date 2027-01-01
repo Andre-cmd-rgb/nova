@@ -104,7 +104,6 @@ ShellRoot {
         Qt.createQmlObject('import QtQuick; Rectangle { anchors.fill: parent; z: -1 }', target).color = surface.color
         harness.backed = true
       }
-      var ratio = surface.devicePixelRatio || 1
       target.grabToImage(function (result) {
         result.saveToFile(Quickshell.env("SMOKE_OUT") + "-" + (harness.pages[harness.index] || "window") + ".png")
         harness.index++
@@ -119,7 +118,7 @@ ShellRoot {
         window.open("")
         var first = typeof window.pages[0] === "string" ? window.pages[0] : window.pages[0].id
         harness.done(window.page === first ? "" : "opened again, the window shows " + window.page + ", not " + first)
-      }, Qt.size(Math.round(target.width * ratio), Math.round(target.height * ratio)))
+      })
     }
   }
 

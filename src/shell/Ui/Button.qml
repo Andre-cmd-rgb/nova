@@ -20,16 +20,26 @@ Pressable {
   property real iconSize: Style.font.icon
 
   readonly property bool hot: _pointer.containsMouse || hasCursor
-  readonly property color _ink: primary ? Commons.Color.background : danger ? Commons.Color.urgent : foreground
+  readonly property color _ink: primary ? Commons.Color.background : !danger ? foreground
+    : Commons.Color.readable(Commons.Color.urgent, Qt.tint(Commons.Color.background, Style.fill(fillState, Commons.Color.urgent)))
+
+  // The accent, a shade off: towards the page's colour where the words, which
+  // are in it, still read on that, else away from it.
+  function _shaded(share) {
+    const page = Commons.Color.background
+    if (Util.contrast(accent, page) >= 8) return Qt.tint(accent, Qt.alpha(page, share))
+    const away = Util.luminance(accent) > Util.luminance(page) ? 1 : 0
+    return Qt.tint(accent, Qt.rgba(away, away, away, share))
+  }
 
   tint: danger ? Commons.Color.urgent : foreground
-  restColor: primary ? accent : "transparent"
+  restColor: primary ? _shaded(_pointer.pressed ? 0.25 : hot ? 0.12 : 0) : "transparent"
   fillState: primary ? "" : _pointer.pressed ? "pressed" : hot || _ringed ? "hover-cursor" : selected || lit ? "selected" : ""
   edgeState: _ringed ? "focus" : primary ? "" : hot ? "hover-cursor" : bordered && !selected ? "normal" : ""
 
   padX: Style.spacing.controlPaddingX
   readonly property real _iconRoom: icon.visible ? icon.implicitWidth + (label.visible ? words.spacing : 0) : 0
-  implicitWidth: Math.max(implicitHeight, _iconRoom + (label.visible ? label.implicitWidth : 0) + 2 * padX)
+  implicitWidth: Style.onGrid(Math.max(implicitHeight, _iconRoom + (label.visible ? label.implicitWidth : 0) + 2 * padX))
   implicitHeight: Math.max(Style.spacing.controlHeight, words.implicitHeight + 2 * Style.spacing.xs)
 
   _buttons: Qt.LeftButton | Qt.RightButton
@@ -37,23 +47,15 @@ Pressable {
   Accessible.checkable: _role === Accessible.RadioButton
   Accessible.checked: selected
 
-  // The accent, a shade off under the pointer; its ring is set inside it, as
-  // one in the accent would not show.
+  // A primary's ring is set inside it, as one in the accent would not show.
   Rectangle {
     anchors.fill: parent
-    visible: button.primary
-    radius: button.radius
-    color: Qt.alpha(Commons.Color.background, button._pointer.pressed ? 0.25 : button.hot ? 0.12 : 0)
-
-    Rectangle {
-      anchors.fill: parent
-      anchors.margins: Style.focusBorderWidth
-      visible: button._ringed
-      radius: Math.max(0, button.radius - anchors.margins)
-      color: "transparent"
-      border.width: Style.focusBorderWidth
-      border.color: Commons.Color.background
-    }
+    anchors.margins: Style.focusBorderWidth
+    visible: button.primary && button._ringed
+    radius: Math.max(0, button.radius - anchors.margins)
+    color: "transparent"
+    border.width: Style.focusBorderWidth
+    border.color: Commons.Color.background
   }
 
   Row {

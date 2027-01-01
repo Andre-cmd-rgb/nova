@@ -6,6 +6,7 @@
     "panel"
   ],
   "keepLoaded": true,
+  "lazy": true,
   "entryPoints": {
     "panel": "Preview.qml"
   }

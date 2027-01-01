@@ -18,7 +18,7 @@ Column {
   property bool found: false
 
   readonly property bool framed: rows.held > 0
-  readonly property real textInset: Style.normalBorderWidth + Style.spacing.rowPaddingX
+  readonly property real textInset: Style.spacing.rowPaddingX
 
   width: parent ? parent.width : 0
 
@@ -35,7 +35,7 @@ Column {
   ControlFace {
     id: group
     width: parent.width
-    height: rows.height + 2 * Style.normalBorderWidth
+    height: rows.height
     fillState: section.found ? "selected" : section.framed ? "normal" : ""
     edgeState: section.framed ? "normal" : ""
 
@@ -55,8 +55,9 @@ Column {
         cuts = shown.map((row, at) => ({ row: row, before: shown[at - 1], y: row.y })).filter(cut => cut.before && !cut.row.joined)
       }
 
-      x: section.framed ? Style.normalBorderWidth : section.textInset
-      y: Style.normalBorderWidth
+      // The frame is drawn round the rows' own edge: a pixel of it beside them
+      // would put every one of them, and what it holds, off the grid.
+      x: section.framed ? 0 : section.textInset
       width: Math.max(0, group.width - 2 * x)
       spacing: section.framed ? 0 : Style.spacing.md
       onPositioningComplete: measure()
@@ -68,7 +69,7 @@ Column {
         required property var modelData
         readonly property real start: modelData.row?.textX ?? Style.spacing.rowPaddingX
         x: rows.x + start
-        y: rows.y + modelData.y
+        y: modelData.y
         width: rows.width - start - Style.spacing.rowPaddingX
         visible: ![modelData.row, modelData.before].some(row => row?.lit === true || row?.found === true)
       }
@@ -80,6 +81,7 @@ Column {
     readonly property bool held: Array.from(children).some(child => child.visible && child.height > 0)
     x: section.textInset
     width: Math.max(0, parent.width - section.textInset)
+    height: Style.onGrid(implicitHeight)
     topPadding: held ? Style.spacing.md : 0
     spacing: Style.spacing.xs
   }

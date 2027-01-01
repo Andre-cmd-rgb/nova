@@ -114,18 +114,26 @@ shell_config_cleanup() {
 trap shell_config_cleanup EXIT
 
 # A file the shell cannot read (a trailing comma) is never written over: Nova's
-# settings would take its place for good.
+# settings would take its place for good. Nor is one made read-only, which the
+# shell leaves alone too. One that is a link stays one, and what it names is
+# changed. One change at a time: one made between another's read and its write
+# would be lost.
 commit() { # program [jq option...]
-  local program=$1
+  local program=$1 file held
   shift
   if grep -q '[^[:space:]]' "$shell_config" 2>/dev/null &&
     ! jq -e 'type == "object" and .version == 1' "$shell_config" >/dev/null 2>&1; then
     fail "$shell_config is not a config Nova can read; fix it, or move it away, first"
   fi
-  mkdir -p "${shell_config%/*}"
-  shell_config_next=$(mktemp "$shell_config.XXXXXX")
+  file=$(readlink -m -- "$shell_config")
+  [[ ! -e $file || -w $file ]] || fail "$shell_config is read-only; make it writable first"
+  mkdir -p "${file%/*}"
+  exec {held}<"${file%/*}"
+  flock -w 10 "$held" || fail "another change is still being made; try again"
+  shell_config_next=$(mktemp "$file.XXXXXX")
   in_effect | jq -S -e "$@" "$program" >"$shell_config_next" || fail "could not update shell config"
-  mv "$shell_config_next" "$shell_config"
+  mv -f "$shell_config_next" "$file"
   shell_config_next=""
+  exec {held}<&-
   nova-shell -q shell reloadConfig
 }

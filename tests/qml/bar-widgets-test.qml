@@ -11,7 +11,8 @@ import "services"
 // widget made stays makeable through a garbage collection: a slot built
 // later (the bar remapped after a scale change, a layout changed) makes its
 // widget from it then, and a component collected made nothing, which left
-// the bar with the clock alone.
+// the bar with the clock alone. One whose manifest names no file is left out,
+// and the others are made.
 ShellRoot {
   id: test
 
@@ -21,10 +22,13 @@ ShellRoot {
 
   property BarWidgets barWidgets: BarWidgets {
     registry: QtObject {
-      readonly property var manifests: ({ "nova.fake": { id: "nova.fake", kinds: ["bar-widget"] } })
+      readonly property var manifests: ({
+        "nova.fileless": { id: "nova.fileless", kinds: ["bar-widget"] },
+        "nova.fake": { id: "nova.fake", kinds: ["bar-widget"] }
+      })
       function has(manifest, kind) { return manifest.kinds.indexOf(kind) >= 0 }
       function isOn(id) { return test.on }
-      function entryUrl(manifest, kind) { return "file://" + test.widgetPath }
+      function entryUrl(manifest, kind) { return manifest.id === "nova.fileless" ? "" : "file://" + test.widgetPath }
     }
   }
 

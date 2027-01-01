@@ -40,17 +40,19 @@ PanelWindow {
   }
 
   readonly property real _cardWidth: Popups.cardWidth(wantWidth, Popups.room(_screen.width, Style.gapsOut, Style.gapsOut))
-  readonly property real _cardHeight: Popups.cardHeight(wantHeight, card.verticalInset,
-    Popups.room(_screen.height, _barRect.height + Style.gapsOut, Style.gapsOut), tallest)
+  readonly property real _cardHeight: Style.onPixel(Popups.cardHeight(wantHeight, card.verticalInset,
+    Popups.room(_screen.height, _barRect.height + Style.gapsOut, Style.gapsOut), tallest), devicePixelRatio)
 
-  // A gap past the bar, centred on the widget, a gap from every edge.
+  // A gap past the bar, centred on the widget, a gap from every edge; on whole
+  // pixels of the screen, or all that is in it is smeared at 125% and 150%.
   readonly property point _cardAt: {
     const gap = Style.gapsOut
     if (!widget || !bar) return Qt.point(gap, gap)
     const w = _cardWidth, h = _cardHeight
     const x = (centred ? _screen.width / 2 : _widgetAt.x + widget.width / 2) - w / 2
     const y = _barRect.bottom + gap
-    return Qt.point(Math.round(Popups.within(x, w, _screen.width, gap)), Math.round(Popups.within(y, h, _screen.height, gap)))
+    return Qt.point(Style.onPixel(Popups.within(x, w, _screen.width, gap), devicePixelRatio),
+      Style.onPixel(Popups.within(y, h, _screen.height, gap), devicePixelRatio))
   }
 
   property bool _settled: false

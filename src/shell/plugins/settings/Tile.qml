@@ -23,7 +23,7 @@ Item {
   }
 
   width: parent ? parent.cell : 0
-  height: face.height + (named ? label.height + Style.space(6) : 0)
+  height: face.height + (named ? Style.onGrid(label.height + Style.space(6)) : 0)
   Accessible.role: Accessible.RadioButton
   Accessible.name: name
   Accessible.checked: chosen
@@ -33,7 +33,7 @@ Item {
   Item {
     id: face
     width: parent.width
-    height: Math.round(width * 10 / 16)
+    height: Style.onPixel(width * 10 / 16, tile.parent ? tile.parent.ratio : 1)
     clip: true
   }
 
@@ -60,7 +60,7 @@ Item {
 
   Rectangle {
     objectName: "ring"
-    readonly property real out: Style.space(3) + border.width
+    readonly property real out: Style.space(2) + border.width
     anchors { fill: face; margins: -out }
     visible: tile.chosen || tile.lit
     radius: Style.cornerRadius > 0 ? Style.cornerRadius + out : 0

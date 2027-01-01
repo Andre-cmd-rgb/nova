@@ -11,8 +11,8 @@ import "plugins/osd" as Osd
 // Toasts, their list and the volume's display at their worst: at a scale of
 // 1.6, in a dark and a light theme, at twice the text's size, with words in
 // other scripts, words without a space, and buttons longer than the card.
-// Nothing is drawn past a card's edge, nor cut without a mark. Pictures go to
-// /tmp/nova-shots, for a look.
+// Nothing is drawn past a card's edge, nor cut without a mark, and a toast's
+// edges are on whole pixels. Pictures go to /tmp/nova-shots, for a look.
 ShellRoot {
   id: test
 
@@ -114,6 +114,12 @@ ShellRoot {
     if (over) throw new Error("past the edge: " + over)
     return items.length > 0
   }
+  function sharp() {
+    const sides = cards().reduce((all, card) => all.concat(Object.values(box(card))), []).map(side => side * window.devicePixelRatio)
+    const off = sides.filter(side => Math.abs(side - Math.round(side)) > 0.02)
+    if (off.length) throw new Error("between two pixels: " + off.map(side => side.toFixed(2)).join(" "))
+    return window.devicePixelRatio === 1.6
+  }
   function entries() {
     return all(service.list.contentItem, item => item.hasCursor !== undefined && item.press !== undefined)
   }
@@ -142,6 +148,7 @@ ShellRoot {
       }, () => settled()],
       ["  a picture of them", () => shoot("look-toasts-" + name), () => taken],
       ["  are neat", () => {}, () => neat(cards())],
+      ["  and sharp", () => {}, sharp],
       ["  their list", () => service.showHistory(), () => service.listing && entries().length > 0 && all(service.list.contentItem, item => item.contentFades !== undefined)[0].opacity === 1],
       ["  a picture of it", () => shoot("look-list-" + name), () => taken],
       ["  is neat", () => {}, () => neat(entries())],

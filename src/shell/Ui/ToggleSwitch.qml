@@ -48,7 +48,7 @@ Item {
   Keys.onPressed: event => {
     if (!pressable || ![Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) return
     event.accepted = true
-    _press()
+    if (!event.isAutoRepeat) _press()
   }
 
   ControlFace {

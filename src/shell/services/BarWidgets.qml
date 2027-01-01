@@ -14,9 +14,11 @@ QtObject {
   // Whether any is.
   property bool busy: false
 
+  // One whose manifest names no file is left out: there is no component to
+  // make of it, and the others wait for none.
   function wanted(id) {
     const manifest = registry.manifests[id]
-    return registry.has(manifest, "bar-widget") && registry.isOn(id)
+    return registry.has(manifest, "bar-widget") && registry.isOn(id) && registry.entryUrl(manifest, "barWidget") !== ""
   }
 
   function sync() {

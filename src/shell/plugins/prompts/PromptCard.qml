@@ -331,10 +331,10 @@ Item {
 
         BorderSurface {
           id: card
-          anchors.centerIn: parent
-          anchors.horizontalCenterOffset: root.shake
-          width: Math.min(Style.space(root.ask?.choices.length ? 440 : 400), parent.width - Style.gapsOut * 2)
-          height: inset.top + content.implicitHeight + inset.bottom
+          x: sharp((parent.width - width) / 2) + root.shake
+          y: sharp((parent.height - height) / 2)
+          width: sharp(Math.min(Style.space(root.ask?.choices.length ? 440 : 400), parent.width - Style.gapsOut * 2))
+          height: sharp(inset.top + content.implicitHeight + inset.bottom)
           padding: Style.spacing.panelPadding
           radius: Style.cornerRadius
           color: root.colors.background
@@ -367,6 +367,7 @@ Item {
 
             Row {
               width: parent.width
+              height: Style.onGrid(implicitHeight)
               spacing: Style.space(12)
 
               CentredGlyph {
@@ -407,6 +408,7 @@ Item {
             // To compare, or to type on the other device.
             Words {
               text: root.ask?.code ?? ""
+              height: Style.onGrid(implicitHeight)
               horizontalAlignment: Text.AlignHCenter
               font.pixelSize: Style.font.display
               font.letterSpacing: Style.space(4)
@@ -459,6 +461,7 @@ Item {
               Words {
                 id: said
                 visible: true
+                height: Style.onGrid(implicitHeight)
                 text: root.checking ? root.busy
                   : [root.wrong, root.note].filter(line => line !== "").join("\n") || (root.capsLock ? "Caps Lock is on" : "")
                 color: root.wrong !== "" ? root.colors.textError : Commons.Color.quieter(root.colors.text, root.colors.background, 0.8)
@@ -548,7 +551,7 @@ Item {
                 required property var modelData
                 required property int index
                 width: content.width
-                height: Math.max(knob.height, label.height)
+                height: Style.onGrid(Math.max(knob.height, label.height))
                 enabled: !root.held && !root.checking
                 activeFocusOnTab: true
                 Keys.forwardTo: [keys]

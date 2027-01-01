@@ -20,7 +20,7 @@ QtObject {
 
   readonly property string home: Quickshell.env("HOME")
   readonly property string stateHome: Quickshell.env("XDG_STATE_HOME") || home + "/.local/state"
-  // The login screen runs as another user and reads the theme's mirror.
+  // The login screen runs as another user, and sets where the looks it shows are.
   readonly property string themeDir: Quickshell.env("NOVA_THEME_DIR") || stateHome + "/nova/current/theme"
 
   property color foreground: "#cacccc"

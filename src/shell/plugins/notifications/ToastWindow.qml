@@ -69,12 +69,13 @@ PanelWindow {
     onPressed: window.service.replying = ""
   }
 
-  // As large as the toasts are together.
+  // As large as the toasts are together. On whole pixels of the screen, or they
+  // would be smeared at 125% and 150%.
   Item {
     id: area
-    x: window.width - width - Style.gapsOut
-    y: window.top
-    width: Math.min(Style.spacing.panelWidth, window.width - 2 * Style.gapsOut)
+    x: Style.onPixel(window.width - width - Style.gapsOut, window.devicePixelRatio)
+    y: Style.onPixel(window.top, window.devicePixelRatio)
+    width: Style.onPixel(Math.min(Style.spacing.panelWidth, window.width - 2 * Style.gapsOut), window.devicePixelRatio)
     height: Math.min(toasts.height, toasts.contentHeight)
 
     HoverHandler {
@@ -85,7 +86,7 @@ PanelWindow {
       id: toasts
       width: parent.width
       height: window.height - window.top - Style.gapsOut
-      spacing: Style.space(8)
+      spacing: Style.onPixel(Style.space(8), window.devicePixelRatio)
       interactive: false
       currentIndex: -1
 
@@ -98,6 +99,7 @@ PanelWindow {
         width: ListView.view.width
         service: window.service
         where: window.where
+        gap: toasts.spacing
       }
 
       add: Transition {

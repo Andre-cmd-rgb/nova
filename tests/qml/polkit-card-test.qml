@@ -1,4 +1,5 @@
 // platform: wayland
+// scale: 1.5
 // warns: failed to create subject for listener
 // warns: failed to register listener
 import QtQuick
@@ -13,7 +14,7 @@ import "plugins/polkit/PolkitModel.js" as Model
 // PAM's (a code), and its words on the card. Behind the lock nothing is
 // asked: a request that starts then is cancelled, and so is the one on the
 // card as the lock comes. Locked is anything but the lock service saying
-// that the session is open.
+// that the session is open. At 150% the card and its field have sharp edges.
 ShellRoot {
   id: test
 
@@ -159,6 +160,12 @@ ShellRoot {
     }))
   }
 
+  // The sides of <item> that are between two of the screen's pixels.
+  function soft(item) {
+    const at = item.mapToItem(null, 0, 0)
+    return [at.x, at.y, at.x + item.width, at.y + item.height].map(side => side * 1.5).filter(side => Math.abs(side - Math.round(side)) > 0.02)
+  }
+
   // PAM waits for a finger before it asks for the password.
   function finger() {
     over()
@@ -166,6 +173,8 @@ ShellRoot {
     flow.supplementaryMessage = "Place your finger on the reader"
     waiter.when(() => card.surface !== null && card.surface.fields.count === 1, "the card is up", () => {
       const field = card.surface.fields.itemAt(0).input
+      const off = [card.surface.keys.parent, field, card.surface.cancelButton].map(soft)
+      check(card.surface.devicePixelRatio === 1.5 && off.every(sides => sides.length === 0), "the card, its field and its buttons are on whole pixels: " + off.join(" | "))
       field.text = "half a pass"
       flow.authenticationFailed()
       check(field.text === "half a pass" && card.wrong === "", "a finger not known takes away nothing typed, and is no wrong password")

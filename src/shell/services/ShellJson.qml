@@ -148,5 +148,11 @@ QtObject {
     atomicWrites: true
     onLoaded: shellJson.readUser()
     onLoadFailed: shellJson.readUser()
+    // A file made read-only, a full disk: the config in effect is again the
+    // one on disk, not one that is gone at the next start.
+    onSaveFailed: {
+      console.warn("shell.json not saved: " + path + " cannot be written")
+      again.restart()
+    }
   }
 }

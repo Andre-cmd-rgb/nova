@@ -5,15 +5,18 @@ import qs.Commons
 import qs.Commons as Commons
 import "Options.js" as Options
 
-// The open list of a Dropdown, eight rows at most before it scrolls. Up and
-// Down (k and j) move, Return and Enter choose, Escape closes, and letters
-// typed go to the first option that starts with them.
+// The open list of a Dropdown, below its field, or above it where the window
+// ends too soon and there is more room. Up and Down (k and j) move, Return,
+// Enter and Space choose, Escape closes, and letters typed go to the first
+// option that starts with them.
 Popup {
   id: popup
 
   required property Item owner
 
   property string _typed: ""
+  property bool _above: false
+  property real _room: Infinity
 
   function _seek(text) {
     _typed += text.toLowerCase()
@@ -22,15 +25,33 @@ Popup {
     if (at >= 0) rows.currentIndex = at
   }
 
-  implicitHeight: Math.min(owner.options.length, 8) * owner.popupRowHeight + 2 * padding
+  // The window's room over the field and under it, a gap left at both ends.
+  function _place() {
+    const at = parent.mapToItem(null, 0, 0).y, gaps = 2 * Style.spacing.xs
+    const over = at - gaps, under = parent.Window.height - at - parent.height - gaps
+    _above = under < _wanted && over > under
+    _room = Math.max(_above ? over : under, owner.popupRowHeight + 2 * padding)
+  }
+
+  // Cut through a row where there are more, so that it is seen to scroll.
+  readonly property real _wanted: Math.min(owner.options.length, 8.5) * owner.popupRowHeight + 2 * padding
+
+  implicitHeight: Math.min(_wanted, _room)
+  y: _above ? -implicitHeight - Style.spacing.xs : parent.height + Style.spacing.xs
   padding: Style.spacing.xs
   focus: true
+  // A press on the field is the field's, which closes it.
+  closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 
   enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Style.motion.quick } }
   exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Style.motion.quick } }
 
   // The keys work from the first frame on, not once it has faded in.
-  onAboutToShow: rows.currentIndex = Math.max(0, Options.find(owner.options, owner.value))
+  onAboutToShow: {
+    _place()
+    _typed = ""
+    rows.currentIndex = Math.max(0, Options.find(owner.options, owner.value))
+  }
   onOpened: rows.positionViewAtIndex(rows.currentIndex, ListView.Contain)
 
   Timer {
@@ -66,8 +87,9 @@ Popup {
       else if (event.key === Qt.Key_Up || event.text === "k" && !popup._typed) currentIndex = Math.max(0, currentIndex - 1)
       else if (event.key === Qt.Key_Home) currentIndex = 0
       else if (event.key === Qt.Key_End) currentIndex = last
-      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) popup.owner.choose(currentIndex)
-      else if (event.text > " " && event.key !== Qt.Key_Delete) popup._seek(event.text)
+      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space && !popup._typed) {
+        if (!event.isAutoRepeat) popup.owner.choose(currentIndex)
+      } else if (event.text >= " " && event.key !== Qt.Key_Delete) popup._seek(event.text)
       else return
       event.accepted = true
     }
@@ -87,12 +109,14 @@ Popup {
       Accessible.role: Accessible.ListItem
       Accessible.name: Options.labelOf(modelData)
       Accessible.selected: chosen
+      Accessible.onPressAction: popup.owner.choose(index)
 
       Text {
         anchors.verticalCenter: parent.verticalCenter
         x: Style.spacing.md
         width: option.width - 2 * x
         textFormat: Text.PlainText
+        horizontalAlignment: Text.AlignLeft
         text: Options.labelOf(option.modelData)
         color: popup.owner.foreground
         font.family: popup.owner.fontFamily
