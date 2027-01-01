@@ -43,7 +43,7 @@ stop() {
 room() { echo "$(($(stat -f -c '%a*%S' -- "$1")))"; }
 
 record() { # screen region
-  local own file recorder watcher leaving=false
+  local own file recorder watcher status why leaving=false
   local -a what=(-w "$1")
   if [[ $2 =~ ^(-?[0-9]+,-?[0-9]+)\ ([0-9]+x[0-9]+)$ ]]; then
     what=(-w region -region "${BASH_REMATCH[2]}+${BASH_REMATCH[1]/,/+}")
@@ -71,7 +71,7 @@ record() { # screen region
   } >/dev/null 2>&1 &
   watcher=$!
   # A signal ends a wait before the recorder has.
-  while kill -0 "$recorder" 2>/dev/null; do wait "$recorder" || true; done
+  until wait "$recorder"; status=$?; ! kill -0 "$recorder" 2>/dev/null; do :; done
   kill "$watcher" 2>/dev/null || true
   nova-shell -q nova.indicators refresh || true
 
@@ -81,7 +81,13 @@ record() { # screen region
     rm -rf -- "$own"
     exit 1
   fi
-  [[ ! -e $own/full ]] || say "The recording ended: the disk is nearly full" "Make room on it, then start another."
+  if [[ -e $own/full ]]; then
+    say "The recording ended: the disk is nearly full" "Make room on it, then start another."
+  elif ((status)) && ! $leaving; then
+    why="gpu-screen-recorder said: $(tail -n 1 "$own/said")"
+    ((status < 128)) || why="The recorder was killed: memory may have run out."
+    say "The recording was cut short" "What there is of it is being saved. $why"
+  fi
   save "$own" "$leaving"
   $leaving || cut_short
 }
@@ -172,8 +178,10 @@ elif ! command -v gpu-screen-recorder >/dev/null; then
 elif [[ -z $action ]]; then
   exec nova-shell nova.capture pick "record$words"
 else
-  # Leaving the desktop stops it, with 20 seconds for it to close its file.
+  # Leaving the desktop stops it, with 20 seconds for it to close its file;
+  # the recorder killed for want of memory does not, and is said.
   exec systemd-run --user --quiet --collect --unit="nova-recording-$(date +%s%N)" --service-type=exec \
     --slice=session.slice --property=PartOf=nova-session.target --property=KillMode=mixed --property=TimeoutStopSec=20s \
+    --property=OOMPolicy=continue \
     --setenv=PATH="$PATH" --setenv=WAYLAND_DISPLAY="${WAYLAND_DISPLAY-}" -- "$0" --in-service "$screen" "$region" "$@"
 fi

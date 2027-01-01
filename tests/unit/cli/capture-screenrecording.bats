@@ -21,6 +21,7 @@ echo "recorder $*" >>"$CALLS"; echo $$ >"$SCRATCH/pid"
 [[ ! -e $SCRATCH/broken ]] || { echo "gsr error: no such monitor" >&2; exit 1; }
 trap "touch $SCRATCH/stop" INT
 ffmpeg -v error -f lavfi -i testsrc2=size=64x48:rate=30:duration=1 -f lavfi -i sine=duration=1 -c:v mpeg4 -c:a aac -f matroska "${!#}"
+echo "ended its pictures" >>"$CALLS"
 while [[ ! -e $SCRATCH/stop || -e $SCRATCH/hangs ]]; do sleep 0.05; done'
   stub nova-session-pgrep '[[ $1 != --signal ]] || echo "signal $2" >>"$CALLS"
 exec "$REPO_ROOT/src/cli/bin/nova-session-pgrep" "$@"'
@@ -72,6 +73,7 @@ streams() { ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$1" | 
   grep -q "^shell -q nova.capture show $XDG_RUNTIME_DIR/nova/capture\.[A-Za-z0-9]*/shown\.png $file$" "$CALLS"
   [ -s "$(echo "$XDG_RUNTIME_DIR"/nova/capture.*/shown.png)" ]
   [ -z "$(ls -A "$work")" ]
+  fails grep '^notify' "$CALLS"
   # A service that leaving the desktop ends.
   grep -q '^systemd-run --user .*--unit=nova-recording-.* --property=PartOf=nova-session.target ' "$CALLS"
 }
@@ -144,6 +146,17 @@ streams() { ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$1" | 
   # An MP4 of it would need as much room again.
   [ -f "$(echo "$videos"/Recording*.mkv)" ]
   [ -z "$(ls -A "$work")" ]
+}
+
+# It was saved as though the desktop was being left, without a word.
+@test "a recorder that is killed, as when memory runs out, is said, and what there is, is saved" {
+  begin --start eDP-1 ''
+  grep -q -- '^systemd-run .* --property=OOMPolicy=continue ' "$CALLS"
+  until_ grep -q '^ended' "$CALLS"
+  kill -KILL "$(cat "$SCRATCH/pid")"
+  wait "$service"
+  grep -q '^notify -u critical -- The recording was cut short ' "$CALLS"
+  [ -f "$(echo "$videos"/Recording*.mp4)" ]
 }
 
 @test "the desktop left: what there is, is saved at once" {
