@@ -9,6 +9,7 @@
   plasma     beside KDE Plasma, which must not notice, then removed
   update     from the packages before these to these, while somebody is logged in
   cut-off    the installer stopped half way, by hand and by the plug, then run again
+  pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
 """
@@ -16,6 +17,7 @@ import sys
 import time
 
 import computer
+import scenes
 from computer import PASSWORD, USER
 
 
@@ -260,8 +262,18 @@ def cut_off(vm):
     vm.well("after all that")
 
 
+def pictures(vm):
+    vm.install(picture=False)
+    scenes.stage(vm)
+    vm.reboot()
+    vm.run("modprobe test_power battery_capacity=82 ac_online=off battery_status=discharging; date -s 10:24", check=False)
+    vm.log_in()
+    close_all(vm)
+    scenes.scenes(vm, opens, close_all)
+
+
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "update": ("bare", update), "cut-off": ("bare", cut_off)}
+         "update": ("bare", update), "cut-off": ("bare", cut_off), "pictures": ("bare", pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:

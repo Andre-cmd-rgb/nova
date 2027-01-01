@@ -1,0 +1,115 @@
+"""The pictures on the website and in the README: Nova on a laptop-sized
+screen, 1920x1200 at scale 1.25, with a made-up person's week and files.
+Every picture is the real thing; only the content is staged."""
+import datetime
+import subprocess
+import time
+
+from computer import USER
+
+HOME = f"/home/{USER}"
+MONITOR = 'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1.25 })\n'
+
+WEEK = [  # day from Monday, from, to, what
+    (0, "09:30", "10:00", "Stand-up"), (0, "14:00", "15:30", "Sketch the poster"),
+    (1, "09:00", "11:30", "Write chapter three"), (1, "15:00", "16:00", "Call with the printer"),
+    (2, "11:00", "12:00", "Dentist"), (2, "14:30", "17:00", "Plan the exhibition"),
+    (3, "09:30", "10:00", "Stand-up"), (3, "12:30", "13:30", "Lunch with Mira"), (3, "18:30", "20:00", "Climbing"),
+    (4, "10:00", "11:00", "Plan next week"), (4, "15:30", "17:00", "Choose the photos"),
+    (5, "09:00", "12:30", "Hike to the lake"), (6, "19:00", "21:00", "Dinner with friends"),
+]
+TASKS = ["Send the photos to Mira", "Book the train", "Water the plants"]
+
+NOTES = """# The exhibition
+
+Twelve photographs of the harbour, taken before sunrise
+between March and June.
+
+- Large prints for the long wall, small ones by the window
+- The map of where each was taken goes beside the door
+- Opening on Friday at six
+"""
+
+
+def calendar():
+    monday = datetime.date.today() - datetime.timedelta(datetime.date.today().weekday())
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Nova//Calendar//EN"]
+    for number, (day, begin, end, what) in enumerate(WEEK):
+        date = (monday + datetime.timedelta(day)).strftime("%Y%m%d")
+        lines += ["BEGIN:VEVENT", f"UID:event-{number}@nova", f"DTSTAMP:{date}T000000Z", f"DTSTART:{date}T{begin.replace(':', '')}00",
+                  f"DTEND:{date}T{end.replace(':', '')}00", f"SUMMARY:{what}", "END:VEVENT"]
+    for number, what in enumerate(TASKS):
+        lines += ["BEGIN:VTODO", f"UID:task-{number}@nova", f"DTSTAMP:{monday:%Y%m%d}T000000Z", f"SUMMARY:{what}", "STATUS:NEEDS-ACTION", "END:VTODO"]
+    return "\r\n".join(lines + ["END:VCALENDAR", ""])
+
+
+def put(vm, path, content):
+    (vm.share / "put").write_text(content)
+    vm.run(f"install -D -o {USER} -g {USER} -m 644 /run/vm/put {HOME}/{path}")
+
+
+def stage(vm):
+    """Before the login: the files, the hour, and the battery of a laptop."""
+    vm.run("modprobe test_power battery_capacity=82 ac_online=off battery_status=discharging", check=False)
+    vm.run("timedatectl set-ntp false; date -s 10:24")
+    put(vm, ".config/nova/hypr/monitors.lua", MONITOR)
+    put(vm, ".local/share/nova/calendar/calendar.ics", calendar())
+    put(vm, "Documents/Exhibition.md", NOTES)
+    vm.run(f"chown -R {USER}:{USER} {HOME}")
+
+
+def picture(vm, name):
+    vm.still(20)
+    vm.look(vm.work / "scene.png")
+    (vm.work / "scenes").mkdir(exist_ok=True)
+    subprocess.run(["convert", vm.work / "scene.png", "-quality", "90", vm.work / "scenes" / f"{name}.jpg"], check=True)
+    (vm.work / "scene.png").rename(vm.shots / f"{len(list(vm.shots.glob('*.png'))) + 1:02}-{name}.png")
+
+
+def scenes(vm, opens, close_all):
+    def theme(name):
+        vm.me(f"nova-theme set {name}", check=False)
+        time.sleep(1)
+
+    def terminal(count, command):
+        vm.key("super+enter")
+        opens(vm, count, "a terminal")
+        time.sleep(0.5)
+        vm.type(f"clear; {command}\n")
+
+    theme("adaptive")
+    terminal(1, "btop")
+    terminal(2, "fastfetch")
+    terminal(3, "bat --style=plain ~/Documents/Exhibition.md 2>/dev/null || cat ~/Documents/Exhibition.md")
+    time.sleep(3)
+    picture(vm, "desktop")
+    vm.key("super+space")
+    picture(vm, "menu")
+    vm.key("escape")
+    close_all(vm)
+
+    for name, open_it in {
+        "calendar": "nova-calendar week", "calculator": "nova-shell shell summon nova.calculator '{\"expression\":\"1920/1.25\"}'",
+        "settings": "nova-settings appearance", "store": "nova-shell shell summon nova.store '{}'",
+        "quicklook": f"gdbus call --session --dest org.gnome.NautilusPreviewer --object-path /org/gnome/NautilusPreviewer"
+                     f" --method org.gnome.NautilusPreviewer2.ShowFile file://{HOME}/Documents/Exhibition.md '' false",
+    }.items():
+        vm.me(open_it, check=False)
+        time.sleep(8 if name == "store" else 1.5)
+        picture(vm, name)
+        vm.key("escape")
+        close_all(vm)
+
+    parts = []
+    for name in ("tokyo-night", "catppuccin-latte", "gruvbox", "rose-pine"):
+        theme(name)
+        terminal(1, "fastfetch")
+        picture(vm, f"theme-{name}")
+        parts.append(vm.work / "scenes" / f"theme-{name}.jpg")
+        close_all(vm)
+    subprocess.run(["montage", *parts, "-tile", "2x2", "-geometry", "960x600+0+0", "-quality", "90", vm.work / "scenes" / "themes.jpg"], check=True)
+
+    theme("adaptive")
+    vm.key("super+ctrl+l")
+    vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = secure", 10, "the lock")
+    picture(vm, "lock")
