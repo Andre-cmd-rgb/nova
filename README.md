@@ -17,7 +17,7 @@ It says what it will do and asks before it starts. Then log out and choose Nova 
 - **One key.** Super+Space opens the menu: type an app, a setting or a sum.
 - **Windows that tile.** Each new one takes its share of the screen. Super+T lets one float.
 - **One look.** Twelve themes, one of them made from your wallpaper, for the bar, the terminal, your apps and your browser at once.
-- **Apps that belong.** Settings, an App Center, a Calendar that syncs, a Calculator, and previews of files with the space bar.
+- **Apps that belong.** Settings, an App Center, a Calendar that syncs, and a Calculator.
 - **Quiet.** Nova does no work while nothing changes, and your battery notices.
 
 ## What it leaves alone

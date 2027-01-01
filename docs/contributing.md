@@ -6,8 +6,7 @@ For a change to the code, read [ARCHITECTURE.md](../ARCHITECTURE.md) first. It s
 
 1. Make a branch, and change one thing in it.
 2. Add a test that fails without your change.
-3. Push. GitHub builds and tests everything, and keeps pictures of every window (the artifacts named `shots`). Nothing has to be built on your computer.
-4. Open a pull request.
+3. Push, and open a pull request. GitHub then builds and tests everything, and keeps pictures of every window (the artifacts named `shots`). Nothing has to be built on your computer.
 
 Where things are:
 
