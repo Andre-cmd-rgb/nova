@@ -222,6 +222,8 @@ ShellRoot {
   }
 
   function unplug() {
-    sway.run("output " + plugged + " unplug", () => settled("a screen unplugged", { "*": "b" }, finish))
+    // The screen back where it was: the tests after this one take pictures.
+    sway.run("output " + plugged + " unplug", () => settled("a screen unplugged", { "*": "b" }, () =>
+      sway.run("output HEADLESS-1 position 0 0", finish)))
   }
 }
