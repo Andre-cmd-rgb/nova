@@ -19,11 +19,12 @@ Grid {
 
   readonly property bool here: menu.cursor.on(place)
   readonly property int across: Math.max(1, Math.min(choices.length, Math.floor((width + spacing) / (widest + spacing))))
-  // The widest of them, as its words want it.
+  // What the widest of them needs for its words: a button's own width is
+  // rounded up, by less than a step of the grid.
   property real widest: 1
 
   function measure() {
-    widest = Math.max(1, ...Array.from(children).map(button => button.implicitWidth || 0))
+    widest = Math.max(1, ...Array.from(children).map(button => (button.implicitWidth || 0) - Style.spacing.xs))
   }
 
   // Until it is pointed at, it waits on the one chosen.
