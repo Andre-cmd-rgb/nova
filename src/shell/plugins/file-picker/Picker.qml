@@ -148,7 +148,7 @@ FloatingWindow {
     id: linker
     property var paths: []
     onAnswered: text => {
-      const say = Model.linkCheck(text, paths, win.home, win.mode, win.places)
+      const say = Model.linkCheck(text, paths, win.mode, win.places)
       if (say.question) sheet.ask(say.question, say.yes, () => win.answerNow(say.answer))
       else if (say.refused) win.message = say.refused
       else win.answerNow(say.answer)

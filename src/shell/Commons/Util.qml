@@ -154,11 +154,6 @@ QtObject {
     return !/^\s*image:/i.test(String(source || ""))
   }
 
-  // <text> quoted for bash.
-  function shellQuote(text) {
-    return "'" + String(text || "").replace(/'/g, "'\\''") + "'"
-  }
-
   // UTF-8 text in base64, or "" for anything else. Qt.atob warns when it is
   // given a string.
   function decodeBase64(encoded) {

@@ -266,7 +266,7 @@ function leadsAway(l, realHome, places) {
 //   { answer }                 give it
 //   { question, yes, answer }  ask first, and on yes give this one
 //   { refused }                say why not
-function linkCheck(said, paths, home, mode, places) {
+function linkCheck(said, paths, mode, places) {
   var f = said.split("\0")
   if (f[paths.length + 1] !== "links") return { refused: "That is gone, or its name can’t be read. Choose something else." }
   var away = []

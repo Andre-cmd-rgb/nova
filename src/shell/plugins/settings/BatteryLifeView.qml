@@ -14,13 +14,11 @@ Column {
   id: root
 
   property var shell: null
-  // As the README has them. Without `run` only the record shows: the page
-  // round it then has the rest.
+  // As the README has them.
   property var info: ({})
   property var run: null
   property var args: ({})
   property string range: args.range === "week" ? "week" : "today"
-  signal rangePicked(string range)
 
   property var record: ({})
   readonly property var now: record.now || ({})
@@ -199,10 +197,7 @@ Column {
         y: head.under ? parent.height - height : (parent.height - height) / 2
         options: [{ value: "today", label: "Today" }, { value: "week", label: "Week" }]
         value: root.range
-        onChanged: value => {
-          root.rangePicked(value)
-          if (root.range !== value) root.range = value
-        }
+        onChanged: value => root.range = value
       }
     }
 
@@ -466,7 +461,7 @@ Column {
 
   Section {
     title: "POWER MODE"
-    visible: !!root.run && PowerModes.names.length > 0 && !!root.modes.battery
+    visible: PowerModes.names.length > 0 && !!root.modes.battery
 
     ModeLine {
       source: "battery"
@@ -484,7 +479,7 @@ Column {
 
   Section {
     title: "CHARGE LIMIT"
-    visible: !!root.run && (root.limit.kind === "threshold" || root.limit.kind === "switch")
+    visible: root.limit.kind === "threshold" || root.limit.kind === "switch"
     footer: Caption {
       width: parent.width
       visible: root.limit.on !== true
@@ -543,7 +538,6 @@ Column {
 
   Section {
     title: root.record.present ? "SLEEP AND POWER BUTTON" : ""
-    visible: !!root.run
 
     Line {
       visible: root.record.present === true
@@ -576,7 +570,7 @@ Column {
 
   Section {
     title: "HEALTH"
-    visible: !!root.run && root.record.fullWh > 0
+    visible: root.record.fullWh > 0
     footer: Caption {
       width: parent.width
       // Where makers too call a battery worn.
