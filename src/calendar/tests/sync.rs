@@ -1237,6 +1237,35 @@ fn a_feed_that_only_says_when_it_was_asked_for_is_not_written_again() {
 }
 
 #[test]
+fn a_feed_too_large_for_the_desktop_is_not_taken() {
+    let pc = Pc::new("feed-large");
+    let server = Server::new();
+    let event = hour("h1", "Day", ";VALUE=DATE:20261208", ";VALUE=DATE:20261209");
+    let feed = vcal(&[&event], "");
+    let large = feed.replace("Day", &"Day ".repeat(3 << 20));
+    server.fake.state().feed = Some((String::new(), feed));
+    let address = format!("{}feed.ics", server.fake.url());
+    pc.subscribe(&address);
+    let calendars = pc.calendars();
+    let calendar = &calendars[1];
+    server.fake.state().feed = Some((String::new(), large));
+    pc.sync();
+    let status = pc.status_of(calendar.text("id"));
+    pc.check(
+        pc.text(calendar.text("name")).len() < 1000 && status.text("message").contains("10 MB"),
+        format!(
+            "what was there stays, and it says why: {}",
+            status.text("message")
+        ),
+    );
+    let refused = pc.subscribe(&address);
+    pc.check(
+        refused.code == 1 && refused.stderr.contains("10 MB") && pc.calendars().len() == 2,
+        format!("nor is one added: {}", refused.stderr.trim()),
+    );
+}
+
+#[test]
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
     let server = Server::of(Some("me@icloud.com"), Some("abcd-efgh-ijkl-mnop"), None);

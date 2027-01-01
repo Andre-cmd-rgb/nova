@@ -346,6 +346,10 @@ pub fn normalize_url(text: &str, webcal: bool) -> Result<String, SyncError> {
 
 // ---- subscriptions
 
+/// The most megabytes of a subscription, which anybody can have made: the
+/// shell reads it whole, and the desktop stands still meanwhile.
+const FEED_MB: usize = 10;
+
 /// What a subscription's address gives now: the calendar and its name, and
 /// what says whether it has changed.
 struct Feed {
@@ -367,7 +371,8 @@ fn fetch_feed(address: &str, etag: &str, modified: &str) -> Result<Option<Feed>,
     let mut headers = vec![("Accept", "text/calendar")];
     headers.extend([("If-None-Match", etag), ("If-Modified-Since", modified)]);
     headers.retain(|(_, value)| !value.is_empty());
-    let resp = Http::new(auth, &address).request("GET", &address, None, &headers)?;
+    let mut http = Http::new(auth, &address).at_most(FEED_MB);
+    let resp = http.request("GET", &address, None, &headers)?;
     if resp.status == 304 {
         return Ok(None);
     }
