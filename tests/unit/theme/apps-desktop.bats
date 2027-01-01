@@ -280,9 +280,9 @@ fake_icons() {
   python3 -c 'import sys, tomllib; assert tomllib.load(open(sys.argv[1], "rb"))["general"]["import"] == [sys.argv[2]]' \
     "$HOME/.config/alacritty/alacritty.toml" "$live/etc/alacritty/nova.toml"
   # What an include says wins in Ghostty: the colours, and nothing else.
-  [ "$(cat "$HOME/.config/ghostty/config")" = "config-file = ?$live/etc/ghostty/colors"$'\nfont-size = 14' ]
-  fails grep -q '^font' "$look/etc/ghostty/colors"
-  [ "$(grep -c '^palette' "$look/etc/ghostty/colors")" = 16 ]
+  [ "$(cat "$HOME/.config/ghostty/config")" = "config-file = ?$live/etc/ghostty/config"$'\nfont-size = 14' ]
+  fails grep -q '^font' "$look/etc/ghostty/config"
+  [ "$(grep -c '^palette' "$look/etc/ghostty/config")" = 16 ]
   grep -qxF 'Parent=Mine' "$look/share/konsole/Nova.profile"
   fails grep -q '^Font' "$look/share/konsole/Nova.profile"
   # Taken out again, it stays out.
@@ -348,6 +348,23 @@ fake_icons() {
   render tokyo-night
   apply terminals
   [ "$(cat "$HOME/.config/ghostty/config")" = 'theme = Dracula' ]
+}
+
+@test "Ghostty has all of Nova's look until somebody sets something, which then counts" {
+  # What Ghostty writes at its first start has nothing but remarks.
+  write_file "$HOME/.config/ghostty/config" $'# This is the configuration file for Ghostty.\n\n# font-size = 13\n'
+  render tokyo-night
+  apply terminals
+  grep -qF "config-file = ?$live/etc/ghostty/config" "$HOME/.config/ghostty/config"
+  grep -qxF 'font-size = 9' "$look/etc/ghostty/config"
+  # An include wins over the file it is in.
+  echo 'font-size = 14' >>"$HOME/.config/ghostty/config"
+  apply terminals
+  fails grep -q '^font' "$look/etc/ghostty/config"
+  grep -q '^background' "$look/etc/ghostty/config"
+  echo 'theme = Dracula' >>"$HOME/.config/ghostty/config"
+  apply terminals
+  [ ! -s "$look/etc/ghostty/config" ]
 }
 
 @test "an open terminal is painted in the new colours" {

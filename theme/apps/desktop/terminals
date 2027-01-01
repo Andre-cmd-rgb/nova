@@ -52,16 +52,20 @@ if has kitty; then
 fi
 
 # It reads only its own folder, and what a file includes wins over the file: so
-# only the colours, where there is a file, and not over colours picked there.
+# all of Nova's only while the file says nothing itself (Ghostty writes one of
+# remarks), then the colours alone, and nothing where colours were picked there.
 if has ghostty; then
-  sized ghostty.conf | put "$look/etc/ghostty/all"
-  grep -E '^(palette|background|foreground|cursor-color|selection-[a-z]+) ' "$theme/ghostty.conf" |
-    put "$look/etc/ghostty/colors"
-  file=$config/ghostty/config part=all
+  file=$config/ghostty/config
   [[ ! -f $file.ghostty ]] || file=$file.ghostty
-  [[ ! -s $file ]] || part=colors
-  grep -qsE '^[[:space:]]*(theme|palette|background|foreground)[[:space:]]*=' "$file" ||
-    include "$file" "config-file = ?$live/etc/ghostty/$part"
+  own=$(grep -vE -e '^[[:space:]]*(#|$)' -e "^config-file = .$live/" "$file" 2>/dev/null || true)
+  picked=''
+  ! grep -qE '^[[:space:]]*(theme|palette|background|foreground)[[:space:]]*=' <<<"$own" || picked=1
+  if [[ -z $own ]]; then
+    sized ghostty.conf
+  elif [[ -z $picked ]]; then
+    grep -E '^(palette|background|foreground|cursor-color|selection-[a-z]+) ' "$theme/ghostty.conf"
+  fi | put "$look/etc/ghostty/config"
+  [[ -n $picked ]] || include "$file" "config-file = ?$live/etc/ghostty/config"
   nova-session-pgrep --signal USR2 -x ghostty || true
 fi
 
