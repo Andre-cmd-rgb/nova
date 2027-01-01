@@ -1,27 +1,20 @@
-//! Quickshell's side, as its 0.3.2 has it (packaging/quickshell): where a
-//! running shell's IPC socket is, and the bytes of a call and of its answer.
+//! Quickshell 0.3.2's side: where a running shell's IPC socket is, and the bytes
+//! of a call and its answer.
 //!
-//! Where (src/core/paths.cpp, src/launch/command.cpp): under
-//! $XDG_RUNTIME_DIR/quickshell, by-path/<MD5 of the config file's path> is a
-//! link to by-shell/<shell id>, which holds a link per instance to
-//! by-id/<instance id>. That folder has instance.lock, which the instance
-//! holds an fcntl write lock on for as long as it runs and which holds its
-//! InstanceInfo (instanceinfo.cpp), and ipc.sock. `qs ipc -n` picks the
-//! newest live instance whose display is the caller's.
+//! Under $XDG_RUNTIME_DIR/quickshell, by-path/<MD5 of the config file's path> is
+//! a link to by-shell/<shell id>, which holds a link per instance to
+//! by-id/<instance id>: there are instance.lock, which the instance holds an
+//! fcntl write lock on and which holds its InstanceInfo, and ipc.sock.
 //!
-//! The bytes (src/ipc/, src/io/ipccomm.cpp) are QDataStream's, big-endian:
-//! a command is its index in IpcCommand (StringCallCommand is 3), then the
-//! target, the function and the list of arguments; a string is its length
-//! in bytes as a u32 (0xffffffff for a null one), then UTF-16. The answer is
-//! a StringCallResponse, its index first. Neither has a length of its own:
-//! the answer is complete once it reads whole.
+//! The bytes are QDataStream's, big-endian: a command's index (3), the target,
+//! the function and the list of arguments; a string is its length in bytes as a
+//! u32 (0xffffffff for a null one), then UTF-16. The answer is complete once it
+//! reads whole.
 //!
-//! Only links laid out as Quickshell lays them are taken, and none is
-//! followed: each is read, and the folder it names is reached from the
-//! runtime folder. A folder, lock or socket that is not this user's, or
-//! that others may write to, is never used. Whatever else is not as this
-//! reads it (another layout, another InstanceInfo, more than one shell to
-//! choose from) is left to `qs ipc` itself: see Lookup::Unknown.
+//! No link is followed: each is read, and the folder it names reached from the
+//! runtime folder. A folder, lock or socket that is not this user's, or that
+//! others may write to, is never used. Whatever is laid out otherwise is
+//! Lookup::Unknown, left to `qs ipc`.
 
 use std::fs::{self, File, Metadata};
 use std::io::{ErrorKind, Read};
@@ -405,9 +398,8 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_of_the_p1s_shell_reads() {
-        // instance.lock of the shell running on the P1 on 12-06, as
-        // Quickshell 0.3.2 against Qt 6.12.1 wrote it.
+    fn a_lock_as_quickshell_writes_it_reads() {
+        // As Quickshell 0.3.2 on Qt 6.12.1 wrote it.
         let mut lock = Vec::new();
         for text in [
             "ma2xhhmpt",

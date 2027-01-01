@@ -4,27 +4,14 @@
 # nova:args=<file> <folder> <command> [<argument>...]
 # nova:hidden=true
 
-# A picture of a file from outside (a download, a stick, a screenshot from an
-# app maker's server) is made by a decoder: ffmpeg, poppler, libvips, librsvg.
-# A crafted file that reaches a bug in one runs its own code as you, with your
-# files and the network. Run through this, the command sees the system's
-# programs and libraries (/usr, read-only), the fonts' settings, <file>,
-# read-only, at the path it was given, and <folder>, the one place it may
-# write; nothing else: no home, no network, no other process, no session bus
-# or display, no terminal to type into (--new-session), none of its caller's
-# open files but stdin, stdout and stderr, and it ends with its caller. The
-# rest of what it sees cannot be written to, but its own /tmp, which holds
-# 256 MiB at most: a folder in memory, which the decoder's memory cap does not
-# count. Both paths are absolute; <folder> is best a new, empty one, made for
-# this run. Quick Look's pictures (plugins/preview/bin/thumb), the shell's
-# copies of large pictures and of SVGs, the pickers' thumbnails among them
-# (Commons/picture-copy.sh), the App Center's screenshots (nova-apps-shots)
-# and the background picker's thumbnails (nova-theme) are made so, as GNOME's
-# thumbnailers are.
+# Decoders (ffmpeg, poppler, libvips, librsvg) read files from outside, and a
+# crafted one could run its own code as you. The command sees /usr, the fonts'
+# settings, <file>, read-only, and <folder>, the one place it may write, best a
+# new, empty one; no home, network, other process, session bus, display or
+# terminal, and none of its caller's open files. /tmp, in memory, holds 256 MiB.
+# Both paths are absolute.
 #
-# bubblewrap makes the sandbox in namespaces of the account's own. Where it
-# cannot (no bwrap, or user namespaces turned off), the command does not run:
-# no picture, rather than one made outside.
+# Where bubblewrap cannot make the sandbox, the command does not run.
 
 set -euo pipefail
 
@@ -33,7 +20,7 @@ usage() { echo "Usage: nova-sandboxed <file> <folder> <command> [<argument>...]"
 file=$1 folder=$2
 shift 2
 [[ $file == /* && $folder == /* ]] || usage
-# What the paths are, symbolic links followed: the sandbox has none of them.
+# The sandbox has no symbolic links.
 real_file=$(realpath -e -- "$file") && [[ -f $real_file ]] || { echo "nova-sandboxed: $file is not a file" >&2; exit 2; }
 real_folder=$(realpath -e -- "$folder") && [[ -d $real_folder ]] || { echo "nova-sandboxed: $folder is not a folder" >&2; exit 2; }
 
@@ -47,14 +34,10 @@ args=(
 for shared in /etc/fonts /etc/ld.so.cache /etc/localtime /var/cache/fontconfig; do
   args+=(--ro-bind-try "$shared" "$shared")
 done
-# The root, a folder in memory bubblewrap makes the rest in, read-only once
-# it has.
 args+=(--ro-bind "$real_file" "$file" --bind "$real_folder" "$folder" --remount-ro / --chdir /tmp)
 
-# The caller's open files past stdin, stdout and stderr, closed: bubblewrap
-# hands the command every one it gets (a key the caller had open as fd 7
-# was read inside). One that closes as a program starts (this script's own,
-# which bash reads it by) goes anyway.
+# bubblewrap hands the command every open file it gets. Those that close as a
+# program starts go anyway.
 for info in /proc/$$/fdinfo/*; do
   fd=${info##*/}
   ((fd > 2)) || continue

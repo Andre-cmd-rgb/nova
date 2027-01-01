@@ -283,13 +283,11 @@ fn a_menu_summoned_with_no_payload_gets_one() {
 }
 
 #[test]
-fn an_answer_is_printed_as_the_scripts_echo_printed_it() {
+fn an_answer_is_printed_as_it_is_on_a_line() {
     for (value, printed) in [
         ("a\nb\n\n", "a\nb\n"),
         ("", ""),
-        ("-n", ""),
-        ("-e", "\n"),
-        ("-x", "-x\n"),
+        ("-n", "-n\n"),
         ("é", "é\n"),
     ] {
         let fake = Fake::shell("echo", Serve::With(completed(Some(value))));
@@ -319,7 +317,7 @@ fn a_call_the_shell_refuses_is_said_with_a_1_and_quiet_under_q() {
             (0, String::new(), String::new())
         );
     }
-    // An answer worded as qs words a refusal is one, as the script read it.
+    // An answer worded as qs words a refusal is one.
     let fake = Fake::shell(
         "worded",
         Serve::With(completed(Some("Function not found."))),

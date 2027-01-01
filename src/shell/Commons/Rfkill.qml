@@ -2,30 +2,23 @@ pragma Singleton
 import QtQuick
 import Quickshell.Io
 
-// The radios' switches as `rfkill event` says them: a line for each switch
-// as it starts, then a line at each change ("idx 0 type 2 op 2 soft 1 hard
-// 0"). One watch for the whole shell, running while something holds it: the
-// bar's Bluetooth on each screen, Mobile Data while it waits on a radio,
-// Settings' Bluetooth page. `rfkill event` sleeps on /dev/rfkill between
-// changes, so a watch costs a process and no wakeups. One that ends by
-// itself while held is started again after a wait (Backoff), and says the
-// switches anew as it starts.
+// The radios' switches as `rfkill event` says them: a line for each as it starts,
+// then one at each change ("idx 0 type 2 op 2 soft 1 hard 0"). One watch for the
+// whole shell, while something holds it; it sleeps between changes.
 QtObject {
   id: rfkill
 
-  // The kernel's types of switch that the shell reads.
+  // The kernel's types of switch.
   readonly property int bluetooth: 2
   readonly property int wwan: 5
 
-  // { idx: { type, soft, hard } }, every switch the watch has said, a new
-  // object at each change; none while it is not running.
+  // { idx: { type, soft, hard } }, a new object at each change.
   property var switches: ({})
-  // Each switch as it comes, changes (op 0, 2 or 3) or goes (op 1):
-  // { idx, type, op, soft, hard }.
+  // { idx, type, op, soft, hard }: op 0, 2 or 3 for one come or changed, 1 for one
+  // gone.
   signal heard(var change)
 
-  // How many hold the watch. Let go a turn later, so that a bar built again
-  // (every widget made anew) does not stop it and start it again.
+  // Let go a turn later, so that a bar built again does not restart the watch.
   property int holds: 0
 
   function hold() {
@@ -40,8 +33,7 @@ QtObject {
     })
   }
 
-  // { idx: blocked } for the switches of <type>, blocked by software or by
-  // a hardware switch.
+  // { idx: blocked } for the switches of <type>.
   function blocked(type) {
     const found = {}
     for (const idx in switches) {
@@ -51,8 +43,7 @@ QtObject {
     return found
   }
 
-  // The switches as lines of the watch, op 0, as it says them when it
-  // starts: for one that begins to listen while the watch already runs.
+  // As the watch says them when it starts, for one that listens from later on.
   function lines() {
     return Object.keys(switches).map(idx => "idx " + idx + " type " + switches[idx].type + " op 0 soft "
       + (switches[idx].soft ? 1 : 0) + " hard " + (switches[idx].hard ? 1 : 0))
@@ -69,20 +60,14 @@ QtObject {
     heard(change)
   }
 
-  // Whether the watch was last asked to run. Its running lags behind: one
-  // asked to stop runs until it has ended, and a hold that comes meanwhile
-  // must still ask it to run (Quickshell starts it again once the old one
-  // has ended), or the watch ends with someone holding it. <stopping> while
-  // one asked to stop has not ended: its end is no failure.
+  // Whether the watch was last asked to run, which its running lags behind: one
+  // asked to stop runs on until it has ended, and a hold meanwhile must still ask
+  // for it. <stopping> until that one has ended, as its end is no failure.
   property bool asked: false
   property bool stopping: false
-  // When the watch last started, by the wall clock.
   property double since: 0
 
-  // Started and stopped by the holds, and started again after a wait when
-  // it ends by itself while held: rfkill killed, or no /dev/rfkill, which
-  // the wait keeps from being tried every second. One running as asked is
-  // not asked again, which would start it once more as it ends.
+  // One that ends by itself while held is started again after a wait.
   function keep() {
     const want = holds > 0
     if (!want) backoff.reset()

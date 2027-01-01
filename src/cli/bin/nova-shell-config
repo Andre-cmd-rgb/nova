@@ -3,27 +3,22 @@
 # nova:summary=Shared helpers for editing ~/.config/nova/shell.json (source this, don't run it)
 # nova:hidden=true
 
-# For the commands that read or change the shell's settings (nova bar, nova
-# idle, nova settings):
+# For the commands that read or change the shell's settings:
 #   in_effect        the settings in effect, as JSON
 #   commit PROGRAM   PROGRAM (jq, with any jq options after it) run on them,
-#                    written as the user's, and the shell told to read them;
-#                    refused while the user's are there and cannot be read
-#   fail MESSAGE     the message, after the command's name, and exit 1
-#   fail_usage WORDS "Usage: WORDS", how the command is run, and exit 2
-#   usage_error MESSAGE  the message, after the command's name, and exit 2:
-#                    words it does not take, one unknown or one missing
-#   NORMALIZE        a jq program giving the settings the shape every change
-#                    can count on, to start a change with
-#   hours_of KEY ... for the schedules at set hours (nova nightlight
-#                    schedule, nova notification schedule): "<from> <to>",
-#                    as 22:00, for the arguments <from> <to>, or for `from
-#                    <time>` or `to <time>` that one and the other as KEY
-#                    has it; a failure for anything else
-#   CLOCK_ENTRY      a jq program: the bar clock's entry in the settings,
-#                    as Commons/ClockFormat.js's entryIn reads it
-#   clock_hours      24 or 12: the hours every time of day takes from the
-#                    bar clock, as ClockFormat.js's twentyFourIn has them
+#                    written as the user's, and the shell told; refused while
+#                    the user's file cannot be read
+#   fail MESSAGE     and exit 1
+#   fail_usage WORDS "Usage: WORDS", and exit 2
+#   usage_error MESSAGE  and exit 2
+#   NORMALIZE        a jq program giving the settings their shape, to start a
+#                    change with
+#   hours_of KEY ... "<from> <to>", as 22:00, for a schedule given as <from>
+#                    <to>, `from <time>` or `to <time>`, the other end as KEY has
+#                    it; a failure for anything else
+#   CLOCK_ENTRY      a jq program: the bar clock's entry, as ClockFormat.js's
+#                    entryIn
+#   clock_hours      24 or 12, as ClockFormat.js's twentyFourIn
 
 set -euo pipefail
 
@@ -41,37 +36,27 @@ fail_usage() {
   exit 2
 }
 
-# Words it does not take, said as fail says a failure: an option it does not
-# know, or a word missing.
 usage_error() {
   echo "${0##*/}: $*" >&2
   exit 2
 }
 
-# As the shell works them out (services/ShellJson.qml): the user's where they
-# are an object at version 1, else Nova's; and where they have no bar, Nova's.
+# As services/ShellJson.qml: the user's at version 1, else Nova's.
 in_effect() {
   local file=$shell_config
   if ! jq -e 'type == "object" and .version == 1' "$file" >/dev/null 2>&1; then file=$DEFAULTS_FILE; fi
   jq -c --slurpfile nova "$DEFAULTS_FILE" 'if (.bar | type) == "object" then . else .bar = $nova[0].bar end' "$file"
 }
 
-# The bar clock's entry in the settings, as Commons/ClockFormat.js's
-# entryIn reads it: the first nova.clock in the layout that is not switched
-# off (`off`), else the first that is (a clock taken off the bar keeps its
-# hours); a bare "nova.clock" is one with Nova's format, as the bar has it.
-# null for none.
+# The first nova.clock not switched off, else the first.
 # shellcheck disable=SC2034 # for the commands that source this
 CLOCK_ENTRY='[.bar.layout | objects | (.left, .center, .right) | arrays | .[]
   | if . == "nova.clock" then {id: "nova.clock"} else objects | select(.id == "nova.clock") end]
   | (map(select(.off != true)) + map(select(.off == true))) | first'
 
-# 24 or 12, as ClockFormat.js's twentyFourIn: the hours of the clock's
-# format (Nova's, for one with none): 24 where its first hour field is H,
-# 12 where it is h and the format has an AM/PM mark (a, A, ap, AP), quoted
-# text being no field; for a format without hours, the clock's `hours`,
-# 12 or 24. tests/qml/lib/clock-hours.json has the cases ClockFormat.js
-# and this answer alike (clock-hours-test, clock-time.bats).
+# By the first hour field and the AM/PM mark of the clock's format, quoted text
+# left out; for a format without hours, the clock's `hours`.
+# tests/qml/lib/clock-hours.json has the cases both answer alike.
 # shellcheck disable=SC2016 # jq's
 CLOCK_HOURS='
   (.format | strings | select(. != "")) // "dddd HH:mm"
@@ -91,9 +76,8 @@ time_of_day() {
   printf '%02d:%s\n' "$((10#${BASH_REMATCH[1]}))" "${BASH_REMATCH[2]}"
 }
 
-# One end alone takes the other from the settings, not from what a caller
-# read of them before: Settings sends a second change before it has read
-# back the first.
+# One end alone takes the other from the settings as they are now: Settings sends
+# a second change before it has read back the first.
 hours_of() { # key (<from> <to> | from <time> | to <time>)
   local key=$1 from to
   (($# == 3)) || return 1
@@ -109,8 +93,6 @@ hours_of() { # key (<from> <to> | from <time> | to <time>)
   echo "$from $to"
 }
 
-# An object at version 1, with a bar, its layout's three sections, and the
-# plugins, each made what it should be where it is anything else.
 # shellcheck disable=SC2034 # for the commands that source this
 NORMALIZE='
   def object: if type == "object" then . else {} end;
@@ -124,19 +106,15 @@ NORMALIZE='
   | .bar.layout.right = (.bar.layout.right | array)
   | .plugins = (.plugins | array)'
 
-# Written beside the settings and renamed over them, so that the shell never
-# reads them half written. A shell that is not running has nothing to read
-# again, and says nothing.
+# Renamed over the settings, so that the shell never reads them half written.
 shell_config_next=""
 shell_config_cleanup() {
   if [[ -n $shell_config_next ]]; then rm -f "$shell_config_next"; fi
 }
 trap shell_config_cleanup EXIT
 
-# A file of the user's with something in it that is not settings the shell
-# reads (a trailing comma, no version 1) is never written over: the change
-# would be made to Nova's, and put those in place of the user's for good. The
-# shell refuses the same (ShellJson.qml's blocked).
+# A file the shell cannot read (a trailing comma) is never written over: Nova's
+# settings would take its place for good.
 commit() { # program [jq option...]
   local program=$1
   shift

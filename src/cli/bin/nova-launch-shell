@@ -7,21 +7,11 @@ set -euo pipefail
 
 : "${NOVA_PATH:=/usr/share/nova}"
 
-# This starts the shell again when it ends otherwise than cleanly. A crash
-# ends it by its signal: Quickshell's own crash handler, which started it
-# again in the same process without the library below, is off in the shell
-# (src/shell/alloc), and systemd-coredump records the crash in the journal
-# (`coredumpctl`). And when its Wayland connection fails, Qt leaves through
-# _exit(): no signal, no new shell, no bar. Each start says why in the
-# journal. A shell that ended within ten seconds of starting is started
-# again five times in a minute at most, then given up on: that is a crash
-# loop. One that ran longer is started again whenever it ends, as
-# Quickshell's own crash handler did: the lock screen, or the bar, back for
-# a while is better than none for the rest of the session. A shell that
-# exits cleanly was stopped on purpose (nova-restart-shell starts the next
-# one itself). A signal to this means the session is ending, and goes on to
-# the shell, which it reached when this used to exec it.
-# NOVA_SHELL_STEADY, the ten seconds, is for tests.
+# Starts the shell again when it ends otherwise than cleanly: by a crash
+# (`coredumpctl`), or through Qt's _exit() when its Wayland connection fails. One
+# that ended within ten seconds of starting is started again five times a minute
+# at most. A clean exit was on purpose, and a signal to this means the session is
+# ending. NOVA_SHELL_STEADY, the ten seconds, is for tests.
 shell=""
 ending=0
 on_signal() {
@@ -30,30 +20,18 @@ on_signal() {
 }
 trap on_signal HUP INT TERM
 
-# Quickshell's allocator settings (two jemalloc arenas, not four a CPU, and no
-# huge pages: 74 MB less at idle), Qt's (no depth or stencil buffer for its
-# windows: 62 MiB of graphics memory less at 3840x2400) and where Qt and Mesa
-# keep the code they compile for it (~/.local/state/nova/shell-cache, never
-# ~/.cache, where any app can write) come in a library preloaded into it
-# alone, which takes itself out of LD_PRELOAD as it loads (src/shell/alloc):
-# what the shell starts, from an app to a notification's action, inherits its
-# environment, so a MALLOC_CONF, a QSG_ or a cache's variable there would
-# have reached them all.
-# What writes its log to the journal (systemd-cat, sed) runs without it.
-# A shell from a tree without the library runs with jemalloc's own settings.
+# Settings for the allocator, Qt and Mesa, and the guard against broken pictures,
+# come in a library preloaded into the shell alone (src/shell/alloc): as
+# variables they would reach every app the shell starts. A tree without it runs
+# with the defaults.
 ALLOC=${NOVA_SHELL_ALLOC:-/usr/lib/nova/libnova_shell_alloc.so}
 preload=()
 if [[ -f $ALLOC ]]; then preload=(env "LD_PRELOAD=$ALLOC${LD_PRELOAD:+:$LD_PRELOAD}"); fi
 
-# Each line of Quickshell's, as the journal's priority for its level, in
-# sd-daemon's "<N>" before it (systemd-cat reads it): DEBUG 7, INFO 6, WARN 4,
-# ERROR 3, FATAL 2, so that `journalctl -p warning` has the shell's warnings
-# and the debug lines can be left out. A line with no level of its own is a
-# message's next line when it is indented or a place (a binding loop's
-# file:///…:22:3): it has the level of the line before, but never below
-# info. Any other is another program's (PAM's, a library's on stderr), at
-# info whatever the line before it was, and so are the indented lines after
-# it. Quickshell writes the levels so only with --no-color.
+# Each line's level as sd-daemon's "<N>", for `journalctl -p warning`: DEBUG 7,
+# INFO 6, WARN 4, ERROR 3, FATAL 2. An indented line, or a place (file:///…:22:3),
+# goes on from the line before, at info or above; any other line is another
+# program's, at info.
 LEVELS='1{x;s/^/<6>/;x}
 /^ DEBUG[ :]/{s/^/<7>/;x;s/.*/<6>/;x;b
 }
@@ -69,30 +47,13 @@ LEVELS='1{x;s/^/<6>/;x}
 }
 s/^/<6>/;x;s/.*/<6>/;x'
 
-# Runs the shell until it exits, and returns its status. Its log goes to the
-# journal, as nova-shell (`journalctl -t nova-shell`: the entries carry the
-# PID of sed, which writes them, not the shell's): Quickshell keeps its own on
-# a tmpfs, so a reboot would take the trail of what it did before it died. It
-# runs in the background because bash holds a trap until a foreground command
-# returns, and cuts a wait short; Quickshell is the job itself (env execs it,
-# with the library), and its lines go to the journal through a pipe to sed,
-# which systemd-cat runs with its output on the journal. The pipe is the
-# launcher's child, not the shell's, and its end here is closed once the shell
-# has its own, so that sed ends with the shell.
-#
-# Quickshell keeps in its log in $XDG_RUNTIME_DIR (log.qslog, for `qs log`)
-# only the lines it shows (--no-detailed-logs): without it, every debug line
-# of its own (PipeWire's loop, each file a readout reads, each Hyprland
-# event, each desktop entry found at each rescan) went there too, 1 MB an
-# hour in memory, which no one read.
-#
-# Quickshell's reload on file changes is off. An update rewriting
-# $NOVA_PATH/shell would reload it from a half-written tree, and that failed
-# reload leaves a second engine behind, which turns the next restart's IPC
-# kill into a crash. Nova restarts the shell itself instead.
-#
-# Qt's own GTK theme, whatever the apps have (apps.env): KDE's would load its
-# libraries into the shell for nothing.
+# Runs the shell until it exits, its log in the journal (`journalctl -t
+# nova-shell`), and returns its status. In the background, as bash holds a trap
+# until a foreground command returns; the pipe's end here is closed, so that sed
+# ends with the shell. --no-detailed-logs keeps Quickshell's debug lines, 1 MB an
+# hour, out of memory. Its reload on file changes is off: an update would reload
+# it from a half-written tree. It has Qt's own GTK theme, whatever the apps
+# have: KDE's would load its libraries for nothing.
 run_shell() {
   local status journal
   exec {journal}> >(exec systemd-cat -t nova-shell -- sed -u -E "$LEVELS")
@@ -102,8 +63,7 @@ run_shell() {
     >&"$journal" 2>&1 {journal}>&- &
   shell=$!
   exec {journal}>&-
-  # A wait cut short by a signal returns as a shell killed by one does: the
-  # shell is gone once it can no longer be signalled.
+  # A wait cut short by a signal returns as one for a shell killed by one.
   while true; do
     status=0
     wait "$shell" || status=$?
@@ -113,8 +73,7 @@ run_shell() {
   return "$status"
 }
 
-# A compositor busy changing its outputs, which is when the shell tends to
-# die, can miss a query and still be there.
+# A compositor busy changing its outputs can miss a query.
 compositor_running() {
   local try
   for try in 1 2 3; do
@@ -136,12 +95,8 @@ while true; do
   ran=$((SECONDS - started))
   ((!ending && status != 0)) || exit 0
 
-  # Starting a shell into a session that is tearing down would only use up
-  # the relaunches.
   compositor_running || exit 0
 
-  # Five relaunches a minute at most of a shell that ended within ten
-  # seconds of starting; one that ran longer is not counted.
   if ((ran < steady)); then
     if ((SECONDS - since > 60)); then
       relaunches=0
