@@ -23,7 +23,7 @@ say() { # headline description
   nova-notification-send -u critical -- "$1" "$2" || true
 }
 
-# As the menu and the bar look for it, by where it writes: a recorder the
+# As the bar looks for it, by where it writes: a recorder the
 # user runs themselves is not Nova's.
 ours='^gpu-screen-recorder .*/nova/recordings/'
 recording() { nova-session-pgrep -f "$ours" >/dev/null; }

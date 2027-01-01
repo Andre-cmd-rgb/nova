@@ -2,10 +2,10 @@ import QtQuick
 import Quickshell.Io
 import qs.Ui
 
-// Whether a screen recording runs (gpu-screen-recorder), for the indicators
-// and the menu: looked for at the start and when the recorder's script says
-// so (nova-shell nova.indicators refresh). One that runs is waited on, so
-// that the light goes out with it however it ends.
+// Whether a screen recording runs (gpu-screen-recorder), for the indicators:
+// looked for at the start and when the recorder's script says so (nova-shell
+// nova.indicators refresh). One that runs is waited on, so that the light
+// goes out with it however it ends.
 BarWidgetService {
   id: recorder
 

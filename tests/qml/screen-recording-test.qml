@@ -3,23 +3,17 @@ import Quickshell
 import Quickshell.Io
 import "lib"
 import "plugins/bar/widgets" as Widgets
-import "plugins/menu" as Menu
 
 // Whether a screen recording runs, as the indicators' service finds it, with
 // a process of the test's own for the recorder: looked for as a bar holds
 // the service, and when told; the light goes out as the recorder ends,
-// however it does, with nobody telling. The menu's Stop Recording goes by
-// the same answer.
+// however it does, with nobody telling.
 ShellRoot {
   id: test
 
   property QtObject copy: QtObject {}
   property Widgets.RecorderSearch service: Widgets.RecorderSearch {
     finder: ["sh", "-c", 'echo look >>"$HOME/looks"; pid=$(cat "$HOME/pids") && grep -q sleep /proc/$pid/cmdline && echo $pid']
-  }
-  property Menu.MenuSource source: Menu.MenuSource {
-    apps: null
-    shell: ({ serviceFor: id => id === "nova.indicators" ? test.service : null })
   }
 
   Waiter {
@@ -58,10 +52,10 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(begin)
 
   function begin() {
-    same([service.looked, source.shellFacts().recording], [false, null], "with no bar to show it nothing is looked for, and the menu looks by itself")
+    same(service.looked, false, "with no bar to show it nothing is looked for")
     service.hold(copy)
     waiter.when(() => service.looked, "it looks", () => {
-      same([service.found, source.shellFacts().recording], [false, false], "none runs, and the menu has no Stop Recording")
+      same(service.found, false, "none runs")
       recorder.running = true
     })
   }
@@ -69,7 +63,7 @@ ShellRoot {
   function started() {
     service.look()
     waiter.when(() => service.found, "a recorder is found", () => {
-      same([source.shellFacts().recording, looks()], [true, 2], "told of a recorder, it finds it with one look, and the menu has Stop Recording")
+      same(looks(), 2, "told of a recorder, it finds it with one look")
       recorder.signal(9)
       waiter.when(() => !service.found, "the light goes out", () => {
         same(looks(), 3, "the recorder killed, the light goes out after one look more")
