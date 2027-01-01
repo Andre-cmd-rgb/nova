@@ -23,6 +23,7 @@ Item {
   // The shell's summon, hide and toggle.
   function open() {
     opened = true
+    read()
     search("")
     Qt.callLater(picker.takeKeys)
   }
@@ -39,10 +40,13 @@ Item {
   property var found: []
   readonly property var chosen: found[cursor] || null
 
+  function read() {
+    views = ClipboardHistory.views(history.entries, Date.now(), ClockFormat.twentyFourIn(shell ? shell.shellConfig : null))
+  }
+
   function search(text) {
     query = text
     cursor = 0
-    views = ClipboardHistory.views(history.entries, Date.now(), ClockFormat.twentyFourIn(shell ? shell.shellConfig : null))
     relist()
   }
 
@@ -138,6 +142,7 @@ Item {
     onEntriesChanged: {
       if (!clipboard.opened) return
       const at = clipboard.cursor
+      clipboard.read()
       clipboard.search(clipboard.query)
       clipboard.moveTo(at)
     }
