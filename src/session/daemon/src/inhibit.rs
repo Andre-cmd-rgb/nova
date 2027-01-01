@@ -436,10 +436,7 @@ mod tests {
         inhibit(&frontend, 1, "org.gnome.Nautilus", 13, "Copying\tfiles").unwrap();
         let copying = "logout\tFiles\tCopying files\nsuspend\tFiles\tCopying files\nidle\tFiles\tCopying files\n";
         wait_until("the copy's holds", || portal.listed() == copying);
-        assert_eq!(
-            portal.locks(),
-            ["shutdown Files Copying files block-weak"]
-        );
+        assert_eq!(portal.locks(), ["shutdown Files Copying files block-weak"]);
         assert_eq!(portal.idle(), "Files\tCopying files\n");
 
         // A handle in use is refused: the second hold could never be closed.

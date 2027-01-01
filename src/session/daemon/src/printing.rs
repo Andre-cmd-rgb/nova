@@ -228,7 +228,11 @@ pub fn problems(watched: &Watched) -> Vec<Problem> {
         // Stopped by none of these, nor by the user, who paused it.
         let paused = has(r, &["paused", "moving-to-paused"]);
         if printer.state == 5 && !paused && !NEEDS.iter().any(|(_, why, ..)| has(r, why)) {
-            say("stopped", "Printer stopped", "has stopped. Check the printer.");
+            say(
+                "stopped",
+                "Printer stopped",
+                "has stopped. Check the printer.",
+            );
         }
     }
     for job in watched.jobs.iter().filter(|job| job.asks_for_password()) {
@@ -237,7 +241,9 @@ pub fn problems(watched: &Watched) -> Vec<Problem> {
             key: job.key(),
             notice: Notice {
                 headline: "Printer asks for a password",
-                text: format!("“{printer}” asks for a user name and password to print “{document}”."),
+                text: format!(
+                    "“{printer}” asks for a user name and password to print “{document}”."
+                ),
                 payload: format!(
                     r#"{{"page":"printers","printer":{},"job":{}}}"#,
                     quote(&job.printer),
@@ -787,7 +793,8 @@ mod tests {
             stub(&dir, "nova-notification-send", "");
             let systemd = Service::start(&system.address, move |bus| {
                 let unit = "/org/freedesktop/systemd1/unit/cups_2eservice";
-                let is = Interface::new("org.freedesktop.systemd1.Unit").property("ActiveState", "s");
+                let is =
+                    Interface::new("org.freedesktop.systemd1.Unit").property("ActiveState", "s");
                 let slot = bus.export(unit, vec![is], Systemd(state)).unwrap();
                 assert!(bus.request_name(SYSTEMD, 0).unwrap());
                 Box::new(slot) as Box<dyn Any>
@@ -970,10 +977,7 @@ mod tests {
         let Some(office) = Office::start("active") else {
             return;
         };
-        let answers = [
-            Some("cancel"),
-            Some(r#"{"user":"ada","password":"right"}"#),
-        ];
+        let answers = [Some("cancel"), Some(r#"{"user":"ada","password":"right"}"#)];
         let card = Card::listen(&office.ctx.runtime, &answers);
         office.holds(HELD);
         office.says("JobCreated");

@@ -1,6 +1,5 @@
 // platform: wayland
 // stub: bin/nova-system-lock record
-// stub: bin/nova-screensaver record
 // stub: bin/nova-caffeine record
 import QtQuick
 import Quickshell
@@ -13,9 +12,7 @@ import "plugins/services/idle" as Idle
 // idle timer (Wayland's ext-idle-notify) runs out as it would with nobody at
 // the computer. Unused, it goes straight to the lock: one timer, the lock's,
 // and nova-system-lock is the one command it runs, at idle.lock, with
-// nothing before it. The shell.json here is one from before the screensaver
-// left, with idle.screensaver at a second: the service reads nothing of it,
-// and the stand-in nova-screensaver is never asked for. An app keeping the
+// nothing before it. An app keeping the
 // screen awake (the idle-inhibitors file nova-sessiond writes for the
 // portal's Inhibit and org.freedesktop.ScreenSaver) holds the timer off;
 // let go, the lock comes idle.lock seconds later. What the lock does after
@@ -26,8 +23,7 @@ ShellRoot {
 
   property var service: null
   property Item stage: Item {}
-  // An older shell.json's idle: the screensaver's second, and the lock at two.
-  property var config: ({ idle: { screensaver: 1, lock: 2, screenOff: 300, screenOffOnBattery: 60 } })
+  property var config: ({ idle: { lock: 2, screenOff: 300, screenOffOnBattery: 60 } })
   property QtObject fakeShell: QtObject {
     property var shellConfig: test.config
   }
@@ -74,7 +70,7 @@ ShellRoot {
   function held() {
     const all = monitors()
     check(all.length === 1 && all[0].timeout === 2,
-      "one idle timer, the lock's, at idle.lock; none at the old idle.screensaver: " + JSON.stringify(all.map(m => m.timeout)))
+      "one idle timer, the lock's, at idle.lock: " + JSON.stringify(all.map(m => m.timeout)))
     check(JSON.stringify(service.inhibitors) === JSON.stringify(["Films: Playing video"]) && !service.minding,
       "an app keeping the screen awake is read, and the service does not mind the absence")
     waiter.stays(() => !monitors()[0].enabled && ran().length === 0,

@@ -321,7 +321,7 @@ impl Dialog {
     }
 
     /// Another question on the same card, from the start: a prompt whose
-    /// asker changed it (gpg asking again with new words).
+    /// asker changed it (the keyring asking again with new words).
     pub fn ask(&mut self, ask: &Ask) -> io::Result<()> {
         self.send(&ask.line())
     }
@@ -445,43 +445,14 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nova_sd::testing::{scratch, Scratch};
     use std::os::unix::net::UnixListener;
     use std::thread;
 
-    fn listener() -> (tempdir::Dir, UnixListener) {
-        let dir = tempdir::Dir::new();
-        let listener = UnixListener::bind(dir.path().join(SOCKET)).unwrap();
+    fn listener() -> (Scratch, UnixListener) {
+        let dir = scratch("prompt");
+        let listener = UnixListener::bind(dir.join(SOCKET)).unwrap();
         (dir, listener)
-    }
-
-    // A scratch folder, gone with the test.
-    mod tempdir {
-        use std::path::{Path, PathBuf};
-
-        pub struct Dir(PathBuf);
-
-        impl Dir {
-            pub fn new() -> Dir {
-                let path = std::env::temp_dir().join(format!(
-                    "nova-prompt-{}-{:?}",
-                    std::process::id(),
-                    std::thread::current().id()
-                ));
-                let _ = std::fs::remove_dir_all(&path);
-                std::fs::create_dir_all(&path).unwrap();
-                Dir(path)
-            }
-
-            pub fn path(&self) -> &Path {
-                &self.0
-            }
-        }
-
-        impl Drop for Dir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
     }
 
     fn passphrase_ask() -> Ask {
@@ -496,7 +467,7 @@ mod tests {
     fn an_ask_is_one_line_of_json_the_shell_reads() {
         let mut ask = passphrase_ask();
         ask.text = "line one\nline \"two\"".into();
-        ask.fields.push(Field::plain("user", "User name", "andre"));
+        ask.fields.push(Field::plain("user", "User name", "ada"));
         let line = ask.line();
         assert!(!line.contains('\n'));
         let doc = json::parse(&line).unwrap();
@@ -513,18 +484,17 @@ mod tests {
         let fields = doc.get("fields").and_then(Json::as_array).unwrap();
         assert_eq!(fields.len(), 2);
         assert_eq!(fields[0].get("secret"), Some(&Json::Bool(true)));
-        assert_eq!(fields[1].get("value").and_then(Json::as_str), Some("andre"));
+        assert_eq!(fields[1].get("value").and_then(Json::as_str), Some("ada"));
         assert_eq!(doc.get("accept").and_then(Json::as_str), Some("Unlock"));
         assert_eq!(doc.get("grants"), Some(&Json::Bool(false)));
     }
 
-    // recheck158: nothing stopped a card that grants an app something from
-    // having a field, where Return answers yes and typing holds it no longer.
+    // In a field Return answers yes, whatever the person was typing.
     #[test]
     fn a_question_that_grants_an_app_something_has_no_fields() {
         let mut ask = Ask::new(Glyph::Share, "Share Screen");
         ask.accept = "Share".into();
-        ask.fields.push(Field::plain("user", "User name", "andre"));
+        ask.fields.push(Field::plain("user", "User name", "ada"));
         let fields = |ask: &Ask| {
             let doc = json::parse(&ask.line()).unwrap();
             doc.get("fields")
@@ -536,7 +506,7 @@ mod tests {
         assert_eq!(fields(&ask), Some(0));
     }
 
-    // recheck183's P14: on a card alone, Escape gives the yes.
+    // On a card alone, Escape gives the yes.
     #[test]
     fn a_question_that_grants_an_app_something_is_never_alone() {
         let mut ask = Ask::new(Glyph::Picture, "Set as Background");
@@ -577,7 +547,7 @@ mod tests {
             assert_eq!(reader.read_line(&mut line).unwrap(), 0);
             heard
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         let first = dialog.answer().unwrap();
         assert_eq!(
             first.get("passphrase").map(String::as_str),
@@ -610,7 +580,7 @@ mod tests {
             BufReader::new(&stream).read_line(&mut line).unwrap();
             drop(stream);
         });
-        let socket = dir.path().join(SOCKET);
+        let socket = dir.join(SOCKET);
         assert_eq!(
             Dialog::open_at(&socket, &passphrase_ask())
                 .unwrap()
@@ -637,7 +607,7 @@ mod tests {
             reader.read_to_string(&mut all).unwrap();
             all
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         let ender = dialog.ender().unwrap();
         let ending = thread::spawn(move || {
             thread::sleep(std::time::Duration::from_millis(100));
@@ -658,7 +628,7 @@ mod tests {
             BufReader::new(stream).read_to_string(&mut all).unwrap();
             all
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         let started = Instant::now();
         assert_eq!(dialog.answer_within(Duration::from_millis(200)), None);
         assert!(started.elapsed() >= Duration::from_millis(200));
@@ -681,7 +651,7 @@ mod tests {
                 thread::sleep(Duration::from_millis(30));
             }
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         let started = Instant::now();
         assert_eq!(dialog.answer_within(Duration::from_millis(300)), None);
         assert!(
@@ -705,14 +675,14 @@ mod tests {
             let long = vec![b'x'; LONGEST as usize + 10];
             let _ = stream.write_all(&long);
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         assert_eq!(dialog.answer(), None);
         shell.join().unwrap();
     }
 
     #[test]
     fn no_shell_listening_is_an_error() {
-        let dir = tempdir::Dir::new();
-        assert!(Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).is_err());
+        let dir = scratch("prompt");
+        assert!(Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).is_err());
     }
 }

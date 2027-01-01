@@ -854,7 +854,7 @@ impl Bounds {
 
     /// Home or the runtime folder, as it is written and as it really is.
     fn guarded(&self, runtime_only: bool) -> Vec<PathBuf> {
-        let home = Some(PathBuf::from(&self.home)).filter(|_| !runtime_only);
+        let home = (!runtime_only).then(|| PathBuf::from(&self.home));
         let written = home.into_iter().chain(self.runtime.clone());
         written
             .flat_map(|p| [fs::canonicalize(&p).unwrap_or_else(|_| p.clone()), p])
@@ -1850,11 +1850,7 @@ mod tests {
         // Nothing is known of a sound here: everything.
         assert_eq!(
             filters,
-            [
-                "*.md: *.md",
-                "Images: *.jpg *.jpeg *.png *.gif",
-                "Sound: *"
-            ]
+            ["*.md: *.md", "Images: *.jpg *.jpeg *.png *.gif", "Sound: *"]
         );
         let choices: Vec<(&str, &str)> = p
             .choices
@@ -1876,11 +1872,7 @@ mod tests {
         // Saving over a file the app names: its folder, its name, chosen.
         let cat = setup.home.join("Pictures/cat.png");
         let cat = cat.to_str().unwrap();
-        let save = picked(
-            &setup,
-            Mode::Save,
-            vec![("current_file", path_bytes(cat))],
-        );
+        let save = picked(&setup, Mode::Save, vec![("current_file", path_bytes(cat))]);
         assert_eq!((save.name.as_str(), save.select.as_str()), ("cat.png", cat));
         assert_eq!(save.folder, cat.trim_end_matches("/cat.png"));
     }
@@ -1979,7 +1971,12 @@ mod tests {
             format!("file://{h}/Projects Work\nfile://{h}/My%20Stuff\nfile://{h}/Downloads Again\nsftp://x/ Server\n"),
         )
         .unwrap();
-        let found = places(&home, &config, "36 35 98:0 / / rw - ext4 /dev/root rw\n", "ann");
+        let found = places(
+            &home,
+            &config,
+            "36 35 98:0 / / rw - ext4 /dev/root rw\n",
+            "ann",
+        );
         let found: Vec<(&str, &str)> = found.iter().map(|p| (p.label.as_str(), p.glyph)).collect();
         assert_eq!(
             found,
@@ -2088,7 +2085,10 @@ mod tests {
         for (named, real) in [
             (setup.home.clone(), home.clone()),
             (setup.home.join("Papers"), format!("{home}/Documents")),
-            (setup.home.join("Papers/../Pictures"), format!("{home}/Pictures")),
+            (
+                setup.home.join("Papers/../Pictures"),
+                format!("{home}/Pictures"),
+            ),
             (
                 stick.join("Photos"),
                 stick.join("Photos").to_str().unwrap().into(),
@@ -2494,14 +2494,18 @@ mod tests {
         assert_eq!(calls(&dir), once);
         // The lock screen shows the background: none of its own to set.
         assert_eq!(set(1, &sea, "lockscreen"), Value::Uint32(2));
-        assert_eq!(set(1, "https://example.com/sea.jpg", "both"), Value::Uint32(2));
+        assert_eq!(
+            set(1, "https://example.com/sea.jpg", "both"),
+            Value::Uint32(2)
+        );
 
         // One request at a time; its Close takes the card away.
         let asked = words(2, &sea, "background");
         let answer = call_later(&app, wallpaper::INTERFACE, "SetWallpaperURI", &asked);
         wait_until("the card asks", || card.lines().len() == 3);
         assert_eq!(set(3, &sea, "both"), Value::Uint32(2));
-        app.call(NAME, &handle_of(2), REQUEST, "Close", &[]).unwrap();
+        app.call(NAME, &handle_of(2), REQUEST, "Close", &[])
+            .unwrap();
         assert_eq!(wait_for(&app, &answer), vec![Value::Uint32(2)]);
         wait_until("the card ended", || card.ended() == [0, 1]);
         assert_eq!(calls(&dir), once);

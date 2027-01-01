@@ -192,8 +192,16 @@ fn no_interaction() -> Value {
 
 fn mount(bus: &Bus, objects: &Objects, path: &str) {
     let name = device(objects, path);
-    let mounted =
-        || bus.call_timeout(UDISKS, path, FILESYSTEM, "Mount", &[no_interaction()], PATIENCE);
+    let mounted = || {
+        bus.call_timeout(
+            UDISKS,
+            path,
+            FILESYSTEM,
+            "Mount",
+            &[no_interaction()],
+            PATIENCE,
+        )
+    };
     // What an encrypted drive opens to can need a moment before it mounts.
     let done = mounted().or_else(|e| {
         if !matches!(e.name(), Some(name) if name.ends_with(".Failed")) {
@@ -835,10 +843,7 @@ mod tests {
             heard[0].1.contains(r#""title":"“Backup” is encrypted""#),
             "{heard:?}"
         );
-        assert!(
-            heard[1].1.contains("did not open “Backup”"),
-            "{heard:?}"
-        );
+        assert!(heard[1].1.contains("did not open “Backup”"), "{heard:?}");
     }
 
     #[test]
