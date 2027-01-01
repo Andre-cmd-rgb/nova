@@ -98,13 +98,10 @@ Item {
     }
   }
 
-  Words {
-    anchors.centerIn: past
-    width: parent.width - 2 * pane.calculator.pad
+  EmptyState {
+    parent: past
     visible: pane.calculator.history.length === 0
-    horizontalAlignment: Text.AlignHCenter
-    text: "No sums yet"
-    color: Commons.Color.mutedText
-    elide: Text.ElideRight
+    glyph: "\u{F00EC}"
+    title: "No sums yet"
   }
 }

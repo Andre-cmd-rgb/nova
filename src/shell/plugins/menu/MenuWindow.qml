@@ -197,17 +197,12 @@ PanelWindow {
         EdgeFade { flickable: list; paper: window.look.paper; atTop: true }
         EdgeFade { flickable: list; paper: window.look.paper }
 
-        Text {
-          anchors.fill: parent
+        EmptyState {
           visible: shown.count === 0 && !window.menu.waiting
-          textFormat: Text.PlainText
-          text: window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
-          color: window.look.quiet
-          font.family: window.look.font
-          font.pixelSize: Style.font.title
-          horizontalAlignment: Text.AlignHCenter
-          verticalAlignment: Text.AlignVCenter
-          elide: Text.ElideRight
+          title: window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
+          ink: window.look.ink
+          paper: window.look.paper
+          family: window.look.font
         }
       }
     }

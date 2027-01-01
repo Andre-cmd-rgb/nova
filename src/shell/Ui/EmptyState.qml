@@ -13,6 +13,7 @@ Column {
   property string hint: ""
   property color ink: Commons.Color.foreground
   property color paper: Commons.Color.background
+  property string family: Style.font.family
 
   anchors.centerIn: parent
   width: Math.min(parent ? parent.width - 2 * Style.spacing.huge : Infinity, Style.space(320))
@@ -22,14 +23,15 @@ Column {
   Accessible.name: title
   Accessible.description: hint
 
-  Text {
+  CentredGlyph {
     anchors.horizontalCenter: parent.horizontalCenter
     visible: text !== ""
+    width: fontSize
+    height: fontSize
     text: empty.glyph
-    textFormat: Text.PlainText
     color: Commons.Color.quieter(empty.ink, empty.paper, 0.5)
-    font.family: Style.font.family
-    font.pixelSize: Style.font.displayLarge
+    fontFamily: empty.family
+    fontSize: Style.font.displayLarge
   }
 
   Text {
@@ -38,8 +40,10 @@ Column {
     text: empty.title
     textFormat: Text.PlainText
     wrapMode: Text.Wrap
+    maximumLineCount: 2
+    elide: Text.ElideRight
     color: empty.ink
-    font.family: Style.font.family
+    font.family: empty.family
     font.pixelSize: Style.font.title
     font.bold: true
   }
@@ -53,7 +57,7 @@ Column {
     textFormat: Text.PlainText
     wrapMode: Text.Wrap
     color: Commons.Color.quieter(empty.ink, empty.paper, 0.7)
-    font.family: Style.font.family
+    font.family: empty.family
     font.pixelSize: Style.font.body
   }
 }
