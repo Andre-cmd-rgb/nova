@@ -2496,7 +2496,10 @@ mod tests {
         });
         let shell = shell(&ctx.runtime, vec![None, None]);
         assert_eq!(wait_for(&app, &early)[0], Value::Uint32(ENDED));
-        assert!(shell.heard.recv_timeout(Duration::from_millis(500)).is_err());
+        assert!(shell
+            .heard
+            .recv_timeout(Duration::from_millis(500))
+            .is_err());
         // The portal crashes with a window up: nobody is left to answer.
         let portal = Bus::connect(&bus.address).unwrap();
         let _answer = call_later(&portal, INTERFACE, "OpenFile", &args(1, vec![]));

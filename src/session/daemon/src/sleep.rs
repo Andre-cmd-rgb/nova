@@ -112,7 +112,9 @@ impl Watch<'_> {
     fn meet_logind(&mut self) {
         (self.sleep, self.button, self.switch) = (None, None, None);
         // On its way to sleep already, it says so no more, and gives no lock.
-        let going = self.bus.get_property(LOGIND, PATH, MANAGER, "PreparingForSleep");
+        let going = self
+            .bus
+            .get_property(LOGIND, PATH, MANAGER, "PreparingForSleep");
         if going.ok().and_then(|going| going.as_bool()) == Some(true) {
             self.lock_for_sleep();
         } else {

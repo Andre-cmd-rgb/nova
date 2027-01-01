@@ -537,7 +537,11 @@ mod tests {
             ("HintIgnore", Value::Bool(hints.contains("ignored"))),
             (
                 "IdLabel",
-                Value::str(if name == "sde1" { "Back\u{202e}\nup" } else { "" }),
+                Value::str(if name == "sde1" {
+                    "Back\u{202e}\nup"
+                } else {
+                    ""
+                }),
             ),
             ("CryptoBackingDevice", backing),
             ("Drive", Value::path("/")),

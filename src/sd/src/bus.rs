@@ -973,12 +973,7 @@ fn read_next(m: *mut sd_bus_message, left: &mut usize) -> Result<Option<Value>> 
     read_value(m, kind as u8, &contents, left).map(Some)
 }
 
-fn read_value(
-    m: *mut sd_bus_message,
-    kind: u8,
-    contents: &str,
-    left: &mut usize,
-) -> Result<Value> {
+fn read_value(m: *mut sd_bus_message, kind: u8, contents: &str, left: &mut usize) -> Result<Value> {
     macro_rules! basic {
         ($t:ty, $wrap:expr) => {{
             let mut v: $t = Default::default();
@@ -1071,9 +1066,7 @@ fn read_value(
             let (mut bytes, mut size) = (ptr::null(), 0);
             // SAFETY: an array of bytes, read as a pointer into the message.
             check(
-                unsafe {
-                    ffi::sd_bus_message_read_array(m, b'y' as c_char, &mut bytes, &mut size)
-                },
+                unsafe { ffi::sd_bus_message_read_array(m, b'y' as c_char, &mut bytes, &mut size) },
                 "reading a message",
             )?;
             if size == 0 {
