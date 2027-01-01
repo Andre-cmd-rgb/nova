@@ -11,7 +11,10 @@ setup() {
   look_home
   export NOVA_ICONS=$SCRATCH/none NOVA_GTK_THEMES=$SCRATCH/none
   for app in foot alacritty kitty ghostty konsole btop busctl; do stub "$app"; done
-  stub dconf 'if [ "$1" = load ]; then cat >>"$SCRATCH/dconf"; fi'
+  stub dconf 'case $1 in
+    load) cat >>"$SCRATCH/dconf" ;;
+    read) sed -n "s/^${2##*/}=//p" "$SCRATCH/dconf" 2>/dev/null | tail -n 1 ;;
+  esac'
   stub nova-session-pgrep 'exit 1'
 }
 teardown() { teardown_scratch; }
@@ -19,6 +22,7 @@ teardown() { teardown_scratch; }
 stub() { printf '#!/bin/sh\n%s\n' "${2:-}" >"$SCRATCH/bin/$1" && chmod +x "$SCRATCH/bin/$1"; } # name [what it does]
 # Everything in the home but Nova's own state.
 in_home() { find "$HOME" -type f ! -path "$state/*" -printf '%P\n' | sort; }
+theme_set() { sed -n "s/^gtk-theme='\(.*\)'/\1/p" "$SCRATCH/dconf" | tail -n 1; } # GTK's
 key() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" "$theme/colors.toml"; }
 
 fake_icons() {
@@ -75,6 +79,37 @@ fake_icons() {
   [ "$(nova-home list | sort)" = "$(printf 'added %s\n' "$HOME/.config/dconf/nova" "$HOME/.config/ghostty/config" "$HOME/.config/gtk-4.0/gtk.css")" ]
 }
 
+@test "with Nova gone, the home is as it was to the last file" {
+  export NOVA_GTK_THEMES=$SCRATCH/themes DCONF_PROFILE=/nova/
+  mkdir -p "$NOVA_GTK_THEMES"/adw-gtk3{,-dark}/gtk-{3,4}.0
+  touch "$NOVA_GTK_THEMES"/adw-gtk3{,-dark}/gtk-{3,4}.0/gtk.css
+  write_file "$HOME/.config/gtk-4.0/gtk.css" 'window { color: red; }' # with no line's end
+  write_file "$HOME/.config/gtk-3.0/settings.ini" $'[Settings]\ngtk-theme-name=Breeze\n'
+  write_file "$HOME/.config/kdeglobals" $'[General]\nColorScheme=BreezeLight\n'
+  write_file "$HOME/.config/konsolerc" $'[Desktop Entry]\nDefaultProfile=Mine.profile\n'
+  write_file "$HOME/.config/foot/foot.ini" $'[main]\nfont=Hack:size=12\n'
+  write_file "$HOME/.config/ghostty/config" ''
+  # A dotfile manager's link, one to nothing, and a file nobody is to write.
+  write_file "$HOME/dotfiles/kitty.conf" $'font_size 14\n'
+  mkdir -p "$HOME/.config/kitty" "$HOME/.local/share/flatpak/repo"
+  ln -s ../../dotfiles/kitty.conf "$HOME/.config/kitty/kitty.conf"
+  ln -s ../gone "$HOME/.config/alacritty"
+  write_file "$HOME/.alacritty.toml" $'[window]\nopacity = 1\n'
+  chmod 444 "$HOME/.alacritty.toml"
+  everything() { find "$HOME" -mindepth 1 -path "$state" -prune -o -printf '%P %y %m %l\n' -type f -exec cksum {} +; }
+  everything | sort >"$SCRATCH/before"
+  local palette
+  for palette in tokyo-night catppuccin-latte; do
+    render "$palette"
+    apply
+  done
+  grep -qF "$live" "$HOME/.config/kitty/kitty.conf"
+  grep -qF "$live" "$HOME/.alacritty.toml"
+  fails grep -qF "$live" "$HOME/dotfiles/kitty.conf"
+  nova-home restore
+  everything | sort | diff "$SCRATCH/before" -
+}
+
 @test "GTK's settings are left alone outside Nova's own database" {
   render tokyo-night
   env -u DCONF_PROFILE "$desktop/gtk" "$theme"
@@ -83,20 +118,72 @@ fake_icons() {
   grep -q "color-scheme='prefer-dark'" "$SCRATCH/dconf"
 }
 
-@test "what Nova sets in GTK's settings no other desktop sees, and the other way round is a fallback" {
+@test "the look of GTK's settings is Nova's here and the other desktops' there" {
+  ln -sf /usr/bin/dconf "$SCRATCH/bin/dconf"
+  stub nova-theme-apply
+  settings_profile
+  # A hook of pacman's makes them on a computer.
+  glib-compile-schemas --targetdir="$SCRATCH" /usr/share/glib-2.0/schemas 2>/dev/null
+  export GSETTINGS_SCHEMA_DIR=$SCRATCH
+  render tokyo-night
+  dbus-run-session -- bash -euc '
+    at=/org/gnome/desktop/interface
+    there() { env -u DCONF_PROFILE dconf "$@"; }
+    there write $at/color-scheme "'\''prefer-light'\''"
+    there write $at/font-name "'\''Noto Sans 11'\''"
+    there write $at/text-scaling-factor 2.0
+    "$1/gtk" "$2"
+    [ "$(dconf read $at/color-scheme)" = "'\''prefer-dark'\''" ]
+    [ "$(dconf read $at/font-name)" = "'\''Inter 10'\''" ]
+    nova-display-text-size 18
+    [ "$(dconf read $at/text-scaling-factor)" = 1.5 ]
+    nova-display-text-size reset
+    [ "$(dconf read $at/text-scaling-factor)" = 1.0 ]
+    nova-display-text-size 15
+    [ "$(dconf read $at/text-scaling-factor)" = 1.3 ]
+    [ "$(there read $at/color-scheme)$(there read $at/text-scaling-factor)" = "'\''prefer-light'\''2.0" ]
+    # Nobody sets here what would be seen there and not here.
+    ! dconf write $at/color-scheme "'\''prefer-light'\''" 2>/dev/null
+  ' sh "$desktop" "$theme"
+}
+
+# Files' sort order, a recent file, an account: it would be gone in KDE, and
+# after `nova remove`.
+@test "what somebody sets in an app is the same in every desktop" {
   ln -sf /usr/bin/dconf "$SCRATCH/bin/dconf"
   settings_profile
   dbus-run-session -- bash -euc '
-    at=/org/gnome/desktop/interface
-    env -u DCONF_PROFILE dconf write $at/color-scheme "'\''prefer-light'\''"
-    env -u DCONF_PROFILE dconf write $at/font-name "'\''Noto Sans 11'\''"
-    env -u DCONF_PROFILE dconf write $at/clock-format "'\''12h'\''"
-    dconf write $at/color-scheme "'\''prefer-dark'\''"
-    [ "$(dconf read $at/color-scheme)" = "'\''prefer-dark'\''" ]
-    [ "$(dconf read $at/font-name)" = "'\''Inter 10'\''" ]
-    [ "$(dconf read $at/clock-format)" = "'\''12h'\''" ]
-    [ "$(env -u DCONF_PROFILE dconf read $at/color-scheme)" = "'\''prefer-light'\''" ]
+    at=/org/gnome/nautilus/preferences/default-folder-viewer
+    dconf write $at "'\''list-view'\''"
+    [ "$(env -u DCONF_PROFILE dconf read $at)" = "'\''list-view'\''" ]
+    env -u DCONF_PROFILE dconf write $at "'\''icon-view'\''"
+    [ "$(dconf read $at)" = "'\''icon-view'\''" ]
   '
+  [ ! -e "$HOME/.config/dconf/nova" ]
+}
+
+@test "what makes the look is all locked, and each has a value of Nova's" {
+  render tokyo-night
+  XCURSOR_THEME=Nova XCURSOR_SIZE=24 DCONF_PROFILE=/nova/ "$desktop/gtk" "$theme"
+  {
+    sed 's|^\[/\]|[org/gnome/desktop/interface]|' "$SCRATCH/dconf"
+    cat "$desktop/dconf.d/defaults.ini"
+  } | sed -nE 's/^\[(.*)\]$/@\1/p; s/^([a-z-]+)=.*/\1/p' |
+    awk '/^@/ { at = "/" substr($0, 2); next } { print at "/" $0 }' | sort -u |
+    diff - <(grep '^/' "$desktop/dconf-locks.d/locks/look" | sort)
+}
+
+@test "GTK 3 apps draw the cursor somebody chose, in its size" {
+  export DCONF_PROFILE=/nova/
+  render tokyo-night
+  XCURSOR_THEME="Bibata Modern-Ice" XCURSOR_SIZE=32 "$desktop/gtk" "$theme"
+  grep -qxF "cursor-theme='Bibata Modern-Ice'" "$SCRATCH/dconf"
+  grep -qxF cursor-size=32 "$SCRATCH/dconf"
+  # A name no theme has would leave everything unset, and no name leaves it as it is.
+  : >"$SCRATCH/dconf"
+  XCURSOR_THEME="it's" XCURSOR_SIZE=big "$desktop/gtk" "$theme"
+  env -u XCURSOR_THEME -u XCURSOR_SIZE "$desktop/gtk" "$theme"
+  fails grep -q cursor "$SCRATCH/dconf"
 }
 
 @test "apps in a sandbox get the nearest of GNOME's accents" {
@@ -113,10 +200,10 @@ fake_icons() {
 
 @test "GTK 3's theme is adw-gtk3 with the palette, by a name that changes with it" {
   export NOVA_GTK_THEMES=$SCRATCH/themes DCONF_PROFILE=/nova/
-  local name first
+  local name first second
   for name in adw-gtk3 adw-gtk3-dark; do
     mkdir -p "$NOVA_GTK_THEMES/$name"/gtk-{3,4}.0
-    echo "/* $name */" | tee "$NOVA_GTK_THEMES/$name"/gtk-3.0/gtk{,-dark}.css >/dev/null
+    echo "/* $name */" | tee "$NOVA_GTK_THEMES/$name"/gtk-{3,4}.0/gtk{,-dark}.css >/dev/null
   done
   render tokyo-night
   "$desktop/gtk" "$theme"
@@ -125,10 +212,38 @@ fake_icons() {
   grep -qF "gtk-theme='$first'" "$SCRATCH/dconf"
   grep -qF '/* adw-gtk3-dark */' "$look/share/themes/$first/gtk-3.0/gtk.css"
   grep -qF "@define-color window_bg_color $(key background);" "$look/share/themes/$first/gtk-3.0/gtk.css"
-  [ ! -e "$look/share/themes/$first/gtk-3.0/gtk-dark.css" ]
+  # GTK 4 reads this one in a dark theme, and GTK 3 where KDE asks for it.
+  for name in gtk-3.0 gtk-4.0; do cmp "$look/share/themes/$first/$name"/gtk{,-dark}.css; done
   render catppuccin-latte
   "$desktop/gtk" "$theme"
-  [[ $(ls "$look/share/themes") == Nova-* && $(ls "$look/share/themes") != *-dark ]]
+  # Open apps may still be reading the one before, and that alone stays.
+  second=$(theme_set)
+  [[ $second == Nova-* && $second != *-dark ]]
+  [ "$(ls "$look/share/themes")" = "$(printf '%s\n' "$first" "$second" | sort)" ]
+  render gruvbox
+  "$desktop/gtk" "$theme"
+  [ "$(ls "$look/share/themes")" = "$(printf '%s\n' "$second" "$(theme_set)" | sort)" ]
+}
+
+@test "GTK 3 apps in a sandbox find the theme as an extension of Flatpak's" {
+  export NOVA_GTK_THEMES=$SCRATCH/themes DCONF_PROFILE=/nova/
+  local name flatpak=$HOME/.local/share/flatpak palette
+  for name in adw-gtk3 adw-gtk3-dark; do
+    mkdir -p "$NOVA_GTK_THEMES/$name"/gtk-{3,4}.0
+    echo "/* $name */" >"$NOVA_GTK_THEMES/$name/gtk-3.0/gtk.css"
+  done
+  mkdir -p "$flatpak/repo"
+  for palette in tokyo-night catppuccin-latte; do
+    render "$palette"
+    "$desktop/gtk" "$theme"
+    name=$(theme_set)
+    # Flatpak's <extension>/<arch>/<branch>, and no other theme's.
+    [ "$(ls "$flatpak/extension")" = "org.gtk.Gtk3theme.$name" ]
+    cmp "$flatpak/extension/org.gtk.Gtk3theme.$name/$(uname -m)/3.22/gtk-3.0/gtk.css" "$look/share/themes/$name/gtk-3.0/gtk.css"
+    [ "$(nova-home list | grep -c Gtk3theme)" = 1 ]
+  done
+  nova-home restore
+  [ "$(ls "$flatpak")" = repo ]
 }
 
 @test "folders take the accent, and the last theme's stay for open apps" {
@@ -166,6 +281,26 @@ fake_icons() {
   [ "$(find "$look/share/icons" -mindepth 1 -maxdepth 1 -name 'Nova-*' | wc -l)" = 2 ]
 }
 
+# The folders of a theme are made once, by its accent's name, and then kept.
+@test "a theme set while the one before is on its way mixes the two nowhere" {
+  fake_icons
+  local first second at=$theme accent
+  render gruvbox
+  second=$SCRATCH/second
+  mv "$theme" "$second"
+  render tokyo-night
+  accent=$(key accent)
+  first=$SCRATCH/first
+  mv "$theme" "$first"
+  ln -s "$first" "$at"
+  # As soon as the script has read the colours.
+  stub flock "ln -sfn '$second' '$at'"
+  "$desktop/qt" "$at"
+  grep -qF "$accent" "$look/share/icons/Nova-${accent#\#}-dark/48x48/places/folder.svg"
+  grep -qxF "Theme[\$i]=Nova-${accent#\#}-dark" "$look/etc/kdeglobals"
+  diff <(sed -n 's/\[\$i\]//; /^BackgroundNormal=/p' "$first/kdeglobals") <(sed -n 's/\[\$i\]//; /^BackgroundNormal=/p' "$look/etc/kdeglobals")
+}
+
 @test "KDE's keys are locked, and the scheme beside them is a plain one" {
   render tokyo-night
   "$desktop/qt" "$theme"
@@ -175,6 +310,19 @@ fake_icons() {
   fails grep -qF -e '[$i]' -e widgetStyle "$look/share/color-schemes/Nova.colors"
   grep -qxF 'ColorScheme=Nova' "$look/share/color-schemes/Nova.colors"
   [ ! -e "$HOME/.config/kdeglobals" ]
+}
+
+# `nova theme set` works there too, and its terminals and apps are open.
+@test "a theme set in another desktop changes no app there" {
+  write_file "$HOME/.config/kitty/kitty.conf" $'font_size 14\n'
+  render tokyo-night
+  stub busctl 'touch "$SCRATCH/told"'
+  stub nova-session-pgrep 'touch "$SCRATCH/told"; exit 1'
+  XDG_CURRENT_DESKTOP=KDE DCONF_PROFILE=/nova/ apply
+  [ ! -e "$SCRATCH/told" ]
+  [ ! -e "$SCRATCH/dconf" ]
+  [ "$(in_home)" = .config/kitty/kitty.conf ]
+  [ "$(cat "$HOME/.config/kitty/kitty.conf")" = 'font_size 14' ]
 }
 
 # The other way round, an open app is drawn again with the folders of before.
@@ -206,11 +354,11 @@ fake_icons() {
   [ "$(cat "$HOME/.config/kitty/kitty.conf")" = "globinclude $live/etc/kitty/kitty.conf"$'\nfont_size 14' ]
   [ "$(sed 1d "$HOME/.config/alacritty/alacritty.toml")" = $'[window]\nopacity = 1' ]
   python3 -c 'import sys, tomllib; assert tomllib.load(open(sys.argv[1], "rb"))["general"]["import"] == [sys.argv[2]]' \
-    "$HOME/.config/alacritty/alacritty.toml" "$live/etc/alacritty/alacritty.toml"
+    "$HOME/.config/alacritty/alacritty.toml" "$live/etc/alacritty/nova.toml"
   # What an include says wins in Ghostty: the colours, and nothing else.
-  [ "$(cat "$HOME/.config/ghostty/config")" = "config-file = ?$live/etc/ghostty/colors"$'\nfont-size = 14' ]
-  fails grep -q '^font' "$look/etc/ghostty/colors"
-  [ "$(grep -c '^palette' "$look/etc/ghostty/colors")" = 16 ]
+  [ "$(cat "$HOME/.config/ghostty/config")" = "config-file = ?$live/etc/ghostty/config"$'\nfont-size = 14' ]
+  fails grep -q '^font' "$look/etc/ghostty/config"
+  [ "$(grep -c '^palette' "$look/etc/ghostty/config")" = 16 ]
   grep -qxF 'Parent=Mine' "$look/share/konsole/Nova.profile"
   fails grep -q '^Font' "$look/share/konsole/Nova.profile"
   # Taken out again, it stays out.
@@ -232,11 +380,67 @@ fake_icons() {
   [ "$(cat "$file")" = $'[general]\nimport = ["mine.toml"]' ]
 }
 
+@test "Alacritty's settings stay whole however [general] is written" {
+  local file=$HOME/.config/alacritty/alacritty.toml own
+  render tokyo-night
+  for own in $'[ general ]\nlive_config_reload = true' $'[window]\nopacity = 1\n  [general] # mine\n  live_config_reload = true' \
+    'general = { live_config_reload = true }' 'general.live_config_reload = true'; do
+    write_file "$file" "$own"
+    apply terminals
+    python3 -c 'import sys, tomllib; assert tomllib.load(open(sys.argv[1], "rb"))["general"]["live_config_reload"]' "$file"
+    nova-home restore "$file"
+    [ "$(cat "$file")" = "$own" ]
+  done
+}
+
+# Alacritty looks in the session's folders before the last two places.
+@test "Alacritty's settings are found wherever somebody has them" {
+  local file
+  render tokyo-night
+  apply terminals
+  [ -f "$look/etc/alacritty/alacritty.toml" ]
+  for file in "$HOME/.alacritty.toml" "$HOME/.config/alacritty.toml"; do
+    write_file "$file" $'[window]\nopacity = 1'
+    apply terminals
+    [ ! -e "$look/etc/alacritty/alacritty.toml" ]
+    grep -qF "$live/etc/alacritty/nova.toml" "$file"
+    rm "$file"
+  done
+}
+
+@test "a long file of somebody's own stops nothing, its line taken out again" {
+  local file=$HOME/.config/alacritty/alacritty.toml
+  write_file "$file" "[general]"$'\n'"$(yes '# a long line of somebody'"'"'s own notes' | head -n 9000)"
+  cp "$file" "$SCRATCH/own"
+  render tokyo-night
+  apply terminals
+  cp "$SCRATCH/own" "$file"
+  apply terminals
+  cmp "$SCRATCH/own" "$file"
+}
+
 @test "colours picked in Ghostty stay" {
   write_file "$HOME/.config/ghostty/config" $'theme = Dracula\n'
   render tokyo-night
   apply terminals
   [ "$(cat "$HOME/.config/ghostty/config")" = 'theme = Dracula' ]
+}
+
+@test "Ghostty has all of Nova's look until somebody sets something, which then counts" {
+  # What Ghostty writes at its first start has nothing but remarks.
+  write_file "$HOME/.config/ghostty/config" $'# This is the configuration file for Ghostty.\n\n# font-size = 13\n'
+  render tokyo-night
+  apply terminals
+  grep -qF "config-file = ?$live/etc/ghostty/config" "$HOME/.config/ghostty/config"
+  grep -qxF 'font-size = 9' "$look/etc/ghostty/config"
+  # An include wins over the file it is in.
+  echo 'font-size = 14' >>"$HOME/.config/ghostty/config"
+  apply terminals
+  fails grep -q '^font' "$look/etc/ghostty/config"
+  grep -q '^background' "$look/etc/ghostty/config"
+  echo 'theme = Dracula' >>"$HOME/.config/ghostty/config"
+  apply terminals
+  [ ! -s "$look/etc/ghostty/config" ]
 }
 
 @test "an open terminal is painted in the new colours" {
@@ -261,6 +465,42 @@ PY
   timeout 10 tail --pid="$terminal" -f /dev/null
   grep -qF "]11;$(key background)" "$SCRATCH/said"
   grep -qF "]4;1;$(key color1)" "$SCRATCH/said"
+}
+
+# It reads a scheme again only once no tab wears it.
+@test "every tab of an open Konsole takes the new scheme, but for one in another profile" {
+  render tokyo-night
+  printf 'Nova\n' | tee "$SCRATCH/tab1" >"$SCRATCH/tab2"
+  echo Mine >"$SCRATCH/tab3"
+  stub busctl 'for last; do :; done
+    case "$*" in
+      *" list "*) printf "%s 7 konsole\n" org.kde.konsole-7 org.kde.konsole.other :1.7 ;;
+      *" introspect org.kde.konsole-7 /Sessions") printf "  <node name=\"%s\"/>\n" 1 2 3 ;;
+      *" call org.kde.konsole-7 /Sessions/"*" profile") echo "s \"$(cat "$SCRATCH/tab${5#/Sessions/}")\"" ;;
+      *" call org.kde.konsole-7 /Sessions/"*" setProfile s "*)
+        grep -qxF "Name=$last" "$SCRATCH"/home/.local/state/nova/look/share/konsole/*.profile || exit 1
+        echo "$last" >"$SCRATCH/tab${5#/Sessions/}"
+        cat "$SCRATCH"/tab? | tr "\n" , >>"$SCRATCH/told"
+        echo >>"$SCRATCH/told" ;;
+    esac'
+  apply terminals
+  [ "$(cat "$SCRATCH/told")" = "$(printf '%s,Mine,\n' 'Nova (between two themes),Nova' \
+    'Nova (between two themes),Nova (between two themes)' 'Nova,Nova (between two themes)' Nova,Nova)" ]
+  cmp "$look/share/konsole/"{Nova-between,Nova}.colorscheme
+  grep -qxF ColorScheme=Nova-between "$look/share/konsole/Nova-between.profile"
+  grep -qxF ColorScheme=Nova "$look/share/konsole/Nova.profile"
+  grep -qxF 'SyncProfileWithSystemTheme[$i]=false' "$look/etc/konsolerc"
+}
+
+@test "a foot.ini of somebody's own keeps its colours in open windows too" {
+  render tokyo-night
+  stub nova-session-pgrep '[ "$2" != foot ] || touch "$SCRATCH/looked"; exit 1'
+  write_file "$HOME/.config/foot/foot.ini" $'[colors]\nbackground=002b36\n'
+  apply terminals
+  [ ! -e "$SCRATCH/looked" ]
+  write_file "$HOME/.config/foot/foot.ini" $'include=~/.local/state/nova/look/etc/foot/foot.ini\n'
+  apply terminals
+  [ -e "$SCRATCH/looked" ]
 }
 
 @test "btop has its own settings in Nova, made from somebody's own" {
@@ -316,5 +556,7 @@ gone" ]
   # The names in the unit, the environment and the profile are where it put them.
   [[ -e $root/usr/lib/systemd/user/nova-session.target.wants/nova-look.service ]]
   [[ -f $root$(sed -n 's/^export DCONF_PROFILE=//p' "$desktop/apps.env") ]]
-  [[ -s $root$(sed -n 's/^file-db://p' "$root/usr/share/nova/dconf/profile") ]]
+  local file files
+  files=$(sed -n 's/^file-db://p' "$root/usr/share/nova/dconf/profile")
+  for file in $files /usr/share/nova/dconf/look; do [[ -s $root$file ]]; done
 }

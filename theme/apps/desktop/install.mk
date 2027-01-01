@@ -13,7 +13,9 @@ install-desktop-apps:
 	install -Dm755 $(DESKTOP_APPS)/btop.sh $(DESTDIR)$(NOVA_BIN)/btop
 	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE) $(DESKTOP_APPS)/apps.env
 	install -Dm644 $(DESKTOP_APPS)/dconf.profile $(DESTDIR)$(NOVA_SHARE)/dconf/profile
+	install -Dm644 $(DESKTOP_APPS)/dconf.look $(DESTDIR)$(NOVA_SHARE)/dconf/look
 	dconf compile $(DESTDIR)$(NOVA_SHARE)/dconf/defaults $(DESKTOP_APPS)/dconf.d
+	dconf compile $(DESTDIR)$(NOVA_SHARE)/dconf/locks $(DESKTOP_APPS)/dconf-locks.d
 	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) $(DESKTOP_APPS)/nova-look.service
 	install -d $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants
 	ln -sf ../nova-look.service $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants/nova-look.service

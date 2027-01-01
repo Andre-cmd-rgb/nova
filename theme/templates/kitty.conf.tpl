@@ -4,6 +4,8 @@ font_size @size@
 window_padding_width 10
 background_opacity 0.85
 background_blur 1
+# Else dim text is too faint to read on a light theme.
+dim_opacity 0.7
 hide_window_decorations yes
 enable_audio_bell no
 scrollback_lines 10000

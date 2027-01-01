@@ -1,0 +1,3 @@
+# For Nova's commands that change the look (gtk, nova-display-text-size): what
+# they set goes here, where no other desktop reads it.
+user-db:nova

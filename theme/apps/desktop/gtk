@@ -16,8 +16,9 @@ include "$config/gtk-4.0/gtk.css" "@import url(\"file://$live/gtk-4.0.css\"); /*
 [[ ${DCONF_PROFILE:-} == */nova/* ]] || exit 0
 
 # adw-gtk3 is libadwaita's look made for GTK 3, with the palette at its end. Its
-# name has a checksum, as GTK reads a theme again only when the name changes. No
-# gtk-dark.css: KDE asks for that in ~/.config/gtk-3.0/settings.ini.
+# name has a checksum, as GTK reads a theme again only when the name changes. Its
+# gtk-dark.css is the same: KDE asks for that in ~/.config/gtk-3.0/settings.ini,
+# and GTK 4 does in every dark theme, or else shows its own grey.
 dark=-dark
 [[ $mode == dark ]] || dark=
 base=${NOVA_GTK_THEMES:-/usr/share/themes}/adw-gtk3$dark
@@ -29,13 +30,26 @@ if [[ -d $base ]]; then
     mkdir -p "$themes"
     new=$(mktemp -d "$themes/.new.XXXXXX")
     cp -R "$base/gtk-3.0" "$base/gtk-4.0" "$new"
-    rm -f "$new"/gtk-*/gtk-dark.css
     cat "$theme/gtk3.css" >>"$new/gtk-3.0/gtk.css"
+    for part in "$new"/gtk-*; do ln -sf gtk.css "$part/gtk-dark.css"; done
     chmod 755 "$new"
     mv "$new" "$themes/$gtk"
   fi
 fi
 icons=$(icon_theme)
+
+# An app in Flatpak's sandbox finds a theme only among Flatpak's extensions: GTK
+# 3 has no other way to be dark there. One that is open keeps the themes it was
+# started with.
+flatpak=${XDG_DATA_HOME:-$HOME/.local/share}/flatpak
+sandboxed=$flatpak/extension/org.gtk.Gtk3theme.$gtk
+if [[ -d $themes/$gtk && ! -d $sandboxed ]] && [[ -d $flatpak/repo || -d /var/lib/flatpak/repo ]] && nova-home adopt "$sandboxed"; then
+  new=$(mktemp -d "$themes/.new.XXXXXX")
+  mkdir -p "$new/$(uname -m)/3.22"
+  cp -R "$themes/$gtk/gtk-3.0" "$new/$(uname -m)/3.22"
+  chmod 755 "$new"
+  mv "$new" "$sandboxed"
+fi
 
 # The nearest of the nine accents GNOME knows, for apps in a sandbox: by hue,
 # or none where the accent is nearly grey.
@@ -56,15 +70,27 @@ if (((max - min) * 100 > max * 15)); then
   accent=${accent#*:}
 fi
 
+# The cursor of the session (data/hypr/cursor.lua), somebody's own or Nova's:
+# GTK 3 and X11 apps draw it themselves, by what is set here.
+name='^[A-Za-z0-9._ -]+$' cursor=''
+[[ ! ${XCURSOR_THEME:-} =~ $name ]] || cursor+="cursor-theme='$XCURSOR_THEME'"$'\n'
+[[ ! ${XCURSOR_SIZE:-} =~ ^[1-9][0-9]{0,2}$ ]] || cursor+="cursor-size=$XCURSOR_SIZE"$'\n'
+
 # All at once, so that no window is drawn half changed.
+last=$(dconf read /org/gnome/desktop/interface/gtk-theme 2>/dev/null | tr -d "'" || true)
 [[ -e $config/dconf/nova ]] || nova-home adopt "$config/dconf/nova" || true
-dconf load /org/gnome/desktop/interface/ <<EOF
+DCONF_PROFILE=${DCONF_PROFILE%/*}/look dconf load /org/gnome/desktop/interface/ <<EOF
 [/]
 color-scheme='prefer-$mode'
 gtk-theme='$gtk'
 icon-theme='${icons:-Adwaita}'
 accent-color='$accent'
+$cursor
 EOF
 
-[[ ! -d $themes ]] || find "$themes" -mindepth 1 -maxdepth 1 ! -name "$gtk" -exec rm -rf {} +
+# The one before stays, as open apps may still be reading it.
+[[ ! -d $themes ]] || find "$themes" -mindepth 1 -maxdepth 1 ! -name "$gtk" ! -name "${last:-.}" -exec rm -rf {} +
+for old in "$flatpak"/extension/org.gtk.Gtk3theme.Nova-*; do
+  [[ ! -d $old || $old == "$sandboxed" ]] || nova-home restore "$old" || true
+done
 [[ -z ${DISPLAY:-} ]] || nova-hyprland-x11-scale >/dev/null 2>&1 &

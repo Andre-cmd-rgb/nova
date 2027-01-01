@@ -15,9 +15,9 @@ setup() {
 }
 teardown() { teardown_scratch; }
 
-# How much of a third of a picture is exactly this colour, in hundredths.
-share() { # picture third colour
-  magick "$1" -crop "640x1200+$((640 * $2))+0" +repage -fill black +opaque "$3" -fill white -opaque "$3" \
+# How much of a quarter of a picture is exactly this colour, in hundredths.
+share() { # picture quarter colour
+  magick "$1" -crop "480x1200+$((480 * $2))+0" +repage -fill black +opaque "$3" -fill white -opaque "$3" \
     -format '%[fx:int(100*mean)]' info:
 }
 
@@ -30,7 +30,7 @@ share() { # picture third colour
   mkdir -p "$shots"
   timeout 120 dbus-run-session -- "$BATS_TEST_DIRNAME/apps-windows/session" "$shots" tokyo-night catppuccin-latte 2>"$SCRATCH/said" ||
     { cat "$SCRATCH/said"; false; }
-  for window in 0 1 2; do
+  for window in 0 1 2 3; do
     (($(share "$shots/tokyo-night.png" "$window" "$dark") > 40))
     (($(share "$shots/tokyo-night-to-catppuccin-latte.png" "$window" "$light") > 40))
     (($(share "$shots/catppuccin-latte.png" "$window" "$light") > 40))

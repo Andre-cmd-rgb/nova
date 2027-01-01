@@ -14,22 +14,33 @@ sized() { sed "s/@size@/$size/" "$theme/$1"; } # template
 
 # A foot.ini of somebody's own can only include what is always there:
 #   include=~/.local/state/nova/look/etc/foot/foot.ini
+# Without that line it has colours of its own, in open windows too.
 if has foot; then
   sized foot.ini | put "$look/etc/foot/foot.ini"
-  paint foot
+  [[ -f $config/foot/foot.ini ]] && ! grep -q '^[[:space:]]*include.*/nova/look/' "$config/foot/foot.ini" || paint foot
 fi
 
 # It reads the file again by itself.
 if has alacritty; then
-  sized alacritty.toml | put "$look/etc/alacritty/alacritty.toml"
+  sized alacritty.toml | put "$look/etc/alacritty/nova.toml"
+  line="import = [\"$live/etc/alacritty/nova.toml\"] # Nova's, in Nova's session only"
+  table='^[[:space:]]*\[[[:space:]]*general[[:space:]]*\]'
+  # One of their own can be in three places, and it looks here after the first.
   file=$config/alacritty/alacritty.toml
-  line="import = [\"$live/etc/alacritty/alacritty.toml\"] # Nova's, in Nova's session only"
-  if [[ ! -f $file ]] || grep -qE '^[[:space:]]*(general\.)?import[[:space:]]*=' "$file"; then
-    : # Nova's as it is, or a list of their own.
-  elif grep -q '^\[general\]' "$file"; then
-    sed "0,/^\[general\]/s|^\[general\].*|&\n$line|" "$file" | change "$file"
+  for own in "$config/alacritty.toml" "$HOME/.alacritty.toml"; do
+    [[ -f $file || ! -f $own ]] || file=$own
+  done
+  if [[ ! -f $file ]]; then
+    sized alacritty.toml | put "$look/etc/alacritty/alacritty.toml"
   else
-    include "$file" "general.$line"
+    rm -f "$look/etc/alacritty/alacritty.toml"
+    if grep -qE '^[[:space:]]*((general[[:space:]]*\.[[:space:]]*)?import|general)[[:space:]]*=' "$file"; then
+      : # Nova's as it is, a list of their own, or a table no line can join.
+    elif grep -qE "$table" "$file"; then
+      sed -E "0,/$table/s|$table.*|&\n$line|" "$file" | change "$file"
+    else
+      include "$file" "general.$line"
+    fi
   fi
 fi
 
@@ -41,31 +52,53 @@ if has kitty; then
 fi
 
 # It reads only its own folder, and what a file includes wins over the file: so
-# only the colours, where there is a file, and not over colours picked there.
+# all of Nova's only while the file says nothing itself (Ghostty writes one of
+# remarks), then the colours alone, and nothing where colours were picked there.
 if has ghostty; then
-  sized ghostty.conf | put "$look/etc/ghostty/all"
-  grep -E '^(palette|background|foreground|cursor-color|selection-[a-z]+) ' "$theme/ghostty.conf" |
-    put "$look/etc/ghostty/colors"
-  file=$config/ghostty/config part=all
+  file=$config/ghostty/config
   [[ ! -f $file.ghostty ]] || file=$file.ghostty
-  [[ ! -s $file ]] || part=colors
-  grep -qsE '^[[:space:]]*(theme|palette|background|foreground)[[:space:]]*=' "$file" ||
-    include "$file" "config-file = ?$live/etc/ghostty/$part"
+  own=$(grep -vE -e '^[[:space:]]*(#|$)' -e "^config-file = .$live/" "$file" 2>/dev/null || true)
+  picked=''
+  ! grep -qE '^[[:space:]]*(theme|palette|background|foreground)[[:space:]]*=' <<<"$own" || picked=1
+  if [[ -z $own ]]; then
+    sized ghostty.conf
+  elif [[ -z $picked ]]; then
+    grep -E '^(palette|background|foreground|cursor-color|selection-[a-z]+) ' "$theme/ghostty.conf"
+  fi | put "$look/etc/ghostty/config"
+  [[ -n $picked ]] || include "$file" "config-file = ?$live/etc/ghostty/config"
   nova-session-pgrep --signal USR2 -x ghostty || true
 fi
 
 # A profile on top of the one somebody picked, which keeps all but its colours.
 if has konsole; then
-  put "$look/share/konsole/Nova.colorscheme" <"$theme/konsole.colorscheme"
+  schemes=$look/share/konsole between='Nova (between two themes)'
+  put "$schemes/Nova.colorscheme" <"$theme/konsole.colorscheme"
+  put "$schemes/Nova-between.colorscheme" <"$theme/konsole.colorscheme"
   own=$(sed -n 's/^DefaultProfile=\(.*\)\.profile$/\1/p' "$config/konsolerc" 2>/dev/null || true)
   {
     printf '[General]\nName=Nova\n'
     if [[ -n $own ]]; then printf 'Parent=%s\n' "$own"; else printf 'TerminalMargin=14\n'; fi
     printf '\n[Appearance]\nColorScheme=Nova\n'
     [[ -n $own ]] || printf 'Font=monospace,%s\n\n[Scrolling]\nHistorySize=10000\n' "$size"
-  } | put "$look/share/konsole/Nova.profile"
-  put "$look/etc/konsolerc" <<<$'[Desktop Entry]\nDefaultProfile[$i]=Nova.profile'
-  paint konsole
+  } | put "$schemes/Nova.profile"
+  printf '[General]\nName=%s\nParent=Nova\n\n[Appearance]\nColorScheme=Nova-between\n' "$between" | put "$schemes/Nova-between.profile"
+  # Nor one profile by day and another by night, as Plasma's theme would pick.
+  put "$look/etc/konsolerc" <<<$'[Desktop Entry]\nDefaultProfile[$i]=Nova.profile\n\n[LightDarkTheme]\nSyncProfileWithSystemTheme[$i]=false'
+
+  # It reads a scheme again only once no tab wears it: so those in Nova's all go
+  # to the same in another name, and back. Any other profile stays as it is.
+  ask() { busctl --user --timeout=1 "$@" 2>/dev/null || true; }
+  for window in $(ask list --acquired --no-legend | awk '$1 ~ /^org\.kde\.konsole(-[0-9]+)?$/ { print $1 }'); do
+    tabs=()
+    for tab in $(ask --xml-interface introspect "$window" /Sessions | sed -n 's/.*<node name="\([0-9]*\)".*/\1/p'); do
+      case $(ask call "$window" "/Sessions/$tab" org.kde.konsole.Session profile) in
+        's "Nova"' | "s \"$between\"") tabs+=("$tab") ;;
+      esac
+    done
+    for profile in "$between" Nova; do
+      for tab in "${tabs[@]}"; do ask call "$window" "/Sessions/$tab" org.kde.konsole.Session setProfile s "$profile"; done
+    done
+  done
 fi
 
 # Its settings and its theme's name are one file. In Nova's session btop.sh

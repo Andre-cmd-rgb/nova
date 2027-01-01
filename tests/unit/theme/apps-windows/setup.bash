@@ -8,7 +8,7 @@ desktop=$REPO_ROOT/theme/apps/desktop
 # icons are the real ones, where they are installed.
 look_home() {
   export HOME=$SCRATCH/home XDG_STATE_HOME=$SCRATCH/home/.local/state XDG_CONFIG_HOME=$SCRATCH/home/.config
-  export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
+  export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share XDG_CURRENT_DESKTOP=Nova:Hyprland
   state=$XDG_STATE_HOME/nova look=$XDG_STATE_HOME/nova/look theme=$XDG_STATE_HOME/nova/current/theme
   live=$XDG_RUNTIME_DIR/nova/look
   mkdir -p "$theme" "$look" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR/nova" "$SCRATCH/bin"
@@ -32,7 +32,9 @@ render() { # palette
 settings_profile() {
   mkdir -p "$SCRATCH/nova/dconf"
   dconf compile "$SCRATCH/nova/dconf/defaults" "$desktop/dconf.d"
+  dconf compile "$SCRATCH/nova/dconf/locks" "$desktop/dconf-locks.d"
   sed "s|/usr/share/nova|$SCRATCH/nova|" "$desktop/dconf.profile" >"$SCRATCH/nova/dconf/profile"
+  cp "$desktop/dconf.look" "$SCRATCH/nova/dconf/look"
   export DCONF_PROFILE=$SCRATCH/nova/dconf/profile
 }
 

@@ -11,7 +11,13 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-theme=${1:?the folder of the theme}
+# `nova theme set` works in KDE too, where it changes no app: each login to
+# Nova hands them the theme.
+[[ ${XDG_CURRENT_DESKTOP:-} == Nova* ]] || exit 0
+
+# The folder itself and not the link to it, which the next theme takes: a file
+# of two themes' colours would keep them, by the name of one.
+theme=$(realpath -- "${1:?the folder of the theme}")
 look=${XDG_STATE_HOME:-$HOME/.local/state}/nova/look
 live=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/look
 config=${XDG_CONFIG_HOME:-$HOME/.config}
@@ -45,9 +51,11 @@ put() { # file
 # <file>, a person's own, becomes standard input. Once: what somebody took out
 # of it again stays out.
 change() { # file
-  command -v nova-home >/dev/null || return 0
-  ! grep -qxF -e "changed $1" -e "added $1" < <(nova-home list) || return 0
-  nova-home put "$1" || true
+  if command -v nova-home >/dev/null && ! grep -qxF -e "changed $1" -e "added $1" < <(nova-home list); then
+    nova-home put "$1" || true
+  fi
+  # Read to its end, as who writes here would else be stopped, and the script.
+  cat >/dev/null
 }
 
 # <line> first in it, where whatever follows wins over it.

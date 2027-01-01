@@ -1,0 +1,15 @@
+# What the look is made of (dconf.profile): Nova's commands alone set these in
+# Nova's session, and each has a value there, by the theme or in defaults.ini.
+/org/gnome/desktop/interface/accent-color
+/org/gnome/desktop/interface/color-scheme
+/org/gnome/desktop/interface/cursor-size
+/org/gnome/desktop/interface/cursor-theme
+/org/gnome/desktop/interface/document-font-name
+/org/gnome/desktop/interface/enable-animations
+/org/gnome/desktop/interface/font-name
+/org/gnome/desktop/interface/gtk-theme
+/org/gnome/desktop/interface/icon-theme
+/org/gnome/desktop/interface/monospace-font-name
+/org/gnome/desktop/interface/text-scaling-factor
+/org/gnome/desktop/interface/toolbar-style
+/org/gnome/desktop/wm/preferences/button-layout
