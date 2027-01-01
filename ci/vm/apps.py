@@ -243,6 +243,11 @@ def flathub(vm):
     ready(vm, "firefox chromium steam lib32-vulkan-virtio flatpak cachy-update cachyos-hello")
     vm.check("nothing of CachyOS's starts that Nova does itself", "\n".join(sorted(theirs(vm)[0])))
     opens(vm, OPENS_ALONE)
+    start(vm, f"gio open {HOME}/Videos/Trip.mp4")  # as Files does
+    see(vm, "a film")
+    said = vm.me("pgrep -a mpv", check=False)
+    vm.check("a film opens in mpv, decoded by the graphics card where it can", "" if "--hwdec=auto" in said else said or "no mpv")
+    close_all(vm)
     vm.run("/usr/lib/nova/nova-apps-apply setup", 180, check=False)
     vm.run("flatpak install -y --noninteractive --system flathub com.google.Chrome com.discordapp.Discord com.spotify.Client com.visualstudio.code", 900)
     vm.text("flatpak.txt", vm.run("flatpak list; df -h /", check=False))
