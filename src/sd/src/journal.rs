@@ -180,17 +180,6 @@ impl Journal {
         Ok(Some(String::from_utf8_lossy(value).into_owned()))
     }
 
-    /// When the entry was written, in microseconds since 1970.
-    pub fn realtime_usec(&mut self) -> Result<u64> {
-        let mut usec = 0;
-        // SAFETY: a live journal and a valid pointer.
-        check(
-            unsafe { ffi::sd_journal_get_realtime_usec(self.raw, &mut usec) },
-            "reading the journal",
-        )?;
-        Ok(usec)
-    }
-
     /// The descriptor that becomes readable as the journal changes (inotify), for poll().
     pub fn fd(&mut self) -> Result<RawFd> {
         // SAFETY: a live journal.

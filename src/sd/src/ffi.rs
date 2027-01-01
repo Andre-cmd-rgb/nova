@@ -46,7 +46,6 @@ pub type sd_bus_message_handler_t = unsafe extern "C" fn(
 pub type sd_bus_destroy_t = unsafe extern "C" fn(userdata: *mut c_void);
 
 pub const SD_BUS_MESSAGE_METHOD_CALL: u8 = 1;
-pub const SD_BUS_MESSAGE_SIGNAL: u8 = 4;
 
 pub const SD_JOURNAL_LOCAL_ONLY: c_int = 1;
 
@@ -60,7 +59,6 @@ extern "C" {
     pub fn sd_bus_start(bus: *mut sd_bus) -> c_int;
     pub fn sd_bus_ref(bus: *mut sd_bus) -> *mut sd_bus;
     pub fn sd_bus_unref(bus: *mut sd_bus) -> *mut sd_bus;
-    pub fn sd_bus_is_open(bus: *mut sd_bus) -> c_int;
     pub fn sd_bus_get_unique_name(bus: *mut sd_bus, unique: *mut *const c_char) -> c_int;
     pub fn sd_bus_get_fd(bus: *mut sd_bus) -> c_int;
     pub fn sd_bus_get_events(bus: *mut sd_bus) -> c_int;
@@ -214,7 +212,6 @@ extern "C" {
         data: *mut *const c_void,
         length: *mut usize,
     ) -> c_int;
-    pub fn sd_journal_get_realtime_usec(j: *mut sd_journal, ret: *mut u64) -> c_int;
     pub fn sd_journal_get_fd(j: *mut sd_journal) -> c_int;
     pub fn sd_journal_get_events(j: *mut sd_journal) -> c_int;
     pub fn sd_journal_get_timeout(j: *mut sd_journal, timeout_usec: *mut u64) -> c_int;
