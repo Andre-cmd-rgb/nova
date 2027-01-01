@@ -5,21 +5,21 @@
 @media (prefers-color-scheme: {{ mode }}) {
   :root {
     --accent-bg-color: {{ accent }};
-    --accent-fg-color: {{ background }};
-    --accent-color: {{ accent }};
+    --accent-fg-color: {{ legible background accent 4.5 }};
+    --accent-color: {{ legible accent background 4.5 }};
 
     --destructive-bg-color: {{ red }};
-    --destructive-fg-color: {{ background }};
-    --destructive-color: {{ red }};
+    --destructive-fg-color: {{ legible background red 4.5 }};
+    --destructive-color: {{ legible red background 4.5 }};
     --success-bg-color: {{ green }};
-    --success-fg-color: {{ background }};
-    --success-color: {{ green }};
+    --success-fg-color: {{ legible background green 4.5 }};
+    --success-color: {{ legible green background 4.5 }};
     --warning-bg-color: {{ yellow }};
-    --warning-fg-color: {{ background }};
-    --warning-color: {{ yellow }};
+    --warning-fg-color: {{ legible background yellow 4.5 }};
+    --warning-color: {{ legible yellow background 4.5 }};
     --error-bg-color: {{ red }};
-    --error-fg-color: {{ background }};
-    --error-color: {{ red }};
+    --error-fg-color: {{ legible background red 4.5 }};
+    --error-color: {{ legible red background 4.5 }};
 
     --window-bg-color: {{ background }};
     --window-fg-color: {{ foreground }};

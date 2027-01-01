@@ -5,91 +5,91 @@ Opacity=0.85
 Blur=true
 
 [Background]
-Color={{ background_rgb }}
+Color={{ background }}
 
 [BackgroundFaint]
-Color={{ background_rgb }}
+Color={{ background }}
 
 [BackgroundIntense]
-Color={{ lighter_background_rgb }}
+Color={{ lighter_background }}
 
 [Foreground]
-Color={{ foreground_rgb }}
+Color={{ foreground }}
 
 [ForegroundFaint]
-Color={{ light_foreground_rgb }}
+Color={{ light_foreground }}
 
 [ForegroundIntense]
-Color={{ bright_foreground_rgb }}
+Color={{ bright_foreground }}
 
 [Color0]
-Color={{ color0_rgb }}
+Color={{ color0 }}
 
 [Color0Faint]
-Color={{ mix_rgb color0 background 30% }}
+Color={{ mix color0 background 30% }}
 
 [Color0Intense]
-Color={{ color8_rgb }}
+Color={{ color8 }}
 
 [Color1]
-Color={{ color1_rgb }}
+Color={{ color1 }}
 
 [Color1Faint]
-Color={{ mix_rgb color1 background 30% }}
+Color={{ mix color1 background 30% }}
 
 [Color1Intense]
-Color={{ color9_rgb }}
+Color={{ color9 }}
 
 [Color2]
-Color={{ color2_rgb }}
+Color={{ color2 }}
 
 [Color2Faint]
-Color={{ mix_rgb color2 background 30% }}
+Color={{ mix color2 background 30% }}
 
 [Color2Intense]
-Color={{ color10_rgb }}
+Color={{ color10 }}
 
 [Color3]
-Color={{ color3_rgb }}
+Color={{ color3 }}
 
 [Color3Faint]
-Color={{ mix_rgb color3 background 30% }}
+Color={{ mix color3 background 30% }}
 
 [Color3Intense]
-Color={{ color11_rgb }}
+Color={{ color11 }}
 
 [Color4]
-Color={{ color4_rgb }}
+Color={{ color4 }}
 
 [Color4Faint]
-Color={{ mix_rgb color4 background 30% }}
+Color={{ mix color4 background 30% }}
 
 [Color4Intense]
-Color={{ color12_rgb }}
+Color={{ color12 }}
 
 [Color5]
-Color={{ color5_rgb }}
+Color={{ color5 }}
 
 [Color5Faint]
-Color={{ mix_rgb color5 background 30% }}
+Color={{ mix color5 background 30% }}
 
 [Color5Intense]
-Color={{ color13_rgb }}
+Color={{ color13 }}
 
 [Color6]
-Color={{ color6_rgb }}
+Color={{ color6 }}
 
 [Color6Faint]
-Color={{ mix_rgb color6 background 30% }}
+Color={{ mix color6 background 30% }}
 
 [Color6Intense]
-Color={{ color14_rgb }}
+Color={{ color14 }}
 
 [Color7]
-Color={{ color7_rgb }}
+Color={{ color7 }}
 
 [Color7Faint]
-Color={{ mix_rgb color7 background 30% }}
+Color={{ mix color7 background 30% }}
 
 [Color7Intense]
-Color={{ color15_rgb }}
+Color={{ color15 }}
