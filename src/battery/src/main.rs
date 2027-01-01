@@ -44,8 +44,8 @@ fn record() -> Record {
     // Without a session there is no folder in memory, and nothing is noted.
     let run = folder("XDG_RUNTIME_DIR", "/nonexistent");
     Record {
-        folder: state.join("nova/battery"),
-        live: run.join("nova/battery"),
+        folder: state.join("nova/batterylife"),
+        live: run.join("nova/batterylife"),
     }
 }
 

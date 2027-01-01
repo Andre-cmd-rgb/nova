@@ -19,7 +19,7 @@ setup() {
   setup_scratch
   export HOME="$SCRATCH/home" NOVA_POWER_SUPPLY="$SCRATCH/supply" NOVA_CGROUP="$SCRATCH/cgroup" TZ=UTC
   nova_battery=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-battery
-  record=$HOME/.local/state/nova/battery
+  record=$HOME/.local/state/nova/batterylife
   today=$(date +%F)
   for pair in type=Battery status=Discharging capacity=62 energy_now=25000000 energy_full=40500000 \
     energy_full_design=54700000 power_now=7200000 cycle_count=144; do
@@ -40,8 +40,8 @@ energy() { write_file "$NOVA_POWER_SUPPLY/BAT0/energy_now" "$1"; }
 # As if the last reading had been <seconds> ago.
 ago() {
   awk -v OFS='\t' -v FS='\t' -v back="$1" '$1 == "at" || $1 == "row" { $2 -= back } $1 == "at" { $3 -= back } { print }' \
-    "$XDG_RUNTIME_DIR/nova/battery" >"$SCRATCH/live"
-  mv "$SCRATCH/live" "$XDG_RUNTIME_DIR/nova/battery"
+    "$XDG_RUNTIME_DIR/nova/batterylife" >"$SCRATCH/live"
+  mv "$SCRATCH/live" "$XDG_RUNTIME_DIR/nova/batterylife"
 }
 
 # Readings on battery on the disk: a minute apart up to now, <minutes> of
@@ -64,7 +64,7 @@ history() { # minutes watts
     "$nova_battery" sample
   done
   [ "$(stat -c %Y.%s "$record/$today.tsv")" = "$written" ]
-  [ "$(grep -c ^row "$XDG_RUNTIME_DIR/nova/battery")" -eq 3 ]
+  [ "$(grep -c ^row "$XDG_RUNTIME_DIR/nova/batterylife")" -eq 3 ]
   ago 600
   "$nova_battery" sample
   [ "$(cat "$record"/*.tsv | wc -l)" -eq 5 ]
@@ -100,7 +100,7 @@ history() { # minutes watts
 
 @test "readings on their way from memory to the disk count once" {
   history 10 7.2
-  live=$XDG_RUNTIME_DIR/nova/battery
+  live=$XDG_RUNTIME_DIR/nova/batterylife
   mkdir -p "${live%/*}"
   exec 9>"$live.lock"
   flock 9
@@ -132,7 +132,7 @@ history() { # minutes watts
   [ "$(ls "$record")" = "$today.tsv" ]
   "$nova_battery" forget
   [ ! -e "$record" ]
-  [ ! -e "$XDG_RUNTIME_DIR/nova/battery" ]
+  [ ! -e "$XDG_RUNTIME_DIR/nova/batterylife" ]
 }
 
 @test "a computer without a battery keeps no record" {
