@@ -168,6 +168,20 @@ home_now() {
 }
 
 # No file can grow past nothing: what a full disk does to every write.
+@test "on a full disk nothing that is kept is lost" {
+  echo original >"$file"
+  echo nova | nova-home put "$file"
+  echo nova | nova-home put "$HOME/.config/app/new"
+  : >"$HOME/.config/app/empty"
+  echo nova | nova-home put "$HOME/.config/app/empty"
+  run bash -c 'trap "" XFSZ; ulimit -f 0; exec "$1" restore' _ "$REPO_ROOT/src/install/bin/nova-home"
+  [ "$status" -eq 1 ]
+  nova-home restore
+  [ "$(cat "$file")" = original ]
+  [ ! -e "$HOME/.config/app/new" ]
+  [ ! -s "$HOME/.config/app/empty" ]
+}
+
 @test "the originals are where nova remove looks, whatever XDG_STATE_HOME says" {
   echo original >"$file"
   echo nova | XDG_STATE_HOME=$SCRATCH/elsewhere nova-home put "$file"

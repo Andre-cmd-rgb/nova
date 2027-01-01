@@ -66,10 +66,10 @@ record() { # rel [kind]
   local line new=$store/.list.new
   {
     while IFS= read -r line; do
-      [[ ${line#* } == "$1" ]] || printf '%s\n' "$line"
+      [[ ${line#* } == "$1" ]] || printf '%s\n' "$line" || return 1
     done < <(cat "$store/list" 2>/dev/null || true)
-    [[ -z ${2:-} ]] || printf '%s %s\n' "$2" "$1"
-  } >"$new"
+    [[ -z ${2:-} ]] || printf '%s %s\n' "$2" "$1" || return 1
+  } >"$new" || return 1
   mv -f -- "$new" "$store/list"
 }
 
@@ -194,13 +194,14 @@ restore() { # rel
   elif ! same "$file" "$kept"; then
     mkdir -p -- "$(dirname -- "$file")" && replace "$kept" "$file" || return 1
   fi
-  rm -f -- "$kept" "$store/wrote/$rel"
-  record "$rel"
+  # Off the list first: cut off here, there is nothing left to put back.
+  record "$rel" || return 1
+  rm -f -- "$kept" "$store/wrote/$rel" "$store/first/$rel"
   # The folders adopt made, innermost first, while there is nothing else in them.
   while rel=$(dirname -- "$rel") && [[ $rel != . ]]; do
     grep -qxF -- "folder $rel" "$store/list" || continue
     [[ ! -d $home/$rel ]] || rmdir -- "$home/$rel" 2>/dev/null || break
-    record "$rel"
+    record "$rel" || return 1
   done
 }
 
