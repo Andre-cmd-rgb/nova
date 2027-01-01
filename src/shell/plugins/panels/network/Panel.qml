@@ -102,7 +102,7 @@ Ui.Panel {
   function describeNetwork(ssid) {
     const row = wifi.rows.get(ssid)
     if (!row) return ({})
-    const job = wifi.doing && wifi.doing.ssid === ssid ? wifi.doing : null
+    const job = wifi.doing && wifi.doing.ssid === ssid ? wifi.doing : wifi.joining === ssid ? { verb: "connect" } : null
     const failure = wifi.failure && wifi.failure.ssid === ssid ? wifi.failure : null
     const portal = row.connected && link.portal
     return {
@@ -261,7 +261,7 @@ Ui.Panel {
                 readonly property string ssid: row.modelData.slice(5)
                 kind: row.modelData === "other" ? "hidden" : wifi.asksIdentity ? "enterprise" : "password"
                 identity: kind === "enterprise" ? wifi.identityOf(ssid) : ""
-                busy: row.shown.busy === true
+                busy: !!wifi.doing && wifi.doing.ssid === ssid
                 asksDomain: wifi.asksDomain
                 note: wifi.note
                 offersUnchecked: wifi.offersUnchecked

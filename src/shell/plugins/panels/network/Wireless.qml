@@ -25,6 +25,11 @@ Scope {
   readonly property bool on: networking.wifiEnabled === true
   readonly property var inReach: radio && radio.networks ? radio.networks.values : []
   readonly property var joined: inReach.find(network => network && network.connected) || null
+  // The one being joined, by NetworkManager itself too: as the computer wakes.
+  readonly property string joining: {
+    const one = inReach.find(network => network && network.state === ConnectionState.Connecting)
+    return one ? one.name : ""
+  }
 
   function named(ssid) {
     return inReach.find(network => network && network.name === ssid) || null

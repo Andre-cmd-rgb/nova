@@ -195,7 +195,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, unknown, silent, moves, hidden, asksForServer, vpn, vpnFails, names, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, closesEarly, unknown, byItself, silent, moves, hidden, asksForServer, vpn, vpnFails, names, portal, wired, off, blocked, gone]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -396,6 +396,14 @@ ShellRoot {
       check("and nothing is asked", [field("Password"), asked], [null, []])
       cafe.security = WifiSecurityType.Open
       go()
+    })
+  }
+
+  function byItself() {
+    phone.state = ConnectionState.Connecting
+    when(() => row("Ana's phone").status === "Connecting…", "one NetworkManager joins by itself says so", () => {
+      phone.state = ConnectionState.Disconnected
+      when(() => row("Ana's phone").status === "", "and no more once it is over", go)
     })
   }
 
