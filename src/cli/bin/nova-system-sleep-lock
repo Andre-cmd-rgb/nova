@@ -107,7 +107,7 @@ case $mode in
     screens off
     keep_dark
     nova-notification-send -u critical -g 󰌾 -- "The screen was not locked before sleep" \
-      "It stayed off until it was. If this comes back, log out and in again." >/dev/null 2>&1 &
+      "It stayed off until it was. If it happens again, log out and back in." >/dev/null 2>&1 &
     ;;
   --resumed)
     rm -f -- "$late"

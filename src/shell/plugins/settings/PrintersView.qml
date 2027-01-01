@@ -12,7 +12,7 @@ import "PrintersModel.js" as Model
 // administrators; for anyone else those are off, and a line says why.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var args: ({})
   property Item overlayParent: null
@@ -85,7 +85,7 @@ Column {
         root.listing = JSON.parse(listed.text)
         unlisted.text = ""
       } catch (none) {
-        unlisted.text = Util.failureText(listErrors.text, "Could not reach the print service.")
+        unlisted.text = Util.failureText(listErrors.text, "The print service does not answer. Open this page again.")
       }
       root.loaded = true
       if (root.names.indexOf(root.wantName) >= 0) {
@@ -159,7 +159,7 @@ Column {
     stderr: StdioCollector { id: actErrors }
     onExited: code => {
       if (code !== 0) {
-        failure.text = Util.failureText(actErrors.text, "That did not work.")
+        failure.text = Util.failureText(actErrors.text, "That did not work. Try again.")
         root.queue = []
         root.chosenNow = ({})
         root.begun = false
@@ -214,11 +214,10 @@ Column {
       visible: root.off && !root.absent
       label: "Printing is off"
       Button {
-        text: "Turn On…"
+        text: "Turn on…"
         bordered: true
         tabStop: true
         enabled: !actor.running
-        opacity: enabled ? 1 : 0.5
         onClicked: {
           root.begun = true
           root.run(["start"])
@@ -319,11 +318,10 @@ Column {
       Button {
         anchors.right: parent.right
         visible: root.loaded && !root.off
-        text: "Add Printer…"
+        text: "Add printer…"
         bordered: true
         tabStop: true
         enabled: root.may
-        opacity: enabled ? 1 : 0.5
         onClicked: addSheet.open()
       },
       Caption {
@@ -345,7 +343,7 @@ Column {
         spacing: Style.space(8)
         Button {
           id: testPage
-          text: "Print Test Page"
+          text: "Print test page"
           bordered: true
           tabStop: true
           onClicked: root.run(["test-page", root.chosen], unchanged)
@@ -355,7 +353,6 @@ Column {
           bordered: true
           tabStop: true
           enabled: root.may
-          opacity: enabled ? 1 : 0.5
           onClicked: root.run([root.paused ? "resume" : "pause", root.chosen], unchanged)
         }
       }
@@ -365,7 +362,7 @@ Column {
       visible: root.chosen !== root.listing.default
       label: "Default printer"
       Button {
-        text: "Make Default"
+        text: "Make default"
         bordered: true
         tabStop: true
         onClicked: {
@@ -407,11 +404,10 @@ Column {
       Failure { id: unchanged },
       Button {
         anchors.right: parent.right
-        text: "Remove Printer…"
+        text: "Remove printer…"
         bordered: true
         tabStop: true
         enabled: root.may
-        opacity: enabled ? 1 : 0.5
         onClicked: removeSheet.opened = true
       }
     ]
@@ -436,7 +432,7 @@ Column {
           // The user name and password are asked for on nova-sessiond's card,
           // and CUPS takes them from the document's owner alone.
           Button {
-            text: "Sign In…"
+            text: "Sign in…"
             bordered: true
             tabStop: true
             visible: Model.asksForPassword(job.modelData) && (!job.modelData.user || job.modelData.user === root.user)
@@ -479,51 +475,35 @@ Column {
     }
   }
 
-  SettingsSheet {
+  Sheet {
     id: removeSheet
     // The one asked about, also once another is chosen as it goes.
     property string name: ""
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: "Remove “" + name + "”?"
+    text: waiting.visible && name === root.chosen ? "The documents waiting for it are not printed." : ""
+    first: keeps
     onOpenedChanged: if (opened) name = root.chosen
     onCanceled: opened = false
-
-    Text {
-      width: parent.width
-      text: "Remove “" + removeSheet.name + "”?"
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
-    Caption {
-      width: parent.width
-      visible: waiting.visible && removeSheet.name === root.chosen
-      text: "The documents waiting for it are not printed."
-    }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: removeSheet.opened = false }
+    actions: [
+      Button { id: keeps; text: "Cancel"; bordered: true; tabStop: true; onClicked: removeSheet.opened = false },
       Button {
         text: "Remove"
         bordered: true
-        foreground: Commons.Color.urgent
+        danger: true
         tabStop: true
         onClicked: {
           removeSheet.opened = false
           root.run(["remove", removeSheet.name])
         }
       }
-    }
+    ]
   }
 
   PrintersSheet {
     id: addSheet
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
     printers: root.printers
     onAdded: (name, uri, driver) => {

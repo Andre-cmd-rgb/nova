@@ -59,7 +59,7 @@ summoned() { cat "$SCRATCH/summoned"; }
   printf '#!/bin/bash\nexit 1\n' >"$SCRATCH/bin/nova-shell"
   run "$REPO_ROOT/src/cli/bin/nova-calendar"
   [ "$status" -eq 1 ]
-  [[ $output == *"is the shell running"* ]]
+  [[ $output == *"run nova restart shell"* ]]
 }
 
 @test "open: next week and next month are days, after the view or without one" {

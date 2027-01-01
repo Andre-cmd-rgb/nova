@@ -203,5 +203,5 @@ app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, 
   [ "$(jq -c '[.store, [.apps[].id]]' <<<"$output")" = '[false,["com.discordapp.Discord","org.gnome.Snapshot"]]' ]
   run "$PRIVACY" allow org.gnome.Maps location
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-privacy: the portal did not take the change" ]
+  [ "$output" = "nova-privacy: the change was not made; try again" ]
 }

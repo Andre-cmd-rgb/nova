@@ -11,7 +11,7 @@ its manifest. One with a panel is a plugin of its own, in `../panels/`.
 
 The bar is the `bar` key of `~/.config/nova/shell.json`, and until there is
 one of [Nova's own](../../../../data/defaults/shell.json). Drag a widget
-along the bar to move it. Settings → Menu Bar and `nova bar` do the rest.
+along the bar to move it. Settings → Bar and `nova bar` do the rest.
 
 ```json
 "bar": {
@@ -41,7 +41,7 @@ again. Settings has a switch for widgets whose manifest says
 | `nova.active-window` | The focused window's title, `maxWidth` (280) at most | click: bring it forward · middle: close it |
 | `nova.indicators` | Recording, night light, do not disturb and Caffeine, while on; the others too while the pointer is on the centre | click: switch |
 | `nova.keyboard-layout` | The keyboard's layout, where it has several | click: the next |
-| `nova.system-update` | How many updates wait | click: Settings → Software Update |
+| `nova.system-update` | How many updates wait | click: Settings → Software update |
 | `nova.privacy` | Which of the camera, the microphone and the screen an app uses | click: Settings → Privacy |
 | `nova.microphone` | The microphone, lit while it records | click: mute · middle: the sound panel · wheel: volume |
 | `nova.tray` | The apps' icons but those in `hidden` (`Commons/TrayKey.js`) | left, middle and wheel: the app's · right: its menu, with Quit; once more: closes it |

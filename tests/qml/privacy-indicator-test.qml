@@ -149,7 +149,7 @@ ShellRoot {
     Privacy.groups = []
     Privacy.shares = [{ name: "Zoom", entry: "us.zoom.Zoom", nodes: [60] }]
     check("the screen shared: its icon names who is sent it, and says how to stop it", shown(),
-      [["\u{F1483}", "Screen Sharing: Zoom\nClick to stop", true]])
+      [["\u{F1483}", "Screen sharing: Zoom\nClick to stop", true]])
     icons(indicator)[0].clicked(Qt.LeftButton)
     check("  a click stops it", fakeBar.ran.map(line => line.split(" ").slice(-2).join(" ")), ["org.nova.Sharing Stop"])
     icons(indicator)[0].clicked(Qt.RightButton)
@@ -157,7 +157,7 @@ ShellRoot {
     fakeBar.ran = []
     Privacy.shares = []
     Privacy.groups = [link(shared, zoom)]
-    check("shared by another way than Nova's: nothing here can stop it", shown(), [["\u{F1483}", "Screen Sharing: Zoom", true]])
+    check("shared by another way than Nova's: nothing here can stop it", shown(), [["\u{F1483}", "Screen sharing: Zoom", true]])
     icons(indicator)[0].clicked(Qt.LeftButton)
     check("  so a click opens Settings → Privacy", fakeBar.ran, ["nova-settings privacy"])
 

@@ -78,7 +78,7 @@ if [[ -n $held ]]; then
 fi
 # The lock first, however long it takes: logind waits only seconds for it.
 if ! nova-system-sleep-lock 20; then
-  nova-notification-send -u critical -g 󰌾 -- "The computer stays awake" "The screen could not be locked first. Log out and in again, then try once more."
+  nova-notification-send -u critical -g 󰌾 -- "The computer stays awake" "The screen could not be locked first. Log out and back in, then try again."
   exit 1
 fi
 exec systemctl "$verb"

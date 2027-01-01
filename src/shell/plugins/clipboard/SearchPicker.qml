@@ -13,6 +13,7 @@ import "../menu" as Menu
 // which accepts the ones it takes, before the field's.
 PanelWindow {
   id: picker
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   required property string surfaceName
   property bool opened: false
@@ -124,34 +125,13 @@ PanelWindow {
       anchors { top: header.bottom; topMargin: picker.look.headerGap; left: parent.left; right: parent.right; bottom: parent.bottom }
       anchors { leftMargin: picker.look.padding; rightMargin: picker.look.padding; bottomMargin: picker.look.padding }
 
-      Column {
-        anchors.verticalCenter: parent.verticalCenter
-        width: parent.width
-        spacing: picker.look.glyphGap
+      EmptyState {
         visible: picker.empty
-
-        CentredGlyph {
-          anchors.horizontalCenter: parent.horizontalCenter
-          width: Style.font.displayLarge
-          height: width
-          text: picker.emptyGlyph
-          color: picker.look.quiet
-          fontFamily: picker.look.font
-          fontSize: Style.font.displayLarge
-        }
-
-        Text {
-          width: parent.width
-          horizontalAlignment: Text.AlignHCenter
-          textFormat: Text.PlainText
-          text: picker.emptyText
-          color: picker.look.quiet
-          font.family: picker.look.font
-          font.pixelSize: Style.font.title
-          wrapMode: Text.Wrap
-          maximumLineCount: 2
-          elide: Text.ElideRight
-        }
+        glyph: picker.emptyGlyph
+        title: picker.emptyText
+        ink: picker.look.ink
+        paper: picker.look.paper
+        family: picker.look.font
       }
     }
   }

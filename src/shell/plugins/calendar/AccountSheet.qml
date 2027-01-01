@@ -8,7 +8,7 @@ import qs.Ui
 // subscription to an iCal link), then the calendars it brought, each shown or
 // not; or one already there, synced now or removed. The password goes to
 // nova-calendar-sync on its stdin, and from there to the keyring.
-Card {
+Sheet {
   id: sheet
 
   required property var calendar
@@ -25,9 +25,9 @@ Card {
   readonly property bool busy: store !== null && store.adding
   readonly property bool noGoogle: type === "google" && store !== null && !store.googleReady
 
-  title: adding ? "Add Account" : mode === "found" && type === "subscription" ? "Subscribed" : account ? account.name : ""
-  cardWidth: Style.space(460)
+  title: adding ? "Add account" : mode === "found" && type === "subscription" ? "Subscribed" : account ? account.name : ""
   onCanceled: close()
+  onAccepted: if (adding) submit(); else if (mode === "found") close()
 
   property alias appleId: appleIdField.input
   property alias applePassword: applePasswordField.input
@@ -92,9 +92,6 @@ Card {
     }
   }
 
-  Keys.onReturnPressed: if (adding) submit(); else if (mode === "found") close()
-  Keys.onEnterPressed: if (adding) submit(); else if (mode === "found") close()
-
   component Ask: Field {
     property string type: ""
     property alias input: input
@@ -104,7 +101,6 @@ Card {
     TextField {
       id: input
       width: parent.width
-      height: Style.space(32)
       echoMode: parent.parent.secret ? TextInput.Password : TextInput.Normal
       enabled: !sheet.busy
       Accessible.name: parent.parent.label
@@ -133,7 +129,7 @@ Card {
     visible: sheet.adding && sheet.type === "icloud"
     Button {
       tabStop: true
-      text: "Make an App-Specific Password"
+      text: "Make an app-specific password"
       fontSize: Style.font.bodySmall
       foreground: Commons.Color.accent
       onClicked: Quickshell.execDetached(["xdg-open", "https://account.apple.com/account/manage"])
@@ -206,52 +202,45 @@ Card {
     wrapMode: Text.Wrap
   }
 
-  buttons: [
+  aside: Button {
+    visible: sheet.mode === "account"
+    tabStop: true
+    text: sheet.confirming ? "Remove" : "Remove account"
+    danger: true
+    bordered: true
+    selected: sheet.confirming
+    onClicked: {
+      if (!sheet.confirming) {
+        sheet.confirming = true
+        return
+      }
+      sheet.store.remove(sheet.account.id)
+      sheet.close()
+    }
+  }
+  actions: [
     Button {
-      visible: sheet.mode === "account"
+      visible: sheet.adding || sheet.confirming
       tabStop: true
-      text: sheet.confirming ? "Remove" : "Remove Account"
-      foreground: Commons.Color.urgent
+      text: "Cancel"
       bordered: true
-      selected: sheet.confirming
-      onClicked: {
-        if (!sheet.confirming) {
-          sheet.confirming = true
-          return
-        }
-        sheet.store.remove(sheet.account.id)
-        sheet.close()
-      }
+      onClicked: sheet.confirming ? sheet.confirming = false : sheet.close()
     },
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button {
-        visible: sheet.adding || sheet.confirming
-        tabStop: true
-        text: "Cancel"
-        bordered: true
-        onClicked: sheet.confirming ? sheet.confirming = false : sheet.close()
-      }
-      Button {
-        visible: sheet.mode === "account" && !sheet.confirming
-        tabStop: true
-        text: "Sync Now"
-        bordered: true
-        enabled: sheet.store !== null && !sheet.store.syncing
-        opacity: enabled ? 1 : 0.5
-        onClicked: sheet.store.sync()
-      }
-      Button {
-        visible: !sheet.confirming
-        tabStop: true
-        enabled: !sheet.adding || (!sheet.busy && !sheet.noGoogle)
-        opacity: enabled ? 1 : 0.5
-        text: !sheet.adding ? "Done" : sheet.type === "subscription" ? "Subscribe" : "Sign In"
-        bordered: true
-        selected: true
-        onClicked: sheet.adding ? sheet.submit() : sheet.close()
-      }
+    Button {
+      visible: sheet.mode === "account" && !sheet.confirming
+      tabStop: true
+      text: "Sync now"
+      bordered: true
+      enabled: sheet.store !== null && !sheet.store.syncing
+      onClicked: sheet.store.sync()
+    },
+    Button {
+      visible: !sheet.confirming
+      tabStop: true
+      enabled: !sheet.adding || (!sheet.busy && !sheet.noGoogle)
+      text: !sheet.adding ? "Done" : sheet.type === "subscription" ? "Subscribe" : "Sign in"
+      primary: true
+      onClicked: sheet.adding ? sheet.submit() : sheet.close()
     }
   ]
 }

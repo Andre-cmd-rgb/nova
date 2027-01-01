@@ -1,6 +1,6 @@
 .pragma library
 
-// Keyboard & Mouse's rules, apart from its QML.
+// Keyboard & mouse's rules, apart from its QML.
 
 // xkb's layouts and their variants, from its list of them (evdev.lst), each
 // { value, name }: "de" or "de:nodeadkeys", and "German (no dead keys)", by
@@ -106,9 +106,9 @@ function withCustom(offered, current) {
 // The keys that go to the next layout.
 function switches(current) {
   return withCustom([
-    { value: "alts", label: "Left Alt + Right Alt" },
-    { value: "alt-shift", label: "Alt + Shift" },
-    { value: "ctrl-shift", label: "Ctrl + Shift" },
+    { value: "alts", label: "Both Alt keys" },
+    { value: "alt-shift", label: "Alt+Shift" },
+    { value: "ctrl-shift", label: "Ctrl+Shift" },
     { value: "none", label: "None" }
   ], current)
 }
@@ -118,7 +118,7 @@ function caps(current) {
   return withCustom([
     { value: "caps-lock", label: "Caps Lock" },
     { value: "ctrl", label: "Ctrl" },
-    { value: "escape", label: "Escape" },
+    { value: "escape", label: "Esc" },
     { value: "compose", label: "Compose" },
     { value: "none", label: "Nothing" }
   ], current)

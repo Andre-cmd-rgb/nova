@@ -151,6 +151,40 @@ ago() { # seconds: the last answer is that old
   [[ $(names system) == *linux-test* ]]
 }
 
+# What the servers have from now on. pacman fetches a list again only when it
+# is newer by a second.
+offer() { # name version
+  package "$COMPUTER/repos/cachyos" "$@"
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/$1-$2-any.pkg.tar.gz" >/dev/null
+  touch -d "@$((EPOCHSECONDS + ++offers))" "$COMPUTER/repos/cachyos/cachyos.db.tar.gz"
+}
+
+@test "a Qt the servers have before the Quickshell for it holds the updates back; a patch release does not" {
+  # Arch's news are asked with it too.
+  stub curl '[[ ${*: -1} != file://* ]] || exec /usr/bin/curl "$@"; exit 1'
+  write_file "$FILES/quickshell/.BUILDINFO" $'format = 2\ninstalled = qt6-base-6.12.0-2-x86_64\ninstalled = sway-1.11-1-x86_64\n'
+  offer quickshell 0.3.2-1.1
+  offer qt6-base 6.12.0-2
+  pacman -Sy --noconfirm quickshell qt6-base >/dev/null
+  offer qt6-base 6.12.1-1.1
+  check
+  jq -e '.held == false and .error == null and any(.updates[]; .name == "qt6-base")' "$OUT"
+  offer qt6-base 6.13.0-1.1
+  check --refresh
+  jq -e .held "$OUT"
+  [ "$(jq -r .error "$OUT")" = "These updates do not fit together yet: Quickshell, which draws Nova's bar and menus, is built for Qt 6.12, and Qt is 6.13. Look again in a day or two." ]
+  [[ $(names system) == *linux-test*qt6-base* ]]
+  # Counted again without the network, they still wait.
+  stub curl 'exit 1'
+  check --offline
+  jq -e '.held and (.error | test("Qt is 6.13"))' "$OUT"
+  stub curl '[[ ${*: -1} != file://* ]] || exec /usr/bin/curl "$@"; exit 1'
+  write_file "$FILES/quickshell/.BUILDINFO" $'installed = qt6-base-6.13.0-1-x86_64\n'
+  offer quickshell 0.3.2-2.1
+  check --refresh
+  jq -e '.held == false and .error == null' "$OUT"
+}
+
 @test "a package of the person's own that holds the updates back is named" {
   package "$SCRATCH/own" hobby 1-1 'depend = settled=1.0'
   pacman -U --noconfirm "$SCRATCH"/own/*.pkg.tar.gz >/dev/null

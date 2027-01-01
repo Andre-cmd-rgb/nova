@@ -165,7 +165,7 @@ function index(pages, read) {
     const it = whole(object, 0)
     // A sheet is a question over the page, and so is a row that asks one or
     // says that there is nothing.
-    if (depth > 20 || it.types.indexOf("SettingsSheet") >= 0) return
+    if (depth > 20 || it.types.indexOf("Sheet") >= 0) return
     const here = { section: above.section, holder: above.holder, conditional: above.conditional || it.conditional }
     const add = (kind, label) => {
       here.holder = { kind: kind, label: label, section: kind === "row" ? here.section : "", words: [], conditional: here.conditional }

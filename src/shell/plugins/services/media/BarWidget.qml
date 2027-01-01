@@ -223,7 +223,7 @@ Panel {
             iconText: modelData.icon
             iconSize: Style.font.iconLarge
             enabled: Media.can(widget.player, modelData.action)
-            opacity: enabled ? 1.0 : 0.4
+            opacity: enabled ? 1 : Style.disabledOpacity
             onClicked: widget.act(modelData.action, true)
 
             Accessible.role: Accessible.Button

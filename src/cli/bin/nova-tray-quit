@@ -48,14 +48,14 @@ owner() {
   wait
 }
 
-read -r service < <(owner) || no "Its icon has gone."
+read -r service < <(owner) || no "Its icon is gone."
 pid=$(busctl --user --json=short call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
-  GetConnectionUnixProcessID s "$service" 2>/dev/null | jq -r '.data[0]') || no "Its icon has gone."
+  GetConnectionUnixProcessID s "$service" 2>/dev/null | jq -r '.data[0]') || no "Its icon is gone."
 
 # An app runs in a unit of app.slice, named for it; what does not is part of
 # the session, and not an app to quit.
 unit=$(sed -nE 's#^0::.*/app\.slice/(.*/)?([^/]+\.(scope|service))(/.*)?$#\2#p' "${NOVA_PROC_PATH:-/proc}/$pid/cgroup" 2>/dev/null) || unit=''
-[[ $unit == app-* ]] || no "It is part of the session, not an app."
+[[ $unit == app-* ]] || no "It is part of the desktop, not an app."
 app=${unit%.*} app=${app#app-} app=${app%@*}
 [[ $unit != *.scope ]] || app=${app%-*}
 app=${app#*-}
@@ -72,12 +72,12 @@ if [[ $verb == check ]]; then
 fi
 
 if [[ $unit == app-flatpak-*.scope ]]; then
-  flatpak kill "$app" || no "Flatpak could not end it."
+  flatpak kill "$app" || no "It did not close. Try again."
   exit 0
 fi
-kill "$pid" 2>/dev/null || no "It could not be asked to."
+kill "$pid" 2>/dev/null || no "It did not close. Try again."
 for _ in {1..50}; do
   kill -0 "$pid" 2>/dev/null || exit 0
   sleep 0.1
 done
-no "It is still running: it may be asking something in its window."
+no "It is still open. Look for a question in its window."

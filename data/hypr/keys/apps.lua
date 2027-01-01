@@ -1,4 +1,4 @@
--- The apps a key opens. Settings → Keyboard Shortcuts changes their keys.
+-- The apps a key opens. Settings → Keyboard shortcuts changes their keys.
 
 nova.section("Apps")
 

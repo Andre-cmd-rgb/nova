@@ -10,6 +10,10 @@ hl.config({
   group = { col = { border_active = focused, border_inactive = unfocused } },
 })
 
+-- The shadow under what floats (default/hypr/look.lua): on a light theme's
+-- desktop all of it would be a dirty edge.
+hl.config({ decoration = { shadow = { color = "{{ mode }}" == "dark" and "rgba(00000066)" or "rgba(0000002e)" } } })
+
 -- A group's tab bar sits over the wallpaper, so its tabs are the theme's
 -- background, nearly solid, under the theme's text: quieter for the windows
 -- not in view, and read on the brightest wallpaper all the same.

@@ -142,29 +142,29 @@ ShellRoot {
       same(page.shown.markers.map(m => find(page, item => item.label === m.name)).map(line => line && line.detail), ["80%", "5%", null], "at their levels; one that is unknown has no row")
       same(page.shown.jobs.map(j => j.name), ["report.pdf", "Budget.pdf"], "its documents")
       same(all(page, item => item.text === "Cancel" && typeof item.clicked === "function" && item.visible && !inSheet(item)).length, 2, "each with Cancel")
-      const signIns = () => all(page, item => item.text === "Sign In…" && typeof item.clicked === "function" && item.visible)
+      const signIns = () => all(page, item => item.text === "Sign in…" && typeof item.clicked === "function" && item.visible)
       page.user = "someone"
-      same(signIns().length, 0, "another's job held for a password has no Sign In: CUPS takes it from its owner alone")
+      same(signIns().length, 0, "another's job held for a password has no Sign in: CUPS takes it from its owner alone")
       page.user = "ann"
       same(signIns().length, 1, "the user's own has, and the one printing has none")
       signIns()[0].clicked()
     },
-    until(() => ran().length === 1, "Sign In runs"),
+    until(() => ran().length === 1, "Sign in runs"),
     () => {
-      same(ran(), ["sign-in Office 12"], "Sign In has the job asked about again, on Nova's card")
+      same(ran(), ["sign-in Office 12"], "Sign in has the job asked about again, on Nova's card")
       write(ranFile, "", () => {})
     },
     until(() => ran().length === 0, "the commands noted are cleared"),
     () => {
-      check(button(page, "Make Default") !== null, "it can be made the default")
+      check(button(page, "Make default") !== null, "it can be made the default")
       button(find(page, item => item.title === "WAITING TO PRINT"), "Cancel").clicked()
-      button(page, "Print Test Page").clicked()
+      button(page, "Print test page").clicked()
       button(page, "Pause").clicked()
-      button(page, "Make Default").clicked()
+      button(page, "Make default").clicked()
     },
     until(() => ran().length === 4, "the buttons' commands run"),
     () => {
-      same(ran(), ["cancel Office 11", "test-page Office", "pause Office", "default Office"], "Cancel, Print Test Page, Pause and Make Default run nova-printers' commands, in order")
+      same(ran(), ["cancel Office 11", "test-page Office", "pause Office", "default Office"], "Cancel, Print test page, Pause and Make default run nova-printers' commands, in order")
       find(find(page, item => item.key === "media"), item => item.options !== undefined).changed("iso_a4_210x297mm")
       same(page.chosenNow, { media: "iso_a4_210x297mm" }, "a choice shows at once")
     },
@@ -184,13 +184,13 @@ ShellRoot {
     until(() => page.shown.name === "Hall", "Hall is read"),
     () => {
       same(all(page, item => item.options !== undefined && item.changed !== undefined && item.visible).length, 0, "a printer with nothing to choose has no choices")
-      check(button(page, "Make Default") === null || !button(page, "Make Default").visible, "the default one is not offered to be made")
+      check(button(page, "Make default") === null || !button(page, "Make default").visible, "the default one is not offered to be made")
       // Removing asks first.
-      button(page, "Remove Printer…").clicked()
+      button(page, "Remove printer…").clicked()
       check(page.removeSheet.opened, "Remove asks first")
       button(page.removeSheet, "Cancel").clicked()
       check(!page.removeSheet.opened && ran().length === 5, "and Cancel removes nothing")
-      button(page, "Remove Printer…").clicked()
+      button(page, "Remove printer…").clicked()
       button(page.removeSheet, "Remove").clicked()
     },
     until(() => ran().length === 6, "the printer is removed"),
@@ -216,7 +216,7 @@ ShellRoot {
     // One that goes while it is asked about.
     () => {
       page.select("Hall")
-      button(page, "Remove Printer…").clicked()
+      button(page, "Remove printer…").clicked()
       write(listFile, JSON.stringify({ printers: [{ name: "Office", info: "", location: "", model: "", uri: "ipp://x/", state: 3, reasons: [], message: "", accepting: true, jobs: [] }],
         default: "Office", admin: { allowed: true, groups: ["wheel"] } }), () => page.refresh())
     },
@@ -234,10 +234,10 @@ ShellRoot {
     () => {
       same(page.adminLine, "Adding, removing and pausing printers is for administrators (the wheel group). This account is not one.", "one plain line says why")
       check(find(page, item => item.text === page.adminLine) !== null, "and it is on the page")
-      same(all(page, item => item.text === "Add Printer…" && typeof item.clicked === "function" && item.visible).map(b => b.enabled), [false], "Add Printer is off")
+      same(all(page, item => item.text === "Add printer…" && typeof item.clicked === "function" && item.visible).map(b => b.enabled), [false], "Add printer is off")
       same(button(page, "Pause").enabled, false, "so is Pause")
-      same(button(page, "Remove Printer…").enabled, false, "and Remove")
-      same(button(page, "Print Test Page").enabled, true, "a test page is for everyone")
+      same(button(page, "Remove printer…").enabled, false, "and Remove")
+      same(button(page, "Print test page").enabled, true, "a test page is for everyone")
       same(Model.status(page.printers[0]).text, "Paper jam", "a jam is said")
     },
 
@@ -247,7 +247,7 @@ ShellRoot {
     () => {
       const none = find(page, item => item.label === "No printers")
       check(none !== null && none.visible, "no printers: it says so")
-      same([button(page, "Add Printer…").visible, page.selected], [true, null], "with Add Printer…, and nothing chosen")
+      same([button(page, "Add printer…").visible, page.selected], [true, null], "with Add printer…, and nothing chosen")
     },
 
     // Printing that is off.
@@ -255,25 +255,25 @@ ShellRoot {
     until(() => page.off, "the page reads that printing is off"),
     () => {
       const rows = all(page, item => item.settingsRow === true && item.visible && item.label !== undefined).map(line => line.label)
-      same([rows, button(page, "Add Printer…").visible], [["Printing is off"], false], "it says so, and offers nothing else")
-      button(page, "Turn On…").clicked()
+      same([rows, button(page, "Add printer…").visible], [["Printing is off"], false], "it says so, and offers nothing else")
+      button(page, "Turn on…").clicked()
     },
     until(() => ran().length === 8, "Turn On runs"),
     () => {
-      same(ran()[7], "start", "Turn On… has nova-printers turn it on")
+      same(ran()[7], "start", "Turn on… has nova-printers turn it on")
       write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "absent" }), () => page.refresh())
     },
     until(() => page.absent, "the page reads that CUPS is not installed"),
     () => {
       const install = button(page, "Install…")
-      same([printerText("Printing"), install.visible, button(page, "Turn On…").visible], [true, true, false], "where CUPS is not installed, it can be had there")
+      same([printerText("Printing"), install.visible, button(page, "Turn on…").visible], [true, true, false], "where CUPS is not installed, it can be had there")
       check(!page.addSheet.opened, "and no printer is looked for before")
       install.clicked()
       write(ranFile, "", () => write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "on" }), () =>
         jobs.setText(JSON.stringify({ id: "cups", state: "done", text: "", progress: 100, error: "" }) + "\n")))
     },
 
-    // Add Printer, which comes by itself once printing is there.
+    // Add printer, which comes by itself once printing is there.
     until(() => page.addSheet.opened, "once it is installed, the printers near are looked for"),
     () => same(ran(), [], "with no second password: it was turned on as it was installed"),
     until(() => page.addSheet.searched, "the printers are looked for"),

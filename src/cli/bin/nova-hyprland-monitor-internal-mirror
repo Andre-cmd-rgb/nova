@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Mirror the laptop screen on an external monitor, or stop
+# nova:summary=Show the same on the laptop's display and another, or stop
 # nova:args=<on|off|toggle|recover>
 
 set -euo pipefail
@@ -22,9 +22,9 @@ turn_on() {
   # hand can be called anything.
   external=$(hyprctl monitors -j |
     jq -r 'first(.[].name | select(test("^[A-Za-z0-9-]+$") and (test("^(eDP|LVDS|DSI)-") | not))) // empty')
-  [[ -n $external ]] || refuse "No external monitors found for mirror"
+  [[ -n $external ]] || refuse "Plug in a display to mirror on"
   panel=$(nova-hyprland-monitor-laptop)
-  [[ -n $panel ]] || refuse "No laptop monitor found to mirror"
+  [[ -n $panel ]] || refuse "This computer has no display of its own"
   [[ ! -f $rule ]] || return 0
   mkdir -p "$toggles"
   # A panel that is off has nothing to mirror.
@@ -32,7 +32,7 @@ turn_on() {
   printf 'hl.monitor({ output = "%s", mode = "preferred", position = "auto", scale = 1, mirror = "%s" })\n' \
     "$external" "$panel" >"$rule"
   hyprctl reload >/dev/null
-  say "Mirroring enabled ($external)"
+  say "The displays show the same"
 }
 
 turn_off() {
@@ -48,7 +48,7 @@ turn_off() {
     nova-monitor set "$name" mirror off
     nova-monitor keep
   done
-  say "Extended mode restored"
+  say "Each display shows its own again"
 }
 
 case ${1:-} in

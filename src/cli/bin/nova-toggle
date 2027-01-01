@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Toggle Nova features between enabled and disabled
+# nova:summary=Turn one of Nova's switches on or off
 # nova:args=<flag-name> [toggle|on|off]
 
 # A feature is on while its flag file exists; the shell watches the directory.
@@ -8,7 +8,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-toggle <flag-name> [toggle|on|off]" >&2
+  echo "Usage: nova toggle <flag-name> [toggle|on|off]" >&2
   exit 2
 }
 

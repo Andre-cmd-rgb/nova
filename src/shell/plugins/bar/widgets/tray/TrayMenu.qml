@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -232,7 +231,6 @@ PanelSurface {
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       interactive: contentHeight > height
-      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
       TouchpadScroll { flickable: rows }
 

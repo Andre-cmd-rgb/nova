@@ -6,10 +6,9 @@
 # tooltip's touch of see-through.
 
 [borders]
-# The focused window's border, as hyprland.lua draws it, and the same in the
-# text colour for the quieter frames.
+# The focused window's border, as hyprland.lua draws it, which all that floats
+# has too.
 focused = "{{ shell_gradient hyprland_active_border accent }}"
-quiet = "{{ shell_gradient hyprland_active_border foreground }}"
 
 [popups]
 border = "borders.focused"
@@ -24,8 +23,8 @@ border = "borders.focused"
 border-active = "borders.focused"
 
 [menu]
-border = "borders.quiet"
+border = "borders.focused"
 
 [tooltip]
-border = "borders.quiet"
+border = "borders.focused"
 background-alpha = 0.97

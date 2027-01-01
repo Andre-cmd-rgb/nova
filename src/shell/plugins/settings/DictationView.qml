@@ -12,7 +12,7 @@ import "../../Commons/AudioNodes.js" as AudioNodes
 // dictation service's (plugins/dictation), and goes on with Settings closed.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var shell: null
 

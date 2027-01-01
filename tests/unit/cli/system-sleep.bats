@@ -199,7 +199,7 @@ asleep() {
   self=$(readlink -f "$REPO_ROOT/src/cli/bin/nova-system-logout")
   grep -qx "Text Editor" "$CALLS"
   # The notice's text is markup: an app's name and reason shown as they are.
-  grep -qxF "A &lt;b>bold&lt;/b> app: Saving &amp; quitting --buttons [{\"says\":\"Log Out Anyway\",\"argv\":[\"$self\",\"--anyway\"]}]" "$CALLS"
+  grep -qxF "A &lt;b>bold&lt;/b> app: Saving &amp; quitting --buttons [{\"says\":\"Log out anyway\",\"argv\":[\"$self\",\"--anyway\"]}]" "$CALLS"
   fails grep -q "window-close-all\|nohup" "$CALLS"
 
   # The button: the windows close all the same.
@@ -213,5 +213,5 @@ asleep() {
 @test "log out takes no word but --anyway" {
   run bin nova-system-logout --now
   [ "$status" -eq 2 ]
-  [ "$output" = "Usage: nova-system-logout [--anyway]" ]
+  [ "$output" = "Usage: nova system logout [--anyway]" ]
 }

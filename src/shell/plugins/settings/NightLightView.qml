@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 
-// Night Light's switch, its schedule and its warmth, which are `nova
+// Night light's switch, its schedule and its warmth, which are `nova
 // nightlight`'s; the shell's night light service does the switching, and one
 // by hand holds until the schedule's next turn.
 Section {
@@ -37,7 +37,7 @@ Section {
 
   Toggle {
     width: parent.width
-    label: "Night Light"
+    label: "Night light"
     checked: root.service !== null && root.service.enabled
     onClicked: root.service.setNightlight(!root.service.enabled)
   }
@@ -45,11 +45,11 @@ Section {
   ListRow {
     label: "Schedule"
     detail: root.schedule !== "sunset" ? ""
-      : !root.place ? "No location. Set one in the weather card."
+      : !root.place ? "Needs a place. Set your town in the weather on the bar."
       : !root.sun ? "No sunset or sunrise in " + root.place.name + " today"
       : root.clock(root.sun.set) + " to " + root.clock(root.sun.rise) + " in " + root.place.name
     ButtonGroup {
-      options: [{ value: "off", label: "Off" }, { value: "sunset", label: "Sunset to Sunrise" }, { value: "hours", label: "Set Hours" }]
+      options: [{ value: "off", label: "Off" }, { value: "sunset", label: "Sunset to sunrise" }, { value: "hours", label: "Set hours" }]
       value: root.schedule
       onChanged: value => { if (value !== root.schedule) root.run(["nova-nightlight-schedule", value], { schedule: value }) }
     }

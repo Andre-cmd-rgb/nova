@@ -138,7 +138,7 @@ Scope {
   // Why no password joins a network of this security, "" where one does:
   // Quickshell hands none on for it.
   function _fault(security) {
-    if ([WifiSecurityType.StaticWep, WifiSecurityType.DynamicWep].includes(security)) return "WEP is not supported"
+    if ([WifiSecurityType.StaticWep, WifiSecurityType.DynamicWep].includes(security)) return "Its WEP security is too old to join"
     return [WifiSecurityType.Leap, WifiSecurityType.Unknown].includes(security) ? "Not supported" : ""
   }
 

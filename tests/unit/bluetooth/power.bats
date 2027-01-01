@@ -107,7 +107,7 @@ power() { "$REPO_ROOT/src/cli/bin/nova-bluetooth-power" "$@"; }
 @test "anything else is refused" {
   run power
   [ "$status" -eq 2 ]
-  [ "$output" = 'Usage: nova-bluetooth-power <on|off|toggle|is-on>' ]
+  [ "$output" = 'Usage: nova bluetooth power <on|off|toggle|is-on>' ]
   run power yes
   [ "$status" -eq 2 ]
   [ ! -e "$CALLS" ]

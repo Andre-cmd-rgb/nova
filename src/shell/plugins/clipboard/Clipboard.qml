@@ -169,7 +169,7 @@ Item {
     contentHeight: bare ? Style.space(140) : look.rowHeight * 8 + look.rowGap * 7 + (history.entries.length > 8 ? look.rowGap + look.peek : 0)
     empty: rows.count === 0
     emptyGlyph: "\u{F014C}"
-    emptyText: bare ? "What you copy shows up here" : "No matches for “" + clipboard.query + "”"
+    emptyText: bare ? "What you copy shows up here" : "No results for “" + clipboard.query + "”"
 
     onSearched: text => clipboard.search(text)
     onDismissed: clipboard.close()
@@ -237,11 +237,10 @@ Item {
       anchors { left: list.right; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: picker.look.inset * 2 + 1; rightMargin: picker.look.inset }
       visible: rows.count > 0
 
-      Rectangle {
+      PanelSeparator {
+        upright: true
         x: -picker.look.inset - width
-        width: Style.spacing.hairline
-        height: parent.height
-        color: Util.alpha(picker.look.ink, 0.15)
+        foreground: picker.look.ink
       }
 
       // A picture's file by its name until the picture is there, or where it
@@ -273,7 +272,7 @@ Item {
         id: keys
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: picker.look.lineGap }
         textFormat: Text.PlainText
-        text: "Return pastes · Shift + Return copies\nAlt + Return opens · Delete removes"
+        text: "Return pastes · Shift+Return copies\nAlt+Return opens · Delete removes"
         color: picker.look.quiet
         font.family: picker.look.font
         font.pixelSize: Style.font.bodySmall

@@ -30,7 +30,7 @@ use palette::{parse_amount, Palette, Rgb};
 use paths::Paths;
 
 const USAGE: &str = "\
-Usage: nova-theme <command> [args]
+Usage: nova theme <command> [args]
 
   set <theme>               apply a theme
   refresh [--files]         apply the theme in use again, if its files, Nova's
@@ -47,18 +47,18 @@ Usage: nova-theme <command> [args]
   accent [<#rrggbb>|theme]  print the accent picked, or pick the one every theme
                             is drawn in, lighter or darker where it must be to
                             read; theme, printed or picked, is each theme's own
-  bg list [--thumbnails]    list the backgrounds offered for the current theme;
+  bg list [--thumbnails]    list the wallpapers offered for the current theme;
                             --thumbnails adds each one's thumbnail, whose it is
                             (nova or user), its file and its tile's thumbnail,
                             tab-separated
-  bg current                print the background in use
-  bg set <image>            use an image as the background
+  bg current                print the wallpaper in use
+  bg set <image>            use a picture as the wallpaper
   bg add [--set] [--] <image>...
                             copy pictures into ~/Pictures/Wallpapers, and print
                             where each one is; --set uses the first
   bg add [--set] --stdin    the same for the picture open on the standard input
-  bg next                   switch to the next background
-  bg pick                   choose a background in the picker
+  bg next                   switch to the next wallpaper
+  bg pick                   choose a wallpaper in the picker
   color [--file <colors.toml>] (--all | <key> [fallback])
                             resolve palette colors, by default the current theme's
   mix <#a> <#b> <amount>    blend a toward b by a fraction (0.3) or percent (30%)

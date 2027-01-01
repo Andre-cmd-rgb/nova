@@ -48,7 +48,7 @@ BarWidget {
     x: widget.width - (behind + 1) * slot
     veiled: !on && !(widget.peeks && x >= 0)
     pressable: !veiled
-    opacity: veiled ? 0 : on || lit ? 1 : 0.45
+    opacity: veiled ? 0 : on || lit ? 1 : Style.disabledOpacity
 
     Accessible.role: Accessible.CheckBox
     Accessible.name: name
@@ -79,9 +79,9 @@ BarWidget {
 
   Switch {
     index: 2
-    name: "Do not disturb"
+    name: "Do Not Disturb"
     glyph: "\u{F009B}"
-    tip: on ? "Do not disturb on" : "Do not disturb"
+    tip: on ? "Do Not Disturb on" : "Do Not Disturb"
     onClicked: widget.notifications?.setDoNotDisturb(!on)
   }
 
@@ -89,7 +89,8 @@ BarWidget {
     index: 3
     name: "Caffeine"
     glyph: "\u{F0176}"
-    tip: on ? "Caffeine on: the screen stays on" : "Caffeine: keep the screen on"
+    tip: !on ? "Caffeine: keep the screen on"
+      : Charge.present ? "Caffeine on: the screen stays on, and a closed lid locks it" : "Caffeine on: the screen stays on"
     onClicked: widget.bar.run("nova-caffeine toggle")
   }
 }

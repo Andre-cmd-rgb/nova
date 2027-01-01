@@ -6,7 +6,7 @@ import Quickshell
 import "lib"
 import "plugins/settings"
 
-// Settings' Keyboard Shortcuts by the keys alone: what is done on a row leaves
+// Settings' Keyboard shortcuts by the keys alone: what is done on a row leaves
 // them on that row, for the next Tab not to start over from the window's top.
 ShellRoot {
   id: root
@@ -27,7 +27,7 @@ ShellRoot {
     return test.all(test.row(view, label), item => item.takes === true)[0]
   }
   function restoreOf(label) {
-    return test.all(test.row(view, label), item => item.tooltipText === "Restore Default")[0]
+    return test.all(test.row(view, label), item => item.tooltipText === "Restore default")[0]
   }
 
   Component.onCompleted: test.when(() => view.loaded && test.row(view, "Close window") && view.Window.window && view.Window.window.visible, "the page shows", keys)
@@ -46,7 +46,7 @@ ShellRoot {
     hand.keyClick(Qt.Key_Return)
     // As the list says it once it is read again.
     view.listing = Object.assign({}, view.listing, { shortcuts: view.listing.shortcuts.map(one => one.id === "close-window" ? Object.assign({}, one, { state: "default" }) : one) })
-    test.same([restoreOf("Close window").enabled, keysOf("Close window").activeFocus], [false, true], "Restore Default, off once it is done, leaves them on the shortcut's own")
+    test.same([restoreOf("Close window").enabled, keysOf("Close window").activeFocus], [false, true], "Restore default, off once it is done, leaves them on the shortcut's own")
     test.done()
   }
 }

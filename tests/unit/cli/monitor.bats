@@ -64,7 +64,7 @@ live_two() {
   run cmd_list --json
   [ "$status" -eq 0 ]
   [ "$(jq -c '[.displays[] | [.name, .label, .key, .internal]]' <<<"$output")" = \
-    '[["eDP-1","Built-in Display","eDP-1",true],["DP-2","Dell Inc. DELL U2724D","desc:Dell Inc. DELL U2724D 7XQ1234",false]]' ]
+    '[["eDP-1","Built-in display","eDP-1",true],["DP-2","Dell Inc. DELL U2724D","desc:Dell Inc. DELL U2724D 7XQ1234",false]]' ]
   [ "$(jq -c '.displays[1].modes | map(.mode)' <<<"$output")" = '["2560x1440@120.00","2560x1440@59.95","1920x1080@60.00"]' ]
   [ "$(jq -c '.displays[0] | [.logicalWidth, .logicalHeight, .mode]' <<<"$output")" = '[1920,1200,"3840x2400@60"]' ]
   # 2560 / 1.5 is no whole number of pixels, so 1.5 is 1.6 here; 2 leaves

@@ -10,7 +10,7 @@ var pages = [
   { id: "play", label: "Play", icon: "󰊗" },
   { id: "develop", label: "Develop", icon: "󰅩" },
   { id: "internet", label: "Internet", icon: "󰖟" },
-  { id: "media", label: "Music & Video", icon: "󰝚" },
+  { id: "media", label: "Music & video", icon: "󰝚" },
   { id: "learn", label: "Learn", icon: "󰑴" },
   { id: "utilities", label: "Utilities", icon: "󰒓" },
   { id: "installed", label: "Installed", icon: "󰄬", group: true },
@@ -454,14 +454,19 @@ function versionText(item) {
   return [version, sizeText(item.size)].filter(Boolean).join(" · ")
 }
 
-// "Firefox, GIMP and 2 more apps, and 41 other packages"
+// "Firefox, GIMP and Krita": every one of them.
+function allText(names) {
+  return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+}
+
+// "Firefox, GIMP, Krita, 2 more apps and 41 other packages"
 function systemText(updates) {
   var names = updates.withSystem
-  var parts = []
-  if (names.length > 3) parts.push(names.slice(0, 3).join(", ") + " and " + (names.length - 3) + " more apps")
-  else if (names.length > 0) parts.push(names.join(", "))
+  var parts = names.slice(0, 3)
+  var more = names.length - parts.length
+  if (more > 0) parts.push(more + (more === 1 ? " more app" : " more apps"))
   if (updates.others > 0) parts.push(updates.others + (names.length > 0 ? " other" : "") + (updates.others === 1 ? " package" : " packages"))
-  return parts.join(", and ")
+  return allText(parts)
 }
 
 // "3 days ago", "2 years ago", for the AUR's last change.

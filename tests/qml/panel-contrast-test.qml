@@ -158,8 +158,8 @@ ShellRoot {
   }
 
   // Every text under <object> as { text, colour, ratio }: what it says, and
-  // how it reads on <face> at its own colour and opacity and its ancestors',
-  // up to the card.
+  // how it reads on <face>, the card's or that of a pill it is in, at its own
+  // colour and opacity and its ancestors', up to the card.
   function measure(object, opacity, face, seen, found) {
     if (seen.has(object)) return
     seen.add(object)
@@ -172,7 +172,8 @@ ShellRoot {
     }
     const below = object.data ? Array.from(object.data) : []
     if (object.contentItem) below.push(object.contentItem)
-    for (const child of below) measure(child, here, face, seen, found)
+    const pill = object.radius !== undefined && object.color !== undefined && object.color.a === 1
+    for (const child of below) measure(child, here, pill ? object.color : face, seen, found)
   }
 
   function audit(theme, panel) {

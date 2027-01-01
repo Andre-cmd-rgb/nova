@@ -15,6 +15,7 @@ import "Popups.js" as Popups
 // opened by a key binding hears no keys.
 PanelWindow {
   id: surface
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   required property Item host
   required property Item widget

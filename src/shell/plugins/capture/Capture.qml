@@ -211,7 +211,7 @@ Item {
     if (!opened) return
     cancel()
     Quickshell.execDetached(["nova-notification-send", "-u", "critical", "--", "The screen could not be read",
-      "Try again; if it goes on, log out and in."])
+      "Try again. If that does not help, log out and back in."])
   }
 
   // ---- the corner -----------------------------------------------------------
@@ -450,8 +450,8 @@ Item {
           room: face.width - 2 * Style.space(24)
           visible: frame.inFocus
           opacity: capture.from ? 0 : 1
-          x: Math.round((face.width - width) / 2)
-          y: Math.round(face.height - height - Style.space(48))
+          x: sharp((face.width - width) / 2) + Style.nudge
+          y: sharp(face.height - height - Style.space(48)) + Style.nudge
 
           Behavior on opacity {
             NumberAnimation { duration: Style.motion.quick }

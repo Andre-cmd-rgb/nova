@@ -3,7 +3,7 @@ import QtQuick
 import Quickshell
 import "plugins/settings"
 
-// Settings' Keyboard & Mouse: two quick changes, the second before the state
+// Settings' Keyboard & mouse: two quick changes, the second before the state
 // is read back, each build on the one before; no fifth layout, a US put ahead
 // of a non-Latin first one counted; one added from its sheet; and what each
 // control asks of nova-input, the touchpad's only where there is one.
@@ -80,30 +80,30 @@ ShellRoot {
     check("the rate, then the delay: the second keeps the first", sent, ["nova-input repeat 250 50", "nova-input repeat 300 50"])
 
     const four = made({ layouts: ["us", "ru", "de"], nonLatin: ["ru"] })
-    const more = all(four, item => item.text === "Add Layout…")[0]
+    const more = all(four, item => item.text === "Add layout…")[0]
     check("US, Russian and German: a fourth is offered", more.visible, true)
     sent = []
     four.setLayouts(["ru", "us", "de", "fr"])
     check("Russian moved up: US stays ahead of it, four in all", [sent, four.layouts], [["nova-input layouts us ru de fr"], ["us", "ru", "de", "fr"]])
     check("and no fifth is offered", more.visible, false)
     const own = made({ layouts: ["ru", "de", "fr"], nonLatin: ["ru"] })
-    check("three with a non-Latin first and no US, as an input.lua may have them: no fourth, for the US to come", all(own, item => item.text === "Add Layout…")[0].visible, false)
+    check("three with a non-Latin first and no US, as an input.lua may have them: no fourth, for the US to come", all(own, item => item.text === "Add layout…")[0].visible, false)
 
     const adding = made({ layouts: ["us", "de"] })
     adding.known = [{ value: "us", name: "English (US)" }, { value: "de", name: "German" }, { value: "de:nodeadkeys", name: "German (no dead keys)" },
       { value: "fr", name: "French" }]
     sent = []
-    all(adding, item => item.text === "Add Layout…")[0].clicked()
+    all(adding, item => item.text === "Add layout…")[0].clicked()
     const sheet = all(stage, item => typeof item.picked === "function" && item.opened === true)[0]
     const search = all(sheet, item => item.placeholderText === "Search")[0]
     search.text = "german"
     check("the layouts found as they are typed, the ones chosen left out", sheet.found.map(k => k.value), ["de:nodeadkeys"])
-    search.accepted()
+    sheet.accepted()
     check("Return adds the one lit", sent, ["nova-input layouts us de de:nodeadkeys"])
     check("and closes", sheet.opened, false)
-    all(adding, item => item.text === "Add Layout…")[0].clicked()
+    all(adding, item => item.text === "Add layout…")[0].clicked()
     search.text = "greek"
-    check("none found says so", all(sheet, item => item.text === "No layouts found")[0].visible, true)
+    check("none found says so", all(sheet, item => item.text === "No results")[0].visible, true)
 
     sent = []
     check("no touchpad, no section for one", all(view, item => item.title === "TOUCHPAD")[0].visible, false)

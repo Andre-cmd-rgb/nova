@@ -8,7 +8,7 @@ import "Model.js" as Model
 // typed as 2026-10-29 or 29/10/2026, times as 9:30, 930 or 9:30 pm; a new
 // start takes the end with it. Only what was changed is saved, and what a
 // read-only calendar has is shown, not edited.
-Card {
+Sheet {
   id: editor
 
   required property var calendar
@@ -40,14 +40,14 @@ Card {
     var accounts = store ? store.accounts : []
     var twice = function (c) { return list.filter(function (x) { return x.name === c.name }).length > 1 }
     return list.map(function (c) {
-      var where = c.kind === "local" ? "On This Computer" : (accounts.filter(function (a) { return a.id === c.account })[0] || {}).name
+      var where = c.kind === "local" ? "On this computer" : (accounts.filter(function (a) { return a.id === c.account })[0] || {}).name
       return { value: c.id, label: twice(c) && where ? c.name + " · " + where : c.name }
     })
   }
 
-  title: (isNew ? "New " : "") + (isEvent ? "Event" : "Task")
-  cardWidth: Style.space(460)
+  title: isNew ? (isEvent ? "New event" : "New task") : isEvent ? "Event" : "Task"
   onCanceled: opened = false
+  onAccepted: save()
 
   function dateText(time) {
     return Qt.formatDate(new Date(time), "yyyy-MM-dd")
@@ -200,15 +200,15 @@ Card {
       v.end = endValue()
       v.repeat = repeat
       v.reminder = Model.reminderOffset(reminder)
-      if (isNaN(v.start)) return wrong(allDay ? "The first day is not a date." : "The start is not a day and a time.")
-      if (isNaN(v.end)) return wrong(allDay ? "The last day is not a date." : "The end is not a day and a time.")
+      if (isNaN(v.start)) return wrong(allDay ? "Write the first day like 2026-12-03." : "Write the start like 2026-12-03 and 9:00.")
+      if (isNaN(v.end)) return wrong(allDay ? "Write the last day like 2026-12-03." : "Write the end like 2026-12-03 and 10:00.")
       if (v.end < v.start || (allDay && v.end <= v.start)) return wrong("It ends before it starts.")
     } else {
       var day = dueDate.text.trim() === "" ? null : Model.parseDate(dueDate.text)
       var minutes = dueClock.text.trim() === "" ? null : Model.parseClock(dueClock.text)
-      if (day !== null && isNaN(day)) return wrong("The day is not a date.")
-      if (minutes !== null && isNaN(minutes)) return wrong("The time is not a time.")
-      if (minutes !== null && day === null) return wrong("A time needs a day.")
+      if (day !== null && isNaN(day)) return wrong("Write the day like 2026-12-03.")
+      if (minutes !== null && isNaN(minutes)) return wrong("Write the time like 9:00.")
+      if (minutes !== null && day === null) return wrong("Give it a day too, not just a time.")
       v.due = minutes === null ? day : Model.atMinutes(day, minutes)
       v.dueTime = minutes !== null
       v.done = done
@@ -233,18 +233,28 @@ Card {
     editor.calendar.saveItem(occ, kind, v)
   }
 
-  function entered(event) {
-    event.accepted = !notes.activeFocus || readOnly
-    if (event.accepted) save()
-  }
-  Keys.onReturnPressed: function (event) { entered(event) }
-  Keys.onEnterPressed: function (event) { entered(event) }
-
   component Input: TextField {
-    height: Style.space(32)
     readOnly: editor.readOnly
     // In a Field, its label; on its own, what it asks for.
     Accessible.name: (parent && parent.parent && parent.parent.label) || placeholderText
+  }
+  // Its track, not the ring round it, is in line with the fields.
+  component OnOff: Field {
+    id: onOff
+    property bool checked: false
+    signal toggled()
+    Item {
+      width: knob.width - knob.ringGap
+      height: Style.spacing.controlHeight
+      ToggleSwitch {
+        id: knob
+        x: -ringGap
+        anchors.verticalCenter: parent.verticalCenter
+        name: onOff.label
+        checked: onOff.checked
+        onToggled: onOff.toggled()
+      }
+    }
   }
   component Day: Input {
     width: Style.space(112)
@@ -257,7 +267,7 @@ Card {
   component Weekday: Words {
     property string date: ""
     readonly property real day: Model.parseDate(date)
-    height: Style.space(32)
+    height: Style.spacing.controlHeight
     verticalAlignment: Text.AlignVCenter
     text: isNaN(day) ? "" : editor.calendar.weekdayName(day, true)
     quiet: true
@@ -265,7 +275,6 @@ Card {
   }
   component Choice: Dropdown {
     width: Math.min(Style.space(240), parent ? parent.width : 0)
-    rowHeight: Style.space(32)
     enabled: !editor.readOnly
   }
 
@@ -289,7 +298,7 @@ Card {
     Rectangle {
       id: dot
       width: Style.space(4)
-      height: Style.space(32)
+      height: Style.spacing.controlHeight
       radius: width / 2
       color: editor.store ? editor.store.colorOf(editor.calendarId) : Commons.Color.accent
     }
@@ -302,7 +311,7 @@ Card {
     }
     Words {
       visible: editor.readOnly
-      height: Style.space(32)
+      height: Style.spacing.controlHeight
       verticalAlignment: Text.AlignVCenter
       text: editor.calendar.calendarName(editor.calendarId)
     }
@@ -310,12 +319,11 @@ Card {
 
   // ---- an event
 
-  Toggle {
+  OnOff {
     visible: editor.isEvent && !editor.readOnly
-    width: parent.width
     label: "All day"
     checked: editor.allDay
-    onClicked: editor.setAllDay(!editor.allDay)
+    onToggled: editor.setAllDay(!editor.allDay)
   }
   Field {
     visible: editor.isEvent
@@ -345,7 +353,7 @@ Card {
     visible: editor.isEvent && !(editor.readOnly && editor.repeat === "none")
     label: "Repeats"
     Choice {
-      options: editor.repeat === "custom" ? Model.REPEATS.concat([{ value: "custom", label: "As Set Elsewhere" }]) : Model.REPEATS
+      options: editor.repeat === "custom" ? Model.REPEATS.concat([{ value: "custom", label: "As set elsewhere" }]) : Model.REPEATS
       value: editor.repeat
       onChanged: function (value) { editor.repeat = value }
     }
@@ -354,7 +362,7 @@ Card {
     visible: editor.isEvent && !editor.readOnly
     label: "Reminder"
     Choice {
-      options: Model.reminderOptions(editor.allDay, Model.reminderOffset(editor.reminder))
+      options: Model.reminderOptions(editor.allDay, Model.reminderOffset(editor.reminder), editor.clockText)
       value: editor.reminder
       onChanged: function (value) { editor.reminder = value }
     }
@@ -374,13 +382,12 @@ Card {
     Clock { id: dueClock; visible: true; placeholderText: "Any time" }
     Weekday { date: dueDate.text }
   }
-  Toggle {
+  OnOff {
     visible: !editor.isEvent && !editor.isNew
-    width: parent.width
     enabled: !editor.readOnly
     label: "Done"
     checked: editor.done
-    onClicked: editor.done = !editor.done
+    onToggled: editor.done = !editor.done
   }
 
   NotesField {
@@ -400,45 +407,39 @@ Card {
     wrapMode: Text.Wrap
   }
 
-  buttons: [
+  aside: Button {
+    visible: !editor.isNew && !editor.readOnly
+    tabStop: true
+    text: "Delete"
+    danger: true
+    bordered: true
+    onClicked: {
+      editor.opened = false
+      editor.calendar.deleteItem(editor.occ)
+    }
+  }
+  actions: [
     Button {
-      visible: !editor.isNew && !editor.readOnly
+      visible: !editor.readOnly
       tabStop: true
-      text: "Delete"
-      foreground: Commons.Color.urgent
+      text: "Cancel"
       bordered: true
-      onClicked: {
-        editor.opened = false
-        editor.calendar.deleteItem(editor.occ)
-      }
+      onClicked: editor.opened = false
     },
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button {
-        visible: !editor.readOnly
-        tabStop: true
-        text: "Cancel"
-        bordered: true
-        onClicked: editor.opened = false
-      }
-      Button {
-        visible: !editor.readOnly
-        tabStop: true
-        text: "Save"
-        bordered: true
-        selected: true
-        onClicked: editor.save()
-      }
-      Button {
-        id: closeButton
-        visible: editor.readOnly
-        tabStop: true
-        text: "Close"
-        bordered: true
-        selected: true
-        onClicked: editor.opened = false
-      }
+    Button {
+      visible: !editor.readOnly
+      tabStop: true
+      text: "Save"
+      primary: true
+      onClicked: editor.save()
+    },
+    Button {
+      id: closeButton
+      visible: editor.readOnly
+      tabStop: true
+      text: "Close"
+      bordered: true
+      onClicked: editor.opened = false
     }
   ]
 }

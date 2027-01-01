@@ -19,7 +19,7 @@ Item {
   Words {
     id: words
     width: field.stacked ? field.width : field.start - Style.space(8)
-    height: field.stacked ? Style.space(20) : Math.min(flow.implicitHeight, Style.space(32))
+    height: field.stacked ? Style.space(20) : Math.min(flow.implicitHeight, Style.spacing.controlHeight)
     verticalAlignment: Text.AlignVCenter
     text: field.label
     quiet: true

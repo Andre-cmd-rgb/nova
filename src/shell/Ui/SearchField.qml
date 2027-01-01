@@ -3,10 +3,16 @@ import qs.Commons
 import qs.Commons as Commons
 
 // A field to search in: a TextField with a lens before the words and, once
-// there are any, a button that clears them, as Escape does. An Escape with
-// nothing typed goes on to what holds the field.
+// there are any, a button that clears them, as Escape does; both are heard as
+// textEdited(), like typing. An Escape with nothing typed goes on to what holds
+// the field.
 TextField {
   id: field
+
+  function _erase() {
+    clear()
+    textEdited()
+  }
 
   placeholderText: "Search"
   leftPadding: padX + lens.width + Style.spacing.controlGap
@@ -15,7 +21,7 @@ TextField {
 
   Keys.onEscapePressed: event => {
     event.accepted = text !== ""
-    field.clear()
+    if (event.accepted) _erase()
   }
 
   Text {
@@ -39,7 +45,7 @@ TextField {
     tooltipText: "Clear"
     foreground: field.tint
     onClicked: {
-      field.clear()
+      field._erase()
       field.forceActiveFocus()
     }
   }

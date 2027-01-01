@@ -42,15 +42,15 @@ ShellRoot {
     check(Model.rotation(0) === "0" && Model.rotation(1) === "90" && Model.rotation(3) === "270", "Hyprland's turns as degrees")
     check(Model.rotation(4) === "", "a flipped display is none of the page's rotations")
 
-    const panel = { name: "eDP-1", label: "Built-in Display", enabled: true, focused: true, x: 0, y: 0, logicalWidth: 1920, logicalHeight: 1200 }
+    const panel = { name: "eDP-1", label: "Built-in display", enabled: true, focused: true, x: 0, y: 0, logicalWidth: 1920, logicalHeight: 1200 }
     const dell = { name: "DP-2", label: "Dell Inc. DELL U2724D", enabled: true, focused: false, x: 1920, y: 0, logicalWidth: 2560, logicalHeight: 1440 }
     check(Model.pick([panel, dell], "DP-2") === dell && Model.pick([dell, panel], "") === panel && Model.pick([], "x") === null, "the display chosen, else the one in use")
 
-    same(["Dell Inc. DELL U2724D", "Lenovo Group Limited L27h-4A", "Samsung Electric Company S34J55x", "LG Electronics LG ULTRAFINE", "Built-in Display"].map(Model.shortName),
-      ["Dell U2724D", "Lenovo L27h-4A", "Samsung S34J55x", "LG ULTRAFINE", "Built-in Display"], "a display by the name on its box")
-    same(Model.labels([panel, dell, { name: "DP-3", label: dell.label }]), { "eDP-1": "Built-in Display", "DP-2": "Dell U2724D (DP-2)", "DP-3": "Dell U2724D (DP-3)" },
+    same(["Dell Inc. DELL U2724D", "Lenovo Group Limited L27h-4A", "Samsung Electric Company S34J55x", "LG Electronics LG ULTRAFINE", "Built-in display"].map(Model.shortName),
+      ["Dell U2724D", "Lenovo L27h-4A", "Samsung S34J55x", "LG ULTRAFINE", "Built-in display"], "a display by the name on its box")
+    same(Model.labels([panel, dell, { name: "DP-3", label: dell.label }]), { "eDP-1": "Built-in display", "DP-2": "Dell U2724D (DP-2)", "DP-3": "Dell U2724D (DP-3)" },
       "two of one model told apart by their connectors")
-    const uses = more => Model.uses([panel, dell, { name: "DP-3", enabled: false }], Object.assign({}, dell, more), { "eDP-1": "Built-in Display" }).map(one => one.value)
+    const uses = more => Model.uses([panel, dell, { name: "DP-3", enabled: false }], Object.assign({}, dell, more), { "eDP-1": "Built-in display" }).map(one => one.value)
     same([uses({}), uses({ main: true }), uses({ mirror: "eDP-1" })], [["main", "off", "eDP-1"], ["main", "eDP-1"], ["off", "eDP-1"]],
       "it can be made the main one or mirror another that is on; the main one stays that until another is, and one that mirrors shows its own first")
 

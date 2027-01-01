@@ -11,7 +11,7 @@ import "../panels/audio/Model.js" as Audio
 // Sound: where it goes and comes from, how loud, and each app's own volume.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var shell: null
   property var run: null
@@ -98,7 +98,7 @@ Column {
     id: test
     property string failure: ""
     command: ["sh", "-c", "cd /usr/share/sounds/freedesktop/stereo && pw-play audio-channel-front-left.oga && pw-play audio-channel-front-right.oga"]
-    onExited: code => test.failure = code === 0 ? "" : "Could not play the test sound"
+    onExited: code => test.failure = code === 0 ? "" : "The test sound did not play. Choose another output, or try again."
   }
 
   // A node's volume: the slider and its mute.
@@ -119,9 +119,7 @@ Column {
         width: Style.space(220)
         to: volume.most
         enabled: !!volume.audio
-        opacity: volume.audio && !volume.muted ? 1 : 0.5
-        // Dimmed as one: the line would show through the knob.
-        layer.enabled: opacity < 1
+        quiet: volume.muted
         value: volume.audio ? volume.audio.volume : 0
         onDragged: at => { if (volume.audio) volume.audio.volume = at }
       }
@@ -135,7 +133,6 @@ Column {
         tabStop: true
         selected: volume.muted
         enabled: !!volume.audio
-        opacity: enabled ? 1 : 0.5
         onClicked: if (volume.audio) volume.audio.muted = !volume.audio.muted
       }
     }
@@ -146,7 +143,7 @@ Column {
     ListRow {
       label: "Sound is not running"
       Button {
-        text: "Restart Sound"
+        text: "Restart sound"
         bordered: true
         tabStop: true
         onClicked: root.run(["nova-restart-audio"], null)

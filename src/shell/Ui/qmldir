@@ -9,6 +9,7 @@ BarWidgetService BarWidgetService.qml
 BorderSurface BorderSurface.qml
 Button Button.qml
 ButtonGroup ButtonGroup.qml
+Caret Caret.qml
 CentredGlyph CentredGlyph.qml
 ConfirmDialog ConfirmDialog.qml
 CursorSurface CursorSurface.qml
@@ -39,6 +40,7 @@ Section Section.qml
 ServiceHold ServiceHold.qml
 Shake Shake.qml
 Sheet Sheet.qml
+SidebarRow SidebarRow.qml
 TextField TextField.qml
 Toggle Toggle.qml
 ToggleSwitch ToggleSwitch.qml
@@ -50,3 +52,4 @@ internal ControlFace ControlFace.qml
 internal DropdownPopup DropdownPopup.qml
 internal PopupFace PopupFace.qml
 internal Pressable Pressable.qml
+internal ScrollThumb ScrollThumb.qml

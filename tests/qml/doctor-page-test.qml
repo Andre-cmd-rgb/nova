@@ -7,7 +7,7 @@ import Quickshell.Io
 import "lib"
 import "plugins/settings" as Settings
 
-// Software Update's problems: nova doctor's, each with its one command, and
+// Software update's problems: nova doctor's, each with its one command, and
 // the report for a bug.
 ShellRoot {
   id: root

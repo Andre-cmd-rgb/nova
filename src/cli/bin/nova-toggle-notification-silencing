@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Toggle notification do-not-disturb mode
+# nova:summary=Turn Do Not Disturb on or off
 
 set -euo pipefail
 

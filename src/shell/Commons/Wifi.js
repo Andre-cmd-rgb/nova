@@ -52,15 +52,14 @@ function arrived(verb, network) {
 // <asks>: whether the network takes a secret. <reasons>: Quickshell's values.
 function failureText(reason, asks, reasons) {
   const words = new Map([
-    [reasons.WifiNetworkLost, "Network lost"],
-    [reasons.WifiClientDisconnected, "Disconnected"],
-    [reasons.WifiClientFailed, "Connection failed"]
+    [reasons.WifiNetworkLost, "Out of reach"],
+    [reasons.WifiClientDisconnected, "Disconnected"]
   ])
   if (asks) {
     words.set(reasons.NoSecrets, "Password needed")
     words.set(reasons.WifiAuthTimeout, "Wrong password")
   }
-  return words.get(reason) || "Failed to connect"
+  return words.get(reason) || "Could not connect"
 }
 
 // Whether to ask for the passphrase again: one timed out is a wrong one saved.
@@ -69,7 +68,7 @@ function asksAgain(reason, asks, reasons) {
 }
 
 var UNDERWAY = { connect: "Connecting…", disconnect: "Disconnecting…", forget: "Forgetting…" }
-var TIMED_OUT = { connect: "Timed out connecting", disconnect: "Timed out disconnecting", forget: "Timed out forgetting" }
+var TIMED_OUT = { connect: "Took too long to connect", disconnect: "Took too long to disconnect", forget: "Took too long to forget" }
 
 // In ms. NetworkManager gives up on a wrong saved passphrase after 25 s.
 var PATIENCE = 30000

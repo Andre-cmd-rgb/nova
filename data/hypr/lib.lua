@@ -56,7 +56,7 @@ local function command(action)
 end
 
 -- Nova's shortcuts: the keys bound while a section is named, as Settings →
--- Keyboard Shortcuts lists them. Each is known by its id (options.id), which
+-- Keyboard shortcuts lists them. Each is known by its id (options.id), which
 -- stays the same whatever keys it is on; binds of one id (a press and its
 -- release) are one shortcut, and one with no id (a lid switch) is fixed. In
 -- order: { id, section, description, keys (as it comes), bound (the keys it

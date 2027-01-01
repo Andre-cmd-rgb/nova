@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import qs.Commons
 import qs.Ui
 
@@ -28,7 +27,6 @@ GridView {
   cellWidth: Math.floor((width - leftMargin - rightMargin) / columns)
   cellHeight: Math.max(Style.space(68), Style.space(28) + Math.ceil(2.9 * Style.font.body))
   boundsBehavior: Flickable.StopAtBounds
-  ScrollBar.vertical: ScrollBar {}
 
   Keys.onReturnPressed: if (currentItem) store.show(currentItem.app)
   Keys.onEnterPressed: if (currentItem) store.show(currentItem.app)

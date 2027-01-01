@@ -28,7 +28,7 @@ Stop {
     id: slider
     anchors { fill: parent; leftMargin: Style.space(6); rightMargin: Style.space(6) }
     bar: row.menu.bar
-    opacity: row.quiet ? 0.5 : 1
+    quiet: row.quiet
     onDragged: at => row.dragged(at)
     onLetGo: at => row.letGo(at)
 

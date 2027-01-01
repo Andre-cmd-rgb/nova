@@ -27,6 +27,8 @@ Scope {
   TopWindow {
     id: strip
 
+    // Up, and not sideways, so that no edge of the screen is beside its buttons.
+    contentItem.y: -Style.nudge
     implicitHeight: screenBar.bar.thickness
     visible: screenBar.bar.shown && !remap.remapping
     color: screenBar.bar.transparent ? "transparent" : screenBar.bar.background
@@ -50,6 +52,7 @@ Scope {
     PopupWindow {
       id: bubbleWindow
 
+      contentItem { x: Style.nudge; y: Style.nudge }
       readonly property Tip tip: screenBar.bar.tip
       readonly property Item widget: screenBar.bar.inWindow(tip.target, strip) ? tip.target : null
 

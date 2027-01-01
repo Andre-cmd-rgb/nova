@@ -233,7 +233,7 @@ ShellRoot {
     const enter = held => menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r", isAutoRepeat: held })
     menu.filter("shut down")
     enter(false)
-    check(menu.here === "system.shutdown" && menu.opened, "Return on Shut Down asks (" + menu.here + ")")
+    check(menu.here === "system.shutdown" && menu.opened, "Return on Shut down asks (" + menu.here + ")")
     enter(true)
     check(menu.here === "system.shutdown" && menu.opened, "and held down does not answer")
     written()

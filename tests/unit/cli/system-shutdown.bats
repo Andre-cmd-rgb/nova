@@ -2,7 +2,7 @@
 
 # nova-system-shutdown and nova-system-reboot: what holds a shutdown up is
 # said before any window closes, and each step hands on the restart; what
-# only apps hold off is offered "… Anyway".
+# only apps hold off is offered "… anyway".
 
 load ../test_helper
 
@@ -60,13 +60,13 @@ bin() { "$REPO_ROOT/src/cli/bin/$1" "${@:2}"; }
   self=$(readlink -f "$REPO_ROOT/src/cli/bin/nova-system-shutdown")
   run bin nova-system-shutdown
   [ "$status" -eq 1 ]
-  grep -qxF "nova-notification-send -u critical -g 󰐥 -- The computer will not shut down yet Files: Copying files --buttons [{\"says\":\"Shut Down Anyway\",\"argv\":[\"$self\",\"--anyway\"]}]" "$CALLS"
+  grep -qxF "nova-notification-send -u critical -g 󰐥 -- The computer will not shut down yet Files: Copying files --buttons [{\"says\":\"Shut down anyway\",\"argv\":[\"$self\",\"--anyway\"]}]" "$CALLS"
   fails grep -q "systemd-run\|window-close-all" "$CALLS"
 
   : >"$CALLS"
   run bin nova-system-reboot
   [ "$status" -eq 1 ]
-  grep -qF -- "--buttons [{\"says\":\"Restart Anyway\",\"argv\":[\"$self\",\"--restart\",\"--anyway\"]}]" "$CALLS"
+  grep -qF -- "--buttons [{\"says\":\"Restart anyway\",\"argv\":[\"$self\",\"--restart\",\"--anyway\"]}]" "$CALLS"
 
   # The button: past the apps, and on.
   : >"$CALLS"
@@ -116,7 +116,7 @@ bin() { "$REPO_ROOT/src/cli/bin/$1" "${@:2}"; }
     # shellcheck disable=SC2086 # the words, a word each
     run bin nova-system-shutdown $words
     [ "$status" -eq 2 ]
-    [ "$output" = "Usage: nova-system-shutdown [--restart] [--anyway]" ]
+    [ "$output" = "Usage: nova system shutdown [--restart] [--anyway]" ]
     fails grep -q "systemd-run\|systemctl\|nova-notification-send" "$CALLS"
   done
 }

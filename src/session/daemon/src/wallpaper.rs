@@ -1,4 +1,4 @@
-//! "Set as Background" in Files, the image viewer and any other app: the
+//! "Set as wallpaper" in Files, the image viewer and any other app: the
 //! desktop portal's Wallpaper, on Nova's portal object (filechooser.rs).
 //!
 //! SetWallpaperURI answers 0 when the picture is the background, 1 when the
@@ -201,13 +201,13 @@ pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
         None => dir.to_path_buf(),
     };
     let folder = shown(&dir.to_string_lossy(), 100, 40);
-    let mut ask = Ask::new(Glyph::Picture, "Set as Background");
+    let mut ask = Ask::new(Glyph::Picture, "Set as wallpaper");
     ask.from = match app {
         "" => "an app".into(),
         app => shown(app, 40, 0),
     };
-    ask.text = format!("“{name}” in {folder} becomes the background.");
-    ask.accept = "Set Background".into();
+    ask.text = format!("“{name}” in {folder} becomes your wallpaper.");
+    ask.accept = "Set wallpaper".into();
     // A yes lets the app change the desktop: Cancel is chosen at first.
     ask.grants = true;
     ask
@@ -373,7 +373,7 @@ mod tests {
             ]
         );
         let (_, line) = &card.lines()[0];
-        let said = "“passport.jpg” in ~/Documents becomes the background.";
+        let said = "“passport.jpg” in ~/Documents becomes your wallpaper.";
         assert!(line.contains(said), "{line}");
         assert!(line.contains(r#""from":"Photos""#), "{line}");
         assert!(line.contains(r#""grants":true"#), "{line}");
@@ -424,7 +424,7 @@ mod tests {
             (ask.from, ask.text)
         };
         let said = |who: &str, folder: &str, name: &str| {
-            let text = format!("“{name}” in {folder} becomes the background.");
+            let text = format!("“{name}” in {folder} becomes your wallpaper.");
             (who.to_owned(), text)
         };
         assert_eq!(

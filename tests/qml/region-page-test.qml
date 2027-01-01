@@ -5,7 +5,7 @@ import "lib"
 import "plugins/settings"
 import "plugins/settings/RegionModel.js" as Model
 
-// Settings → Language & Region, over stubs/nova-locale: glibc's names as Qt
+// Settings → Language & region, over stubs/nova-locale: glibc's names as Qt
 // takes them, how a region writes things, the language and the region found
 // by typing and picked, and the line that says a login is due.
 ShellRoot {
@@ -80,7 +80,7 @@ ShellRoot {
       ["Antigua & Barbuda", "Australia", "Brazil", "Germany", "Italy", "Serbia, Latin", "United Kingdom", "United States"], "the regions, by place")
     const search = test.all(regions, item => item.placeholderText === "Search")[0]
     search.text = "ital"
-    search.accepted()
+    regions.accepted()
     test.same([sent[0][0], sent[0][1].region.territory], ["nova-locale region it_IT.UTF-8", "Italy"], "one picked: its place shows at once")
     page.info = { language: us, region: italy, session: session }
     test.same([at("Dates"), test.words(page).pop()], ["giovedì 3 dicembre 2026", "Apps you open from now on use the new formats. Log out to have them everywhere."], "its ways, and a login due")
@@ -89,7 +89,7 @@ ShellRoot {
 
     page.info = { language: us, region: uk, session: session }
     test.button(test.row(page, "Language for apps"), "Change…").clicked()
-    const languages = sheet("Language for Apps")
+    const languages = sheet("Language for apps")
     const field = test.all(languages, item => item.placeholderText === "Search")[0]
     test.same(languages.found[listOf(languages).currentIndex].value, "en_US.UTF-8", "the sheet opens on the language in use")
     test.same(test.all(listOf(languages), item => item.Accessible.focused).map(row => [row.Accessible.role === Accessible.ListItem, row.Accessible.name.startsWith("English (United States)")]),

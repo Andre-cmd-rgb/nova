@@ -1,6 +1,6 @@
 .pragma library
 
-// Keyboard Shortcuts' rules, apart from its QML: the keys pressed for a new
+// Keyboard shortcuts' rules, apart from its QML: the keys pressed for a new
 // shortcut, as Hyprland writes them, and the list `nova shortcuts --json`
 // gives: { shortcuts, yours, letters, file, changes, problem }.
 
@@ -105,7 +105,7 @@ function matching(shortcuts, typed) {
 }
 
 function capsText(caps) {
-  return (caps || []).join(" + ")
+  return (caps || []).join("+")
 }
 
 // The shortcut other than <id> on <keys>, or the keys of the user's own
@@ -121,7 +121,7 @@ function named(listing, refusal) {
   return said ? (listing.shortcuts || []).find(one => one.description === said[1]) || null : null
 }
 
-// Whether Restore All Defaults has anything to do: a shortcut changed, a
+// Whether Restore all defaults has anything to do: a shortcut changed, a
 // file of changes (one with a mistake changes none), or a problem to clear.
 function restorable(listing) {
   return (listing.shortcuts || []).some(s => s.state !== "default") || listing.changes === true || String(listing.problem || "") !== ""
@@ -130,7 +130,7 @@ function restorable(listing) {
 // What a row says under its name.
 function detail(shortcut, refusal) {
   if (refusal) return refusal
-  if (shortcut.taken === false) return "Hyprland has not taken these keys"
+  if (shortcut.taken === false) return "Hyprland did not take these keys. Choose others."
   if (shortcut.state === "changed") return "Default: " + capsText(shortcut.defaultCaps)
-  return shortcut.state === "removed" ? "Unbound in your Hyprland config" : ""
+  return shortcut.state === "removed" ? "Off in your Hyprland config" : ""
 }

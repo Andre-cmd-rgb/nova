@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Configure the bar and its widget layout
+# nova:summary=Show, hide and move what is on the bar
 # nova:args=defaults | transparent [true|false|toggle] | put <id> [where] | remove <id> | move <id> <where> | set <id> <key> <value> [--json]
 
 # The bar's look is a setting, changed in shell.json. Its widgets are the

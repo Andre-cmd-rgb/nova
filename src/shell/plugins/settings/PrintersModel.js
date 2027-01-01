@@ -15,7 +15,7 @@ function has(printer, words) {
 
 // What needs someone at the printer, the most pressing first.
 const PROBLEMS = [
-  ["Can’t be reached", ["offline"]],
+  ["Cannot be reached", ["offline"]],
   ["Paper jam", ["media-jam"]],
   ["Cover open", ["cover-open", "door-open", "interlock-open"]],
   ["Out of paper", ["media-empty", "media-needed"]],
@@ -30,7 +30,7 @@ function status(printer) {
   if (problem) return { text: problem[0], tone: "problem" }
   if (has(printer, ["paused", "moving-to-paused"])) return { text: "Paused", tone: "quiet" }
   if (printer.state === 5) return { text: "Stopped", tone: "problem" }
-  if (printer.accepting === false) return { text: "Not accepting documents", tone: "quiet" }
+  if (printer.accepting === false) return { text: "Does not take documents", tone: "quiet" }
   const low = has(printer, ["toner-low", "marker-supply-low"]) ? "Low on ink or toner" : has(printer, ["media-low"]) ? "Low on paper" : ""
   if (printer.state === 4) {
     const job = (printer.jobs || []).find(one => one.state === 5)

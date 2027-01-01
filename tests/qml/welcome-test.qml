@@ -116,7 +116,7 @@ ShellRoot {
     same(Model.tried("openwindow", "55a,1,org.quickshell,Settings, a foot"), "", "another app's window is not, whatever its title")
     same(Model.tried("workspace", "2"), "", "nor is anything else that happens")
     same([Model.listed([]), Model.listed(["KDE Plasma"]), Model.listed(["GNOME", "KDE Plasma", "Sway"])],
-      ["", "KDE Plasma", "GNOME, KDE Plasma and Sway"], "other desktops, as a sentence names them")
+      ["", "KDE Plasma", "GNOME, KDE Plasma or Sway"], "other desktops, as a sentence names them")
     same(["catppuccin-latte", "rose-pine"].map(Model.title), ["Catppuccin Latte", "Rosé Pine"], "a look's name, as people write it")
     same([null, { name: "HDMI-A-1" }, { name: "gone" }].map(monitor => Model.screen([{ name: "eDP-1" }, { name: "HDMI-A-1" }], monitor).name),
       ["eDP-1", "HDMI-A-1", "eDP-1"], "the screen it is sized for: the focused one, or the first while none is said to be")

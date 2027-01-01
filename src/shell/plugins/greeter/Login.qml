@@ -51,10 +51,10 @@ QtObject {
   }
 
   // faillock's two lines, "The account is locked due to 3 failed logins." and
-  // "(10 minutes left to unlock)", in few enough words for the field.
+  // "(10 minutes left to unlock)", in the lock screen's words.
   function lockedFor(text) {
     const minutes = text.match(/\((\d+)[^()]*\)\s*$/)
-    return minutes ? "Locked, try again in " + minutes[1] + " min" : ""
+    return minutes ? "Too many tries. Try again in " + minutes[1] + (minutes[1] === "1" ? " minute." : " minutes.") : ""
   }
 
   property Connections answers: Connections {
@@ -66,7 +66,7 @@ QtObject {
       } else if (login.given) {
         // A second question, a one-time code's say, is for a text login to ask.
         login.said = ""
-        login.refuse("Log in on a console (Ctrl+Alt+F2)")
+        login.refuse("Press Ctrl+Alt+F2, and log in there.")
       } else {
         login.given = true
         login.greetd.respond(login.held)
@@ -78,10 +78,10 @@ QtObject {
       // The right password, and greetd cannot ask for the new one.
       const expired = message.includes("NEW_AUTHTOK_REQD")
       if (expired) login.said = ""
-      login.refuse(expired ? "Your password has expired. Change it on a console (Ctrl+Alt+F2)" : "Wrong password")
+      login.refuse(expired ? "Your password has expired. Press Ctrl+Alt+F2, and log in there to change it." : "Wrong password")
     }
     // After a refusal it is only that greetd cannot call off what has failed.
-    function onError(error) { if (login.failure === "") login.refuse("Could not log in") }
+    function onError(error) { if (login.failure === "") login.refuse("Could not log in. Try again.") }
 
     function onReadyToLaunch() {
       login.held = ""

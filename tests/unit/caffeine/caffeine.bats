@@ -21,7 +21,7 @@ teardown() { teardown_scratch; }
 @test "on, off and toggle turn the switch and tell the shell" {
   run nova-caffeine on Rendering
   [ "$status" -eq 0 ]
-  [ "$output" = "Caffeine is on: the screen stays on, and closing the lid only turns it off." ]
+  [ "$output" = "Caffeine is on: the screen stays on. A closed lid locks it, and programs run on." ]
   nova-caffeine armed
   [ "$(nova-caffeine)" = "on: Rendering" ]
   [ "$(cat "$XDG_RUNTIME_DIR/nova/caffeine")" = Rendering ]

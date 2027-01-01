@@ -14,7 +14,7 @@ These five are enough to start:
 
 ## Changing them
 
-Settings → Keyboard Shortcuts: click a shortcut's keys and press the new ones, or switch it off. A terminal does the same:
+Settings → Keyboard shortcuts: click a shortcut's keys and press the new ones, or switch it off. A terminal does the same:
 
 ```sh
 nova shortcuts                                # every shortcut, with its name
@@ -108,7 +108,7 @@ The rest of this page is made from Nova's own list of keys.
 | Super+Ctrl+T | Activity |
 | Calculator | Calculator |
 
-## Screenshots and Recording
+## Screenshots and recording
 
 | Keys | What they do |
 |---|---|
@@ -129,7 +129,7 @@ The rest of this page is made from Nova's own list of keys.
 | Super+Ctrl+O | Toggle menu |
 | Super+K | Search keyboard shortcuts |
 | Super+Ctrl+E | Emoji |
-| Super+Ctrl+Space | Background picker |
+| Super+Ctrl+Space | Wallpaper picker |
 | Super+Shift+Ctrl+Space | Theme picker |
 | Super+Shift+Space | Show or hide the bar |
 | Super+B | Go to the bar |

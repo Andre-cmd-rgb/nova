@@ -126,7 +126,7 @@ Item {
       var far = Model.countdown(o, now) || "started at " + clock(o.start)
       headline += (/^in /.test(far) ? " " : ", ") + far
       detail = o.item.allDay ? "All day" : clock(o.start) + "–" + clock(o.end)
-      if (Model.daysBetween(now, o.start) > 1) detail = Qt.formatDate(new Date(o.start), "dddd d MMMM") + (o.item.allDay ? "" : ", " + detail)
+      if (Model.daysBetween(now, o.start) > 1) detail = ClockFormat.dayOf(o.start, "dddd d MMMM") + (o.item.allDay ? "" : ", " + detail)
     }
     if (o.item.location) detail += " · " + o.item.location
     Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-t", "30000", "-g", "󰃭", "--app-name", "Calendar", "--", headline, detail,

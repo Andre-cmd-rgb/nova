@@ -196,7 +196,7 @@ fn info(fields: bool) -> String {
     let (watts, size) = (short(now.watts), wh(battery.full));
     if !fields {
         return format!(
-            "Battery {}%  ·  {}  ·  {watts}W / {size}Wh\n",
+            "Battery {}%  ·  {}  ·  {watts} W  ·  {size} Wh\n",
             battery.percent,
             doing(&battery, &now)
         );
@@ -208,7 +208,7 @@ fn info(fields: bool) -> String {
         battery.state.word()
     };
     let mut text = format!(
-        "percentage\t{}%\nstate\t{state}\nrate\t{watts}W\nsize\t{size}Wh\ntime\t{time}\n",
+        "percentage\t{}%\nstate\t{state}\nrate\t{watts} W\nsize\t{size} Wh\ntime\t{time}\n",
         battery.percent
     );
     if !battery.cycles.is_empty() {

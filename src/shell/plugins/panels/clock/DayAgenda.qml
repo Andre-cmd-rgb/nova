@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../../Commons/ClockFormat.js" as ClockFormat
 
 // What the day chosen in the clock's card (MonthSheet.qml) holds, from Nova's
 // calendar: all-day events, the others by their start, then tasks. A task's
@@ -35,12 +36,7 @@ Column {
     panel.openCalendar(panel.chosen)
   }
 
-  Rectangle {
-    width: parent.width
-    height: Style.spacing.hairline
-    color: agenda.ink
-    opacity: 0.12
-  }
+  PanelSeparator { foreground: agenda.ink }
 
   Item {
     width: parent.width
@@ -50,7 +46,7 @@ Column {
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
-      text: agenda.panel.chosen === agenda.panel.dayKey ? "TODAY" : Qt.locale("en_US").toString(Model.noonOf(agenda.panel.chosen), "ddd, MMMM d").toUpperCase()
+      text: agenda.panel.chosen === agenda.panel.dayKey ? "TODAY" : ClockFormat.dayOf(Model.noonOf(agenda.panel.chosen), "dddd d MMMM").toUpperCase()
       color: Commons.Color.quieter(agenda.ink, Commons.Color.popups.background, 0.71)
       font.family: agenda.panel.family
       font.pixelSize: Style.font.bodySmall

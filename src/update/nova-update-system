@@ -299,7 +299,7 @@ why() {
       ;;
     *'conflicting files'*) echo "Files are in the way of the new packages. Move them away, or remove the package they belong to, then try again." ;;
     *'not enough free disk space'* | *'No space left'* | *'writing output'* | *'writing received data'*)
-      echo "There is not enough space on the disk. Make room, then try again."
+      echo "There is not enough space on the disk. Free some, then try again."
       ;;
     *signature* | *'invalid or corrupted'* | *'missing from keyring'*) echo "A package could not be verified. Try again in a few hours." ;;
     *retriev* | *synchronize*) echo "The download stopped. Check the connection, then try again." ;;

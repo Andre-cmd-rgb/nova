@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Say or set the default browser
+# nova:summary=Show or set the default browser
 # nova:args=[--installed | chrome|chromium|firefox|brave|brave-origin|edge|zen|vivaldi|librewolf|cachy-browser]
 
 set -euo pipefail
@@ -77,7 +77,7 @@ else
     [[ $short != "$1" ]] || break
   done
   if [[ $short != "$1" ]]; then
-    echo "Usage: nova-default-browser [--installed | chrome|chromium|firefox|brave|brave-origin|edge|zen|vivaldi|librewolf|cachy-browser]" >&2
+    echo "Usage: nova default browser [--installed | chrome|chromium|firefox|brave|brave-origin|edge|zen|vivaldi|librewolf|cachy-browser]" >&2
     exit 2
   fi
   installed "$entry" || entry=$flathub

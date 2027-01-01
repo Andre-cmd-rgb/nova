@@ -18,7 +18,8 @@
 
 set -euo pipefail
 
-((EUID != 0)) || export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin # CachyOS's mkinitcpio is in /usr/local
+# CachyOS's mkinitcpio is in /usr/local.
+((EUID != 0)) || export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
 if ((EUID == 0)); then
   for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done
 fi

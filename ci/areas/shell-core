@@ -32,6 +32,7 @@ tests/qml/run
 tests/qml/install.mk
 tests/qml/lib/*
 tests/qml/stubs/*
+tests/qml/caret-*
 tests/qml/choice-*
 tests/qml/draw-on-change-*
 tests/qml/pill-size-*
@@ -42,6 +43,7 @@ tests/qml/plugin-services-*
 tests/qml/progress-line-*
 tests/qml/readouts-*
 tests/qml/registry-*
+tests/qml/scroll-*
 tests/qml/remap-*
 tests/qml/rfkill-*
 tests/qml/rounds-*
@@ -51,6 +53,7 @@ tests/qml/service-hold-*
 tests/qml/shell-json-*
 tests/qml/style-hyprland-*
 tests/qml/svg-files-*
+tests/qml/text-whole-*
 tests/qml/tooltip-*
 tests/qml/util-*
 tests/qml/watched-file-*

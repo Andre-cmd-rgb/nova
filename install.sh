@@ -103,10 +103,10 @@ check() {
   ! grep -qsE 'subvol=[^ ,]*/[0-9]+/snapshot([ ,]|$)' "${NOVA_CMDLINE:-/proc/cmdline}" ||
     stop 'This is a snapshot, and what is installed in it does not last.' \
       'Restore it first, with limine-snapper-restore, and run this then.'
-  [[ ! -d /run/archiso ]] || stop 'This is the system on the CachyOS stick.' 'Install CachyOS first, start it, and run this there.'
+  [[ ! -d /run/archiso ]] || stop 'This is the CachyOS USB stick, not an installed system.' 'Install CachyOS first, start it, and run this there.'
   command -v sudo >/dev/null || stop 'This needs sudo, which is not installed.'
   free=$(df --output=avail -BM / | tail -n 1)
-  ((${free//[!0-9]/} >= 3000)) || stop "There is too little room: ${free// /}B is free, and Nova wants 3 GB."
+  ((${free//[!0-9]/} >= 3000)) || stop "There is not enough space on the disk: ${free// /}B is free, and Nova needs 3 GB." 'Free some, and run this again.'
   for file in "${files[@]}"; do [[ -r $file ]] || stop "$file cannot be read."; done
   ((${#files[@]})) || curl -fsSL --max-time 20 -o /dev/null "$site/nova.db" ||
     stop "Nova's packages cannot be reached." "Is the network on? They are at $site"
@@ -132,7 +132,7 @@ plan() {
   fi
   echo
   [[ -z $snapshot ]] || say 'A snapshot of the system is made first.'
-  say "Your files are not touched. ${bold}nova remove${off} takes everything off again."
+  say "Where it changes a setting of yours, it keeps the original. ${bold}nova remove${off} puts everything back."
 }
 
 agreed() {
@@ -156,7 +156,7 @@ charger() {
     printf '\n  The battery is at %s%%: connect the charger now.\n' "$left"
     return 0
   fi
-  printf '\n  The battery is at %s%%: connect the charger, or press Enter to go on without it. ' "$left"
+  printf '\n  The battery is at %s%%: connect the charger, or press Return to go on without it. ' "$left"
   exec 4</dev/tty
   until systemd-ac-power; do
     status=0
@@ -591,7 +591,7 @@ finished() {
   if [[ -z $screen ]]; then
     say "Nova is up to date. What is new shows after you log in again."
   elif [[ $screen == nova ]]; then
-    say "${bold}Nova is ready.${off} Restart the computer, and sign in."
+    say "${bold}Nova is ready.${off} Restart the computer, and log in."
   elif [[ $screen == none ]]; then
     say "${bold}Nova is installed,${off} but its login screen could not be switched on."
     say "Try it with: sudo nova login on"

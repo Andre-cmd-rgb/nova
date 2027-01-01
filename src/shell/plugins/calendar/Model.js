@@ -1,3 +1,4 @@
+.import "../../Commons/ClockFormat.js" as ClockFormat
 .import "Ical.js" as Ical
 
 // The calendar's events and tasks: read out of its iCalendar file (Ical.js),
@@ -128,14 +129,15 @@ function parseClock(text) {
   return h < 24 && min < 60 ? h * 60 + min : NaN
 }
 
-// A day typed in: 2026-10-29, or 29/10/2026 and 29.10.2026, day first, as
-// the interface is English but not American. Its first moment, or NaN.
-function parseDate(text) {
+// A day typed in: 2026-10-29, 29.10.2026, or 29/10/2026 as the region writes
+// it, in the US 10/29/2026. Its first moment, or NaN.
+function parseDate(text, region) {
   var t = String(text || "").trim()
   var iso = parseDayKey(t)
   if (!isNaN(iso)) return iso
-  var m = /^(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})$/.exec(t)
-  return m ? dateStart(+m[3], +m[2] - 1, +m[1]) : NaN
+  var m = /^(\d{1,2})([\/.])(\d{1,2})\2(\d{4})$/.exec(t)
+  if (!m) return NaN
+  return m[2] === "/" && ClockFormat.monthFirst(region) ? dateStart(+m[4], +m[1] - 1, +m[3]) : dateStart(+m[4], +m[3] - 1, +m[1])
 }
 
 // ---- reading
@@ -723,12 +725,12 @@ function countdown(o, now) {
 
 var REPEATS = [
   { value: "none", label: "Never" },
-  { value: "daily", label: "Every Day" },
-  { value: "weekdays", label: "Every Weekday" },
-  { value: "weekly", label: "Every Week" },
-  { value: "biweekly", label: "Every 2 Weeks" },
-  { value: "monthly", label: "Every Month" },
-  { value: "yearly", label: "Every Year" }
+  { value: "daily", label: "Every day" },
+  { value: "weekdays", label: "Every weekday" },
+  { value: "weekly", label: "Every week" },
+  { value: "biweekly", label: "Every 2 weeks" },
+  { value: "monthly", label: "Every month" },
+  { value: "yearly", label: "Every year" }
 ]
 
 function repeatRule(preset, start) {
@@ -765,19 +767,19 @@ function sameRule(a, b) {
 
 var TIMED_REMINDERS = [
   { value: "none", label: "None" },
-  { value: "0", label: "At the Start" },
-  { value: "-300000", label: "5 Minutes Before" },
-  { value: "-600000", label: "10 Minutes Before" },
-  { value: "-900000", label: "15 Minutes Before" },
-  { value: "-1800000", label: "30 Minutes Before" },
-  { value: "-3600000", label: "1 Hour Before" },
-  { value: "-86400000", label: "1 Day Before" }
+  { value: "0", label: "At the start" },
+  { value: "-300000", label: "5 minutes before" },
+  { value: "-600000", label: "10 minutes before" },
+  { value: "-900000", label: "15 minutes before" },
+  { value: "-1800000", label: "30 minutes before" },
+  { value: "-3600000", label: "1 hour before" },
+  { value: "-86400000", label: "1 day before" }
 ]
 
 var ALL_DAY_REMINDERS = [
   { value: "none", label: "None" },
-  { value: "32400000", label: "On the Day, 9:00" },
-  { value: "-54000000", label: "The Day Before, 9:00" }
+  { value: "32400000" }, // 9:00 on the day
+  { value: "-54000000" } // 9:00 the day before
 ]
 
 // A new timed event's; a new all-day one has none.
@@ -791,15 +793,31 @@ function reminderOffset(value) {
   return value === "none" || value === "" || value === undefined ? null : parseInt(value, 10)
 }
 
+// "2 hours before", "10 minutes after".
+function beforeOrAfter(offset) {
+  var minutes = Math.round(Math.abs(offset) / MINUTE)
+  var unit = minutes > 0 && minutes % 1440 === 0 ? 1440 : minutes > 0 && minutes % 60 === 0 ? 60 : 1
+  var count = minutes / unit
+  return count + { 1: " minute", 60: " hour", 1440: " day" }[unit] + (count === 1 ? "" : "s") + (offset < 0 ? " before" : " after")
+}
+
+// "The day before, 9:00", "2 days before, 18:30": <offset> from an all-day
+// event's midnight.
+function dayAndTime(offset, clock) {
+  var days = Math.floor(offset / DAY)
+  var day = days === 0 ? "On the day" : days === -1 ? "The day before" : beforeOrAfter(days * DAY)
+  return day + ", " + clock(new Date(2000, 0, 1, 0, Math.round((offset - days * DAY) / MINUTE)))
+}
+
 // The reminder's choice, with one the window did not make added as itself.
-function reminderOptions(allDay, offset) {
+// <clock> writes a time of day as the bar's clock does.
+function reminderOptions(allDay, offset, clock) {
   var options = (allDay ? ALL_DAY_REMINDERS : TIMED_REMINDERS).slice()
   var value = reminderValue(offset)
-  if (!options.some(function (o) { return o.value === value })) {
-    var minutes = Math.round(Math.abs(offset) / MINUTE)
-    options.push({ value: value, label: minutes + (minutes === 1 ? " Minute " : " Minutes ") + (offset < 0 ? "Before" : "After") })
-  }
-  return options
+  if (!options.some(function (o) { return o.value === value })) options.push({ value: value })
+  return options.map(function (o) {
+    return { value: o.value, label: o.label || (allDay ? dayAndTime(Number(o.value), clock) : beforeOrAfter(Number(o.value))) }
+  })
 }
 
 // ---- editing
@@ -883,7 +901,7 @@ function newItem(root, name, now) {
 function addEvent(root, fields, now, zone) {
   var c = newItem(root, "VEVENT", now)
   setTimes(c, fields.start, fields.end, !!fields.allDay, zone)
-  setText(c, "SUMMARY", fields.title || "New Event")
+  setText(c, "SUMMARY", fields.title || "New event")
   setText(c, "DESCRIPTION", fields.notes)
   setText(c, "LOCATION", fields.location)
   var rule = repeatRule(fields.repeat, fields.start)
@@ -1023,7 +1041,7 @@ function forAll(o, fields) {
 
 // What an event says, besides when: its title, notes, place and reminder.
 function applyWords(c, fields) {
-  if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New Event")
+  if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New event")
   if (fields.notes !== undefined) setText(c, "DESCRIPTION", fields.notes)
   if (fields.location !== undefined) setText(c, "LOCATION", fields.location)
   if (fields.reminder !== undefined) setReminder(c, fields.reminder)
@@ -1084,7 +1102,7 @@ function deleteEvent(root, uid, instance, scope, now, zone) {
 function addTask(root, fields, now, zone) {
   var c = newItem(root, "VTODO", now)
   Ical.setProp(c, "STATUS", "NEEDS-ACTION")
-  setText(c, "SUMMARY", fields.title || "New Task")
+  setText(c, "SUMMARY", fields.title || "New task")
   setText(c, "DESCRIPTION", fields.notes)
   if (fields.due !== null && fields.due !== undefined) Ical.setTime(c, "DUE", fields.due, !fields.dueTime, zone)
   return Ical.text(c, "UID")
@@ -1111,7 +1129,7 @@ function doneOnce(c, now, zone, zones) {
 function updateTask(root, uid, fields, now, zone) {
   var c = masterOf(root, uid)
   if (!c) return false
-  if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New Task")
+  if (fields.title !== undefined) setText(c, "SUMMARY", fields.title || "New task")
   if (fields.notes !== undefined) setText(c, "DESCRIPTION", fields.notes)
   if (fields.due !== undefined) {
     Ical.removeProp(c, "DTSTART")

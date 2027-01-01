@@ -8,10 +8,9 @@
 # Nova's session is the active one. A shut lid:
 #
 #   with another display on   turns the panel off, and work goes on over there
-#   with Caffeine on          turns the panel dark
 #   otherwise                 locks the screen, and the computer sleeps; or runs
-#     on with its panel dark while it is plugged in and set to (nova power lid
-#     lock), or while a program holds the lid (an update)
+#     on with its panel dark under Caffeine, while it is plugged in and set to
+#     (nova power lid lock), or while a program holds the lid (an update)
 #
 # `check` does that again for a lid that is still shut: a display was
 # unplugged, a program let go, the computer woke in a bag.
@@ -39,10 +38,6 @@ shut() {
     nova-hyprland-monitor-clamshell
     return
   fi
-  if nova-caffeine armed; then
-    panel off
-    return
-  fi
   # At once, then the rest of a lock (the keyboard layout, 1Password).
   timeout --kill-after=0.1s 1s nova-shell lock now >/dev/null 2>&1 || true
   nova-system-lock >/dev/null 2>&1 9>&- || true
@@ -58,7 +53,7 @@ shut() {
       break
     fi
   done
-  if held || { [[ $(nova-power-lid) == lock ]] && systemd-ac-power; }; then
+  if nova-caffeine armed || held || { [[ $(nova-power-lid) == lock ]] && systemd-ac-power; }; then
     panel off
   elif nova-hw-laptop-closed; then
     "${sleep[@]}" 9>&- || panel off

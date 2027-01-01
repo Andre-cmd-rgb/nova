@@ -39,7 +39,7 @@ hl.config({
       gaps_in = 4,
       gaps_out = 0,
       gradients = true,
-      gradient_rounding = 0,
+      gradient_rounding = 8,
       gradient_round_only_edges = false,
     },
   },

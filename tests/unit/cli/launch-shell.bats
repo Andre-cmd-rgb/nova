@@ -107,7 +107,7 @@ STUB
   [ "$(grep -c 'status 139; relaunching' "$SCRATCH/logged")" -eq 5 ]
   [ "$(tail -n 1 "$SCRATCH/logged")" = "-t nova-shell Giving up on the Nova shell after 6 relaunches in under a minute." ]
   # And the person in front of the empty screen hears of it, from Hyprland.
-  [[ $(tail -n 1 "$SCRATCH/hyprctl") == "notify 3 3600000 0 "*"Super + Return opens a terminal: run nova doctor there." ]]
+  [[ $(tail -n 1 "$SCRATCH/hyprctl") == "notify 3 3600000 0 "*"Press Super+Return, and run nova doctor in the terminal." ]]
 }
 
 @test "under the lock it is never given up on, and started every ten seconds: nothing else can open the lock" {

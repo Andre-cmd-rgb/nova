@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
+import "../../../Commons/ClockFormat.js" as ClockFormat
 
 // What the clock's card shows: today's date, the share of the year gone, and
 // a month with its ISO weeks (MonthGrid.qml). With Nova's calendar on, a day
@@ -42,7 +43,7 @@ PanelKeys {
   readonly property var weeks: Model.monthGrid(shownAt.year, shownAt.month, clock.weekStart, dayKey)
   readonly property var days: weeks.reduce((all, week) => all.concat(week.days), [])
 
-  // Past midnight the outline goes to the new day, and the day chosen because
+  // Past midnight the accent goes to the new day, and the day chosen because
   // it was today with it.
   readonly property string clockDay: Model.keyOf(clock.now)
   onClockDayChanged: {
@@ -148,7 +149,7 @@ PanelKeys {
         width: Math.min(implicitWidth, grid.width)
         elide: Text.ElideRight
         textFormat: Text.PlainText
-        text: Qt.locale("en_US").toString(sheet.day, "MMMM d")
+        text: ClockFormat.dayOf(sheet.day, "d MMMM")
         color: heroPointer.containsMouse ? Style.hoverStateColor(sheet.ink, Commons.Color.accent) : sheet.ink
         font { family: sheet.family; pixelSize: Style.font.hero; bold: true }
 
@@ -217,7 +218,7 @@ PanelKeys {
           id: monthName
           anchors.centerIn: parent
           textFormat: Text.PlainText
-          text: Qt.locale("en_US").toString(new Date(sheet.shownAt.year, sheet.shownAt.month, 1, 12), "MMMM yyyy").toUpperCase()
+          text: ClockFormat.inEnglish(new Date(sheet.shownAt.year, sheet.shownAt.month, 1, 12), "MMMM yyyy").toUpperCase()
           color: sheet.ink
           font { family: sheet.family; pixelSize: Style.font.body; letterSpacing: Style.font.capsSpacing; bold: true }
         }

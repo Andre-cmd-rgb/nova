@@ -24,12 +24,13 @@ TextField {
   font.pixelSize: Style.font.body
   color: tint
   selectedTextColor: tint
-  selectionColor: Style.selectionFillFor(tint)
+  selectionColor: Style.selectionFill
   placeholderTextColor: Commons.Color.quieter(tint, Qt.tint(paper, Style.focusFillFor(tint)), 0.62)
   opacity: enabled ? 1 : Style.disabledOpacity
 
   Accessible.name: placeholderText
 
+  cursorDelegate: Caret {}
   background: ControlFace {
     readonly property string look: field.activeFocus ? "focus" : field.hovered ? "hover-cursor" : "normal"
     tint: field.tint

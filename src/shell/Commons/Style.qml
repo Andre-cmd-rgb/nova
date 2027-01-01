@@ -113,6 +113,11 @@ QtObject {
   function onGrid(px) { return 4 * Math.ceil(px / 4 - 0.01) }
   // <px> at the nearest whole pixel of a screen with <ratio> of them to one.
   function onPixel(px, ratio) { return Math.round(px * ratio) / ratio }
+  // Qt moves each corner of a letter to the nearest pixel by itself. In a text
+  // just between two, as many are at 125% and 150%, some go up and some down,
+  // and the letter loses a row: an H its bar. So every window moves what it
+  // holds by this, which is too little to see.
+  readonly property real nudge: 1 / 128
 
   function barSize(px) { return space(px) }
 
@@ -204,11 +209,10 @@ QtObject {
   // ---------------------------------------------------------------- controls
   //
   // A control's states: normal, hover-cursor (under the pointer or a panel's
-  // cursor), selected, focus (the keyboard's), pressed; and selection, for
-  // text. A state is a share of the control's own ink over what it is on;
-  // Border has the edges.
+  // cursor), selected, focus (the keyboard's), pressed. A state is a share of
+  // the control's own ink over what it is on; Border has the edges.
 
-  readonly property var _fills: ({ "normal": 0.04, "hover-cursor": 0.08, "focus": 0.08, "selected": 0.18, "pressed": 0.22, "selection": 0.35 })
+  readonly property var _fills: ({ "normal": 0.04, "hover-cursor": 0.08, "focus": 0.08, "selected": 0.18, "pressed": 0.22 })
 
   function fill(state, ink) {
     return Util.alpha(ink || Commons.Color.foreground, _fills[state] ?? 0)
@@ -219,13 +223,13 @@ QtObject {
   function focusFillFor(ink) { return fill("focus", ink) }
   function selectedFillFor(ink) { return fill("selected", ink) }
   function pressedFillFor(ink) { return fill("pressed", ink) }
-  function selectionFillFor(ink) { return fill("selection", ink) }
   function hoverStateColor(ink) { return ink || Commons.Color.foreground }
   function normalBorderFor(ink) { return Border.edge("normal", ink) }
 
   readonly property color hoverFill: hoverFillFor(Commons.Color.foreground)
   readonly property color selectedFill: selectedFillFor(Commons.Color.foreground)
-  readonly property color selectionFill: selectionFillFor(Commons.Color.foreground)
-  // A control that is off for now.
-  readonly property real disabledOpacity: 0.45
+  // Under text that is selected, in every field.
+  readonly property color selectionFill: Util.alpha(Commons.Color.accent, 0.35)
+  // What is off, muted or busy for now.
+  readonly property real disabledOpacity: 0.5
 }

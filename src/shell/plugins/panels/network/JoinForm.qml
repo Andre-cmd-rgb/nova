@@ -98,7 +98,7 @@ Column {
   Field {
     id: identityField
     visible: form.kind === "enterprise"
-    placeholderText: "Username, such as name@school.edu"
+    placeholderText: "User name, such as name@school.edu"
     next: domainField.visible ? domainField : passwordField
   }
 
@@ -162,7 +162,7 @@ Column {
 
   Button {
     visible: form.offersUnchecked && !form.busy
-    text: "Join Without Checking"
+    text: "Join without checking"
     bordered: true
     tabStop: true
     foreground: form._ink

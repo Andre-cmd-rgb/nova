@@ -28,7 +28,7 @@ electron*
 jconsole-java*
 jshell-java*
 
-# CachyOS's own updater: Software Update in Settings does the same
+# CachyOS's own updater: Software update in Settings does the same
 arch-update
 
 # uwsm's picker of the session's services

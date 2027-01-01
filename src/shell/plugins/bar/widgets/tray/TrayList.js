@@ -1,7 +1,7 @@
 .pragma library
 .import "../../../../Commons/TrayKey.js" as TrayKey
 
-// The tray icons to show: all but those <hidden> names (Settings → Menu Bar
+// The tray icons to show: all but those <hidden> names (Settings → Bar
 // writes it, by Commons/TrayKey.js's keys), by id, then by title, so that
 // the order is the same whichever app came first.
 function shown(items, hidden) {

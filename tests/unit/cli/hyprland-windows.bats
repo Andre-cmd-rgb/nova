@@ -58,7 +58,7 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
   [ "$output" = "nova-hyprland-toggle: no flag nope" ]
   run nova-hyprland-toggle nope sideways
   [ "$status" -eq 2 ]
-  [ "$output" = "Usage: nova-hyprland-toggle <flag-name> [on|off|toggle]" ]
+  [ "$output" = "Usage: nova hyprland toggle <flag-name> [on|off|toggle]" ]
   run nova-hyprland-toggle-enabled
   [ "$status" -eq 2 ]
   [ ! -s "$CALLS" ]
@@ -75,7 +75,7 @@ window() { # width [side]
   window 1200
   run nova-hyprland-window-width save
   [ "$status" -eq 0 ]
-  [ "$output" = "Saved width for kitty on workspace 2" ]
+  [ "$output" = "Width remembered for kitty on workspace 2" ]
   [ "$(cat "$HOME/.local/state/nova/windows/workspace-2-kitty.width")" = 1200 ]
   window 900
   nova-hyprland-window-width restore
@@ -90,10 +90,10 @@ window() { # width [side]
   window 900
   run nova-hyprland-window-width restore
   [ "$status" -eq 1 ]
-  grep -qF "No saved width found for kitty on workspace 2" "$CALLS"
+  grep -qF "No window width to bring back" "$CALLS"
   run nova-hyprland-window-width
   [ "$status" -eq 2 ]
-  [ "$output" = "Usage: nova-hyprland-window-width save|restore" ]
+  [ "$output" = "Usage: nova hyprland window width save|restore" ]
 }
 
 @test "focus app: the window of the app used last" {

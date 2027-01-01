@@ -21,8 +21,8 @@ BorderSurface {
   radius: Style.cornerRadius
   color: Commons.Color.popups.background
   frame: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.surfaceBorderWidth)
-  width: inset.left + content.width + inset.right
-  height: inset.top + content.height + inset.bottom
+  width: sharp(inset.left + content.width + inset.right)
+  height: sharp(inset.top + content.height + inset.bottom)
 
   Accessible.role: Accessible.ToolBar
   Accessible.name: hint.text
@@ -36,8 +36,8 @@ BorderSurface {
 
   Column {
     id: content
-    x: tools.inset.left
-    y: tools.inset.top
+    x: tools.sharp(tools.inset.left)
+    y: tools.sharp(tools.inset.top)
     width: Math.max(buttons.width, Math.min(hint.implicitWidth, tools.room - tools.inset.left - tools.inset.right))
     spacing: Style.spacing.xl
 
@@ -45,7 +45,7 @@ BorderSurface {
       id: buttons
       readonly property real wanted: Array.prototype.reduce.call(children,
         (sum, item) => item.visible ? sum + item.implicitWidth + spacing : sum, 1 - spacing)
-      anchors.horizontalCenter: parent.horizontalCenter
+      x: tools.sharp((parent.width - width) / 2)
       width: Math.min(wanted, tools.room - tools.inset.left - tools.inset.right)
       spacing: Style.spacing.md
 
@@ -82,8 +82,8 @@ BorderSurface {
       Button {
         visible: tools.picker.able
         iconText: "\u{F0379}"
-        text: "Whole Screen"
-        tooltipText: "Ctrl + Return"
+        text: "Whole screen"
+        tooltipText: "Ctrl+Return"
         bordered: true
         height: purposes.height
         onClicked: tools.picker.take(tools.picker.focused)
@@ -105,8 +105,8 @@ BorderSurface {
       Button {
         visible: tools.recording
         iconText: "\u{F04DB}"
-        text: "Stop Recording"
-        tooltipText: "Alt + Print"
+        text: "Stop recording"
+        tooltipText: "Alt+Print"
         bordered: true
         height: purposes.height
         onClicked: {
@@ -125,8 +125,8 @@ BorderSurface {
         const c = tools.picker
         if (tools.recording) return "A recording is running."
         if (!c.able) return c.purpose === "record" ? "Recording needs gpu-screen-recorder." : "Copying text needs Tesseract, which reads it on this computer alone."
-        if (c.purpose === "record") return "Click a window or drag an area to record it. Alt + Print stops the recording."
-        return c.purpose === "text" ? "Drag over the words to copy." : "Click a window or drag an area. Esc gives up."
+        if (c.purpose === "record") return "Click a window or drag an area to record it. Alt+Print stops the recording."
+        return c.purpose === "text" ? "Drag over the words to copy." : "Click a window or drag an area. Esc cancels."
       }
       textFormat: Text.PlainText
       color: Commons.Color.quieter(Commons.Color.popups.text, Commons.Color.popups.background, 0.7)

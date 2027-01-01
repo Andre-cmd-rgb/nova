@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Control a Bluetooth device
+# nova:summary=Pair, connect, disconnect or forget a Bluetooth device
 # nova:args=[--quiet] pair|connect|disconnect|forget <address>
 
 # A pairing or a connection that fails says so in a notification; with
@@ -17,7 +17,7 @@ case $action in
   *) action="" ;;
 esac
 if [[ -z $action || ! $device =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]; then
-  echo "Usage: nova-bluetooth-device [--quiet] pair|connect|disconnect|forget <address>" >&2
+  echo "Usage: nova bluetooth device [--quiet] pair|connect|disconnect|forget <address>" >&2
   exit 2
 fi
 

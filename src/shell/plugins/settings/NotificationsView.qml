@@ -22,7 +22,7 @@ Section {
     visible: root.off
     label: "Notifications are switched off"
     Button {
-      text: "Turn On"
+      text: "Turn on"
       bordered: true
       tabStop: true
       onClicked: root.run(["nova-shell", "shell", "setPluginEnabled", "nova.notifications", "true"], null)
@@ -41,7 +41,7 @@ Section {
     visible: !root.off
     label: "Every day"
     ButtonGroup {
-      options: [{ value: "off", label: "Off" }, { value: "hours", label: "Set Hours" }]
+      options: [{ value: "off", label: "Off" }, { value: "hours", label: "Set hours" }]
       value: root.schedule
       onChanged: value => { if (value !== root.schedule) root.run(["nova-notification-schedule", value], { schedule: value }) }
     }

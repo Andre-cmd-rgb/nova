@@ -70,7 +70,7 @@ ShellRoot {
   }
 
   function passphrase() {
-    drive.say({ type: "ask", title: "Backup is encrypted", fields: [{ id: "passphrase", label: "Passphrase", secret: true }], accept: "Unlock" })
+    drive.say({ type: "ask", title: "Backup is encrypted", fields: [{ id: "passphrase", label: "Password", secret: true }], accept: "Unlock" })
     waiter.when(() => card.surface !== null && card.surface.fields.count === 1 && !card.held, "the question is asked", () => {
       check(card.surface.WlrLayershell.namespace === "nova-prompts", "on a card that a picture of the screen has too")
       phone.say({ type: "ask", title: "Pair", code: "123456", accept: "Pair" })
@@ -103,7 +103,7 @@ ShellRoot {
   function share() {
     waiter.when(() => connected(drive), "a duty connects again", () => {
       Privacy.shares = [{ name: "Meet", entry: "", nodes: [60] }]
-      drive.say({ type: "ask", title: "Share Screen", accept: "Share", grants: true, chosen: "b",
+      drive.say({ type: "ask", title: "Share screen", accept: "Share", grants: true, chosen: "b",
         choices: [{ id: "a", label: "A" }, { id: "b", label: "B" }], toggles: [{ id: "remember", label: "Again", value: false }] })
       waiter.when(() => card.surface !== null && !card.held, "the list is asked", () => {
         check(card.surface.WlrLayershell.namespace === "nova-prompts-unseen", "while the screen is shared, on a card the others do not see")

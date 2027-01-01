@@ -121,8 +121,8 @@ def school_wifi(vm):
     vm.shot("joining the school's network", still=False)
     time.sleep(17)
     vm.shot("a school nobody vouches for")
-    if vm.find("Join Without Checking"):
-        vm.click_on("Join Without Checking")
+    if vm.find("Join without checking"):
+        vm.click_on("Join without checking")
     vm.wait("nmcli -t -f TYPE,STATE dev | grep -q '^wifi:connected'", 60, "the school's Wi-Fi")
     vm.shot("on the school's network")
 
@@ -266,7 +266,7 @@ def printer(vm):
     menu(vm, "printer")
     time.sleep(2)
     vm.shot("printers for the first time")
-    offer = next((words for words in ("Install...", "Turn On...") if vm.find(words)), None)
+    offer = next((words for words in ("Install...", "Turn on...") if vm.find(words)), None)
     if offer:
         vm.click_on(offer)
         time.sleep(2)
@@ -275,7 +275,7 @@ def printer(vm):
         vm.wait("systemctl is-active cups.socket", 180, "printing, after one password")
         vm.check("printing stays on", "" if vm.ok("systemctl is-enabled cups.socket") else "it is off after the next start")
     else:
-        vm.click_on("Add Printer...")
+        vm.click_on("Add printer...")
     vm.wait("! pgrep -f '[l]pinfo --timeout'", 40, "the look for printers")
     time.sleep(4)
     vm.shot("the printers near")
@@ -333,7 +333,7 @@ def at_the_projector(vm):
     # The pointer's pad spans both screens, which are of a width.
     vm.click(1156 // 2, 503)  # the projector, in the arrangement
     time.sleep(1)
-    for choice in ("Extended Display", "Mirror of"):
+    for choice in ("Extended display", "Mirror of"):
         vm.shot(f"before {choice}")
         at = vm.find(choice)
         if not at:

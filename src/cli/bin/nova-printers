@@ -175,7 +175,7 @@ printers_json() { # [user]
   all=$(ipp CUPS-Get-Printers <<'EOF'
   ATTR keyword requested-attributes printer-name,printer-info,printer-location,printer-make-and-model,printer-state,printer-state-reasons,printer-state-message,printer-is-accepting-jobs,device-uri,queued-job-count
 EOF
-  ) || die "CUPS cannot be reached."
+  ) || die "the print service (CUPS) does not answer. Try again in a moment."
   names=$(jq -r '.groups[] | select(has("printer-name") and ((.["queued-job-count"] // 0) > 0)) | .["printer-name"]' <<<"$all")
   while IFS= read -r name; do
     [[ -n $name ]] || continue
@@ -251,7 +251,7 @@ cmd_list() {
   if ! command -v lpadmin >/dev/null; then
     service=absent printers='{"printers":[]}'
   elif ! printers=$(printers_json 2>/dev/null); then
-    ! systemctl is-active --quiet cups.socket cups.service 2>/dev/null || die "CUPS cannot be reached."
+    ! systemctl is-active --quiet cups.socket cups.service 2>/dev/null || die "the print service (CUPS) does not answer. Try again in a moment."
     service=off printers='{"printers":[]}'
   fi
   jq -c --arg default "$(default_printer)" --argjson admin "$(admin_json)" --arg service "$service" \
@@ -281,7 +281,7 @@ cmd_detail() {
   ATTR uri printer-uri ipp://localhost/printers/$ENV[NOVA_PRINTER]
   ATTR keyword requested-attributes printer-name,marker-names,marker-levels,marker-colors,marker-types,marker-low-levels,media-supported,media-default,sides-supported,sides-default,print-color-mode-supported,print-color-mode-default
 EOF
-  ) || die "CUPS cannot be reached."
+  ) || die "the print service (CUPS) does not answer. Try again in a moment."
   jobs=$(jobs_json "$name") || jobs='[]'
   mine=$(own_options "$name")
   jq -c --argjson jobs "$jobs" --arg mine "$mine" '
@@ -410,9 +410,9 @@ cmd_authenticate() {
   ATTR integer job-id $ENV[NOVA_JOB]
   ATTR text auth-info "$ENV[NOVA_AUTH_USER]","$ENV[NOVA_AUTH_PASSWORD]"
 EOF
-  ) || die "CUPS cannot be reached."
+  ) || die "the print service (CUPS) does not answer. Try again in a moment."
   status=$(jq -r '.status' <<<"$answer")
-  [[ $status == successful-ok* ]] || die "the printer did not accept it ($status)."
+  [[ $status == successful-ok* ]] || die "the printer did not accept it ($status). Check the user name and the password."
 }
 
 # A held job's user name and password asked for again, on Nova's card: the

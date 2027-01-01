@@ -1,9 +1,11 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 
 // One of a list to choose from in a quick menu: an icon, a name, and a tick
-// on the <chosen> one, or ones where <several> can be.
+// on the <chosen> one; or a switch, where each is on or off on its own
+// (<several>).
 Stop {
   id: row
 
@@ -42,13 +44,13 @@ Stop {
     id: name
     anchors { left: glyph.right; leftMargin: Style.space(8); right: said.left; rightMargin: Style.space(8) }
     text: row.text
-    font.bold: row.chosen
+    font.bold: row.chosen && !row.several
     elide: Text.ElideRight
   }
 
   Words {
     id: said
-    anchors { right: tick.left; rightMargin: text !== "" ? Style.space(8) : 0 }
+    anchors { right: row.several ? knob.left : tick.left; rightMargin: text !== "" ? Style.space(8) : 0 }
     width: Math.min(implicitWidth, parent.width * 0.55)
     elide: Text.ElideRight
     text: row.note
@@ -62,8 +64,17 @@ Stop {
     anchors { right: parent.right; rightMargin: Style.space(8) }
     width: Style.space(16)
     horizontalAlignment: Text.AlignRight
-    text: row.chosen ? "󰄬" : ""
+    text: row.chosen && !row.several ? "󰄬" : ""
     font.pixelSize: Style.font.subtitle
+  }
+
+  ToggleSwitch {
+    id: knob
+    anchors { right: parent.right; rightMargin: Style.space(6); verticalCenter: parent.verticalCenter }
+    visible: row.several
+    pressable: false
+    checked: row.chosen
+    foreground: row.foreground
   }
 
   MouseArea {

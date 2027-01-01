@@ -4,7 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 
 // Settings' About: this computer, and the versions of what runs on it.
-// Copy Details puts them on the clipboard for a bug report, without the
+// Copy details puts them on the clipboard for a bug report, without the
 // computer's name or anything else of the user's.
 Column {
   id: root
@@ -17,7 +17,7 @@ Column {
   readonly property string system: [info.system, info.updated ? "updated " + day(info.updated) : ""].filter(Boolean).join(", ")
   readonly property string graphics: (info.gpu || []).join(", ")
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   function day(date) {
     return new Date(date + "T12:00").toLocaleDateString(Qt.locale(), "d MMMM yyyy")
@@ -84,7 +84,7 @@ Column {
     Fact { label: "Hyprland"; value: root.packages.hyprland || "" }
     footer: Button {
       anchors.right: parent.right
-      text: copied.running ? "Copied" : "Copy Details"
+      text: copied.running ? "Copied" : "Copy details"
       bordered: true
       tabStop: true
       onClicked: {

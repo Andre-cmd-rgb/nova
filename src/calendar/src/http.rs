@@ -187,7 +187,7 @@ impl Http {
             return Ok(resp);
         }
         Err(SyncError::error(
-            "The server sent the request round in circles.",
+            "The server never gave an answer. Check the address.",
         ))
     }
 
@@ -201,8 +201,8 @@ impl Http {
         headers: &[String],
         body: Option<&str>,
     ) -> Result<curl::Answer, SyncError> {
-        let unreachable = || SyncError::offline("The server could not be reached.");
-        let too_long = || SyncError::error("The server took too long to answer.");
+        let unreachable = || SyncError::offline("The server does not answer. Check the network.");
+        let too_long = || SyncError::error("The server took too long to answer. Try again later.");
         loop {
             let left = self.deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {

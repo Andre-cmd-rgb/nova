@@ -1,12 +1,12 @@
 #!/bin/bash
 
-# nova:summary=Save or restore the focused Hyprland window width
+# nova:summary=Remember the width of a window, or bring it back
 # nova:args=<save|restore>
 
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-hyprland-window-width save|restore" >&2
+  echo "Usage: nova hyprland window width save|restore" >&2
   exit 2
 }
 
@@ -38,13 +38,13 @@ if [[ $action == save ]]; then
   part=$(mktemp "${file%/*}/.width.XXXXXX")
   printf '%s\n' "$width" >"$part"
   mv "$part" "$file"
-  nova-notification-send -g  "Saved width for $app on workspace $workspace" "Restore using Super + Home on this workspace."
-  echo "Saved width for $app on workspace $workspace"
+  nova-notification-send -g  "Window width remembered" "Super+Home brings it back, for this app on workspace $workspace."
+  echo "Width remembered for $app on workspace $workspace"
   exit 0
 fi
 
 if [[ ! -f $file ]]; then
-  nova-notification-send -g  "No saved width found for $app on workspace $workspace" "Use Super + Alt + Home to save one for this workspace."
+  nova-notification-send -g  "No window width to bring back" "Super+Alt+Home remembers one, for this app on workspace $workspace."
   exit 1
 fi
 saved=$(<"$file")

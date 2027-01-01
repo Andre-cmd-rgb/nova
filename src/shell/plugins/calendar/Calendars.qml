@@ -233,7 +233,7 @@ Item {
       onItemsChanged: calendars.version++
       onEdited: if (calendar.kind === "caldav") soon.restart()
       onUnsaved: Quickshell.execDetached(["nova-notification-send", "-u", "critical", "-g", "󰃭", "--app-name", "Calendar", "--",
-        "“" + calendar.name + "” could not be saved", "The change is kept until you log out. Free some room on the disk, then change anything to save it."])
+        "“" + calendar.name + "” could not be saved", "The change is kept until you log out. Free some space on the disk, then change anything to save it."])
     }
     onObjectAdded: function (index, object) { calendars.keep(object.modelData, object) }
     onObjectRemoved: function (index, object) {
@@ -401,7 +401,7 @@ Item {
         calendars.added(result)
         calendars.sync()
       } else {
-        calendars.failed(Commons.Util.failureText(addedErr.text, "The account could not be added."))
+        calendars.failed(Commons.Util.failureText(addedErr.text, "The account could not be added. Try again."))
       }
     }
   }

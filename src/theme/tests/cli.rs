@@ -273,6 +273,18 @@ fn a_theme_comes_in_whole_and_the_shell_and_the_apps_are_told() {
     assert_eq!(fs::read_dir(s.state().join("rendered")).unwrap().count(), 2);
 }
 
+// The menu as much as a panel, a notification or a question.
+#[test]
+fn all_that_floats_has_the_frame_of_the_focused_window() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    let shell = fs::read_to_string(s.theme("shell.toml")).unwrap();
+    for section in ["popups", "menu", "tooltip", "notifications", "polkit"] {
+        let frame = format!("[{section}]\nborder = \"borders.focused\"\n");
+        assert!(shell.contains(&frame), "{section} has its own");
+    }
+}
+
 // With a photo, whose pixels were read as it was first shown, in any theme.
 #[test]
 fn a_switch_is_done_before_it_can_be_seen_to_take_time() {
@@ -822,9 +834,7 @@ fn the_pickers_apply_what_is_picked_and_nothing_when_dismissed() {
     s.file("pick", format!("{}\n", sea.display()));
     s.ok(&["bg", "pick"]);
     assert_eq!(s.background(), sea);
-    // Each theme is shown as its name, the wordmark, in its own colors.
     let white = s.state().join("theme-previews/white.svg");
-    assert!(fs::read_to_string(&white).unwrap().contains("#ffffff"));
     s.file("pick", format!("{}\n", white.display()));
     s.ok(&["pick"]);
     assert_eq!(s.ok(&["current"]), "white\n");
@@ -849,6 +859,25 @@ fn the_pickers_apply_what_is_picked_and_nothing_when_dismissed() {
     assert!(left.is_empty(), "{left:?}");
     s.stub("nova-shell", "exit 1");
     s.refuses(&["pick"], 1, "the shell did not open the picker");
+}
+
+#[test]
+fn the_picker_shows_a_theme_as_the_desktop_it_makes() {
+    let s = Sandbox::new();
+    s.ok(&["set", "nord"]);
+    s.nova_wallpaper("white");
+    s.ok(&["pick"]);
+    let shown = |theme: &str| {
+        let file = s.state().join(format!("theme-previews/{theme}.svg"));
+        fs::read_to_string(file).unwrap()
+    };
+    let white = shown("white");
+    let picture = white.find("href=\"data:image/jpeg;base64,").unwrap();
+    let window = white.find("fill=\"#ffffff\" stroke").unwrap();
+    let wordmark = white.find("<path").unwrap();
+    assert!(picture < window && window < wordmark, "{white}");
+    // With no wallpaper the wordmark is the desktop's background.
+    assert!(!shown("nord").contains("<image"));
 }
 
 // ---- the accent --------------------------------------------------------------------
@@ -881,8 +910,10 @@ fn an_accent_picked_is_in_all_that_has_the_themes_own() {
         "hyprland.lua",
         "gtk3.css",
         "gtk4.css",
+        "gtk-editor.xml",
         "icons.sed",
         "kdeglobals",
+        "kde-editor.theme",
         "foot.ini",
         "firefox-chrome.css",
         "vscode-theme.json",

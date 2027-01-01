@@ -41,15 +41,15 @@ ShellRoot {
       }],
       scene.picture("installed"),
       ["two updates of Flathub's, and it says so beside Updates", () => store.updates && scene.says("2"), () => store.choose("updates")],
-      ["with the system: CachyOS's", () => scene.says("Firefox, Foot, and 2 other packages."), () => {
-        scene.check(scene.says("Google Chrome. After the system, built on this computer.") && scene.button("Update in a Terminal…"), "apart from it: the AUR's, and how they are updated")
-        scene.check(scene.says("1.4 → 1.4.2 · 110 MB") && scene.says("1.8 · 92 MB") && scene.button("Update All"), "on their own: Flathub's")
+      ["with the system: CachyOS's", () => scene.says("Firefox, Foot and 2 other packages."), () => {
+        scene.check(scene.says("Google Chrome. After the system, built on this computer.") && scene.button("Update in a terminal…"), "apart from it: the AUR's, and how they are updated")
+        scene.check(scene.says("1.4 → 1.4.2 · 110 MB") && scene.says("1.8 · 92 MB") && scene.button("Update all"), "on their own: Flathub's")
       }],
       scene.picture("updates"),
-      ["", () => true, () => scene.press("Open Software Update")],
-      ["the system's are Settings'", () => store.summoned === 'nova.settings {"page":"updates"}', () => scene.press("Update All")],
+      ["", () => true, () => scene.press("Open Software update")],
+      ["the system's are Settings'", () => store.summoned === 'nova.settings {"page":"updates"}', () => scene.press("Update all")],
       ["all of Flathub's at once", () => scene.called("nova-apps-job update org.inkscape.Inkscape Inkscape flathub org.inkscape.Inkscape") && scene.called("nova-apps-job update md.obsidian.Obsidian Obsidian flathub md.obsidian.Obsidian"), null],
-      ["one updated is no longer listed", () => scene.listed().length === 0 && !scene.says("From Flathub"), () => scene.press("Check Again")],
+      ["one updated is no longer listed", () => scene.listed().length === 0 && !scene.says("From Flathub"), () => scene.press("Check again")],
       ["asked anew for whoever wants it", () => scene.called("nova update check --json --refresh") && !store.checking, () => {
         scene.all(item => item.label === "Update Flathub's apps automatically")[0].clicked()
       }],
@@ -64,7 +64,7 @@ ShellRoot {
       // A repository's app on a system behind its lists.
       ["", () => store.shownId === "foot" && scene.says("Part of Nova"), () => store.show(store.catalog.byId["org.videolan.VLC"])],
       ["", () => scene.button("Get"), () => scene.press("Get")],
-      ["never half an upgrade: the system's update first", () => scene.says("Update the system first: newer versions are out.") && scene.button("Software Update"), () => {
+      ["never half an upgrade: the system's update first", () => scene.says("Update the system first: newer versions are out.") && scene.button("Open Software update"), () => {
         var said = scene.all(item => String(item.text).startsWith("Update the system first"))[0]
         scene.check(Util.contrast(said.color, Commons.Color.background) >= 4.5, "in a red that reads on any theme")
       }],
@@ -73,9 +73,9 @@ ShellRoot {
       // A computer without Flatpak, or a list of the repositories' apps.
       ["", () => true, () => scene.sh("echo '{\"flatpak\":[],\"missing\":[\"flatpak\",\"list\"]}' >\"$HOME/installed.json\"")],
       ["", () => scene.ran, () => store.open("{}")],
-      ["what is missing can be set up", () => scene.says("Set up the App Center") && scene.button("Set Up"), null],
+      ["what is missing can be set up", () => scene.says("Set up the App Center") && scene.button("Set up"), null],
       scene.picture("setup"),
-      ["", () => true, () => scene.press("Set Up")],
+      ["", () => true, () => scene.press("Set up")],
       ["with one click", () => scene.called("nova-apps-job setup") && scene.says("Downloading 30%"), () => store.run(["sh", "-c", "echo 'nova: no room left' >&2; exit 1"])],
       ["a command that fails is heard of", () => store.failure !== "" && scene.button("Dismiss"), () => scene.press("Dismiss")],
       ["", () => store.failure === "", null]

@@ -10,7 +10,7 @@
 pkgname=nova-wallpapers
 pkgver=0
 pkgrel=1
-pkgdesc="Nova's wallpapers, drawn in the colours of each of its themes"
+pkgdesc="Nova's wallpapers, drawn in the colors of each of its themes"
 arch=(any)
 url='https://github.com/Andre-cmd-rgb/nova'
 license=(MIT)

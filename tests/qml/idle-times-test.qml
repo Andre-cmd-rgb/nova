@@ -36,7 +36,7 @@ ShellRoot {
     check(IdleTimes.sleep({ sleepOnBattery: 300 }, true) === 300 && IdleTimes.sleep({ sleepOnBattery: 0 }, true) === 0
       && IdleTimes.sleep({ sleepOnBattery: 300 }, false) === 0, "or after the time set, 0 for never, and never plugged in")
 
-    // Settings → Lock Screen: the times on offer, and the one set among them
+    // Settings → Lock screen: the times on offer, and the one set among them
     // whatever it is.
     const values = options => options.map(o => o.value).join(" ")
     check(values(IdleTimes.choices([1, 2, 5, 10], 300)) === "1 2 5 10 never" && IdleTimes.chosen(300) === "5",

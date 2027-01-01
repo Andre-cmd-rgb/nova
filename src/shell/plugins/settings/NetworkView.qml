@@ -3,7 +3,6 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 
 // The connection the computer is online through, Wi-Fi or a cable
@@ -100,7 +99,7 @@ Section {
     stderr: StdioCollector { id: complaint }
     onExited: code => {
       if (code === 0) root.provider = command[1]
-      else if (root.next.length === 0) root.trouble = Util.failureText(complaint.text, "DNS could not be changed.")
+      else if (root.next.length === 0) root.trouble = Util.failureText(complaint.text, "DNS could not be changed. Try again.")
     }
     onRunningChanged: if (!running) Qt.callLater(root.apply)
   }
@@ -136,17 +135,17 @@ Section {
   }
   footer: Failure { text: root.trouble }
 
-  SettingsSheet {
+  Sheet {
     id: sheet
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: "DNS servers"
+    first: field
     readonly property var servers: field.text.trim().split(/[\s,]+/).filter(Boolean)
 
     function open() {
       field.text = root.provider === "Custom" ? root.link.dns || "" : ""
       opened = true
-      field.forceActiveFocus()
     }
     function save() {
       if (!saving.enabled) return
@@ -154,40 +153,28 @@ Section {
       root.set("Custom", servers)
     }
     onCanceled: opened = false
+    onAccepted: save()
 
-    Text {
-      width: parent.width
-      text: "DNS Servers"
-      textFormat: Text.PlainText
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
     TextField {
       id: field
       width: parent.width
       placeholderText: "1.1.1.1 2606:4700:4700::1111"
       Accessible.name: "DNS servers"
-      onAccepted: sheet.save()
     }
     Caption {
       width: parent.width
       text: sheet.servers.length > 4 ? "Four at most." : "One to four addresses, with a space between."
     }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false }
+    actions: [
+      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: sheet.opened = false },
       Button {
         id: saving
         text: "Save"
-        bordered: true
-        selected: true
+        primary: true
         tabStop: true
         enabled: sheet.servers.length >= 1 && sheet.servers.length <= 4 && sheet.servers.every(one => /^[0-9a-f.:]+$/i.test(one))
-        opacity: enabled ? 1 : 0.5
         onClicked: sheet.save()
       }
-    }
+    ]
   }
 }

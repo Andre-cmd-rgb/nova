@@ -291,6 +291,7 @@ Item {
 
     PanelWindow {
       id: cardWindow
+      contentItem { x: Style.nudge; y: Style.nudge }
       anchors { top: true; bottom: true; left: true; right: true }
       color: "transparent"
       WlrLayershell.namespace: root.windowName + (root.unseen ? "-unseen" : "")
@@ -644,7 +645,7 @@ Item {
               }
             }
 
-            // The one Return gives is filled.
+            // The one Return gives is the main one.
             Row {
               id: answers
               readonly property bool no: cancelButton.activeFocus || root.unpicked || (root.held && !root.sure)
@@ -653,7 +654,7 @@ Item {
 
               Answer {
                 id: cancelButton
-                selected: answers.no
+                primary: answers.no
                 text: root.ask?.cancel ?? ""
                 Keys.forwardTo: [keys]
                 onClicked: root.cancel()
@@ -662,8 +663,7 @@ Item {
                 id: acceptButton
                 visible: text !== ""
                 enabled: !root.held && !root.checking && !root.unpicked
-                opacity: enabled ? 1 : 0.5
-                selected: !answers.no
+                primary: !answers.no
                 text: root.ask?.accept ?? ""
                 Keys.forwardTo: [keys]
                 onClicked: root.answer()

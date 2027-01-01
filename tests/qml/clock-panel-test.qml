@@ -3,6 +3,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import Quickshell.Io
+import qs.Commons as Commons
 import "lib"
 import "plugins/panels/clock" as Clock
 
@@ -76,7 +77,7 @@ ShellRoot {
   function run() {
     clock = made.createObject(stage)
     check("the bar shows a label", clock.label.length > 0, true)
-    // The 24-hour switch of Settings → Date & Time writes the format; the
+    // The 24-hour switch of Settings → Date & time writes the format; the
     // label follows it at once.
     clock.moveTo(new Date(2026, 11, 3, 22, 40))
     clock.settings = { id: "nova.clock", format: "dddd HH:mm" }
@@ -108,6 +109,9 @@ ShellRoot {
     check("opened: the bar knows it is the panel open", test.fakeBar.popup === clock, true)
     const sheet = surfaceOf(clock).keys
     check("it opens on today's month", sheet.onToday, true)
+    const today = find(sheet, item => item.modelData !== undefined && item.modelData.today === true)
+    const number = find(today, item => item.text === String(new Date().getDate()))
+    check("today's number is in the accent, as in the calendar", Qt.colorEqual(number.parent.color, Commons.Color.accent), true)
     sheet.choose("2026-12-31")
     sheet.stepped(1, 0)
     check("Right goes to the next day, and the month with it", [sheet.chosen, sheet.shownAt], ["2027-01-01", { year: 2027, month: 0 }])

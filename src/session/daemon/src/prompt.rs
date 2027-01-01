@@ -515,7 +515,7 @@ mod tests {
     fn passphrase_ask() -> Ask {
         let mut ask = Ask::new(Glyph::Drive, "“Samsung T7” is encrypted");
         ask.fields
-            .push(Field::secret("passphrase", "Enter passphrase"));
+            .push(Field::secret("passphrase", "Enter password"));
         ask.accept = "Unlock".into();
         ask
     }
@@ -549,7 +549,7 @@ mod tests {
     // In a field Return answers yes, whatever the person was typing.
     #[test]
     fn a_question_that_grants_an_app_something_has_no_fields() {
-        let mut ask = Ask::new(Glyph::Share, "Share Screen");
+        let mut ask = Ask::new(Glyph::Share, "Share screen");
         ask.accept = "Share".into();
         ask.fields.push(Field::plain("user", "User name", "ada"));
         let fields = |ask: &Ask| {

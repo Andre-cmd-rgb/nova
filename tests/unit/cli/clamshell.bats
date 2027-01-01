@@ -169,7 +169,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   displays "$(display eDP-1 2 on)"
   run nova-hyprland-monitor-internal off
   [ "$status" -eq 1 ]
-  grep -qF "nova-notification-send -g 󰍹 Can't disable the only active display" "$CALLS"
+  grep -qF "nova-notification-send -g 󰍹 The laptop's display stays on: no other is" "$CALLS"
   displays "$(display eDP-1 2 on)" "$(display DP-2 1 on)"
   run nova-hyprland-monitor-internal off
   [ "$status" -eq 0 ]
@@ -187,7 +187,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   [ "$(cat "$toggles/internal-monitor-disable.lua")" = "$panel_rule" ]
   run nova-hyprland-monitor-internal toggle
   [ ! -e "$toggles/internal-monitor-disable.lua" ]
-  grep -qF "Laptop display enabled" "$CALLS"
+  grep -qF "Laptop display on" "$CALLS"
   write_file "$toggles/internal-monitor-mirror.lua" $'x\n'
   : >"$CALLS"
   run nova-hyprland-monitor-internal off
@@ -200,7 +200,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable", monitor = "eDP-1" })' ]
   displays "$(display DP-2 1 on)" "$(display HDMI-A-1 1 on)"
   run nova-hyprland-monitor-internal off
   [ "$status" -eq 1 ]
-  grep -qF "nova-notification-send -g 󰍹 No laptop display found" "$CALLS"
+  grep -qF "nova-notification-send -g 󰍹 This computer has no display of its own" "$CALLS"
 }
 
 @test "internal recover: the panel back only when it was off by hand and nothing else is on" {
@@ -228,7 +228,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   [ "$status" -eq 0 ]
   [ "$(cat "$toggles/internal-monitor-mirror.lua")" = 'hl.monitor({ output = "DP-2", mode = "preferred", position = "auto", scale = 1, mirror = "eDP-1" })' ]
   [ "$(grep -c '^hyprctl reload' "$CALLS")" -eq 1 ]
-  grep -qF "Mirroring enabled (DP-2)" "$CALLS"
+  grep -qF "The displays show the same" "$CALLS"
   # A panel turned off by hand comes on with it: it has to be there to mirror.
   rm "$toggles/internal-monitor-mirror.lua"
   write_file "$toggles/internal-monitor-disable.lua" "$panel_rule"$'\n'
@@ -236,7 +236,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   [ ! -e "$toggles/internal-monitor-disable.lua" ]
   run nova-hyprland-monitor-internal-mirror toggle
   [ ! -e "$toggles/internal-monitor-mirror.lua" ]
-  grep -qF "Extended mode restored" "$CALLS"
+  grep -qF "Each display shows its own again" "$CALLS"
 }
 
 @test "mirror: one made in Settings is ended by the key, and there" {
@@ -245,7 +245,7 @@ hyprctl dispatch hl.dsp.dpms({ action = "enable" })' ]
   run nova-hyprland-monitor-internal-mirror toggle
   [ "$status" -eq 0 ]
   [ "$(grep '^nova-monitor' "$CALLS")" = $'nova-monitor set DP-2 mirror off\nnova-monitor keep' ]
-  grep -qF "Extended mode restored" "$CALLS"
+  grep -qF "Each display shows its own again" "$CALLS"
   [ ! -e "$toggles/internal-monitor-mirror.lua" ]
   # Mirrored already, there is nothing to turn on.
   run nova-hyprland-monitor-internal-mirror on

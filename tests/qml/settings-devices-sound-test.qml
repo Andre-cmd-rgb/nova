@@ -57,7 +57,7 @@ ShellRoot {
 
   function silent() {
     test.same(test.labels(view), ["Sound is not running"], "without PipeWire, the page says so, and not to plug in speakers")
-    test.button(view, "Restart Sound").clicked()
+    test.button(view, "Restart sound").clicked()
     test.same(sent, ["nova-restart-audio"], "and restarts it")
     view.answers = true
     view.nodes = [music, game]

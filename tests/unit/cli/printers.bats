@@ -130,7 +130,7 @@ two_printers() {
   run --separate-stderr "$helper" list
   [ "$status" -eq 1 ]
   [ -z "$output" ]
-  [[ $stderr == *"CUPS cannot be reached"* ]]
+  [[ $stderr == *"the print service (CUPS) does not answer"* ]]
 }
 
 # ipptool as it is from CUPS 2.4.21 on: an address with a socket in it is none,

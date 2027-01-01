@@ -41,7 +41,7 @@ eval nova.displays.rescale(4.0)' ]
   for scale in 0.5 4.5 10 abc 1,5 -2 '1) os.exit('; do
     run nova-hyprland-monitor-scaling "$scale"
     [ "$status" -eq 2 ]
-    [ "$output" = "Usage: nova-hyprland-monitor-scaling [up|down|SCALE]" ]
+    [ "$output" = "Usage: nova hyprland monitor scaling [up|down|SCALE]" ]
   done
   [ ! -s "$CALLS" ]
 }
