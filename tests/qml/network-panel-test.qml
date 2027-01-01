@@ -299,6 +299,11 @@ ShellRoot {
           field("Password").text = "the right one\n"
           press(Qt.Key_Return)
           check("tried at once", asked[1], "connect with the right one " + next.name)
+          // The try before it ends only now.
+          next.state = ConnectionState.Disconnected
+          next.connectionFailed(ConnectionFailReason.WifiAuthTimeout)
+          next.state = ConnectionState.Connecting
+          check("and not taken for the one before", [row(next.name).status, row(next.name).failed], ["Connecting…", false])
           next.state = ConnectionState.Connected
           home.state = ConnectionState.Disconnected
           when(() => row(next.name).status === "Connected" && field("Password") === null, "it is joined, and the prompt gone", go)

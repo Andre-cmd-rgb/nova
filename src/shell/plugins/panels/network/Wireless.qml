@@ -159,6 +159,7 @@ Scope {
   function _end() {
     patience.stop()
     quiet.stop()
+    _reason = undefined
     doing = null
   }
 
@@ -330,6 +331,9 @@ Scope {
   readonly property var subject: doing && doing.ssid !== "" ? named(doing.ssid) : null
   onSubjectChanged: _settle()
 
+  // Why it failed, as far as is known, while <quiet> waits for more.
+  property var _reason: undefined
+
   function _settle() {
     if (!doing) return
     const network = subject
@@ -364,17 +368,28 @@ Scope {
 
   Connections {
     target: wifi.subject
-    function onConnectionFailed(reason) { wifi._failed(reason) }
+    function onConnectionFailed(reason) {
+      if (!wifi.doing || wifi.doing.script || wifi.doing.verb !== "connect") return
+      wifi._reason = reason
+      quiet.restart()
+    }
     function onConnectedChanged() { wifi._settle() }
     function onKnownChanged() { wifi._settle() }
-    function onStateChanged() { wifi._settle() }
+    function onStateChanged() {
+      // It goes on: what failed was the try before this one.
+      if (wifi.subject && wifi.subject.state === ConnectionState.Connecting) {
+        wifi._reason = undefined
+        quiet.stop()
+      }
+      wifi._settle()
+    }
     function onStateChangingChanged() { wifi._settle() }
   }
 
   Timer {
     id: quiet
     interval: 300
-    onTriggered: wifi._failed(undefined)
+    onTriggered: wifi._failed(wifi._reason)
   }
 
   // NetworkManager that never answers; while it is at it, it is waited for.
