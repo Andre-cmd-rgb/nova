@@ -1,10 +1,9 @@
 #!/usr/bin/env bats
 
-# nova-system-sleep and nova-system-logout: a sleep the user asks for goes
-# past what apps hold, as on macOS, and an update's, and stops only for
-# logind's sleep lock and another user's block-weak one, said; an app holding the session's end off is said, and nothing else
-# happens, but for log out's button that goes on anyway; with nothing held,
-# they go on. logind, systemd, the notifications and the windows are stubs.
+# nova-system-sleep and nova-system-logout: a sleep waits for the lock, goes
+# past what apps hold, and stops, saying so, for what logind would refuse it
+# for; a log out says which apps hold the session's end off, with a button that
+# goes on anyway.
 
 load ../test_helper
 
@@ -16,6 +15,7 @@ setup() {
   echo '{"type":"a(ssssuu)","data":[[]]}' >"$SCRATCH/inhibitors"
   stub busctl 'cat "$SCRATCH/inhibitors"'
   stub systemctl
+  stub nova-system-sleep-lock
   stub nova-notification-send
   stub nova-osd
   stub nova-hyprland-window-close-all
@@ -36,8 +36,22 @@ bin() { "$REPO_ROOT/src/cli/bin/$1" "${@:2}"; }
 @test "nothing holding sleep off, the computer sleeps" {
   run bin nova-system-sleep
   [ "$status" -eq 0 ]
-  grep -qx "systemctl sleep" "$CALLS"
+  # Locked first.
+  [ "$(tail -n 2 "$CALLS")" = "nova-system-sleep-lock 20
+systemctl sleep" ]
   fails grep -q nova-notification-send "$CALLS"
+  run bin nova-system-sleep hibernate
+  [ "$(tail -n 1 "$CALLS")" = "systemctl hibernate" ]
+  run bin nova-system-sleep now
+  [ "$status" -eq 2 ]
+}
+
+@test "a screen that cannot be locked keeps the computer awake, and says so" {
+  stub nova-system-sleep-lock 'exit 1'
+  run bin nova-system-sleep
+  [ "$status" -eq 1 ]
+  grep -q "^nova-notification-send .*The computer stays awake" "$CALLS"
+  fails grep -q systemctl "$CALLS"
 }
 
 @test "an app holding sleep off through the portal does not stop a sleep the user asks for" {

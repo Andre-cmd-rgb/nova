@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -37,7 +37,7 @@ use nova_sd::{Bus, Deferred, Error, Interface, Message, Slot, Value};
 use crate::common::{
     Context, FolderWatch, Waker, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MOVED_FROM, IN_MOVED_TO,
 };
-use crate::prompt::{Ask, Dialog, Ender, Field, Glyph};
+use crate::prompt::{Ask, Dialog, Field, Glyph, Hold};
 use crate::say;
 
 pub const DUTY: &str = "bluetooth-pairing";
@@ -151,14 +151,6 @@ impl Question {
     }
 }
 
-/// A question on the card: the hold on it, and whether the duty ended it
-/// (BlueZ called it off, the pairing is over), not the person.
-#[derive(Default)]
-struct Asking {
-    ender: Option<Ender>,
-    ended: bool,
-}
-
 /// How a question went, for the duty to answer BlueZ with.
 struct Outcome {
     call: u64,
@@ -171,19 +163,15 @@ struct Outcome {
 /// The answer to <question>, from the card; an error for no.
 fn answer_on_card(
     ctx: &Context,
-    asking: &Mutex<Asking>,
+    asking: &Hold,
     name: &str,
     question: &Question,
 ) -> Result<Vec<Value>, ()> {
     let mut dialog = Dialog::open(ctx, &question.ask(name))
         .inspect_err(|e| say!(DUTY, "no card to ask on ({e})"))
         .map_err(|_| ())?;
-    {
-        let mut asking = asking.lock().map_err(|_| ())?;
-        if asking.ended {
-            return Err(());
-        }
-        asking.ender = dialog.ender().ok();
+    if asking.ended(Some(&dialog)) {
+        return Err(());
     }
     loop {
         let typed = dialog.answer().ok_or(())?;
@@ -322,7 +310,8 @@ struct Agent<'a> {
     expired: Option<String>,
     /// The calls kept for the card's answer, by number.
     kept: HashMap<u64, Deferred>,
-    asking: Arc<Mutex<Asking>>,
+    /// The hold on the last question's card.
+    asking: Arc<Hold>,
     outcomes: Sender<Outcome>,
     waker: Arc<Waker>,
 }
@@ -385,7 +374,7 @@ impl Agent<'_> {
     }
 
     fn let_go(&mut self) {
-        self.end_question();
+        self.asking.end();
         for (_, kept) in self.kept.drain() {
             let _ = kept.reply(Err(Error::bus(CANCELED, "the pairing is over")));
         }
@@ -408,17 +397,6 @@ impl Agent<'_> {
         self.since = None;
     }
 
-    /// The card's question, ended by the duty: it goes, and its answer is
-    /// none.
-    fn end_question(&mut self) {
-        if let Ok(mut asking) = self.asking.lock() {
-            asking.ended = true;
-            if let Some(ender) = asking.ender.take() {
-                ender.end();
-            }
-        }
-    }
-
     /// The pairing took too long: let go, and not asked for again for this
     /// device until the switch changes.
     fn expire(&mut self) {
@@ -439,8 +417,8 @@ impl Agent<'_> {
                     self.kept.insert(call, kept);
                 }
                 // One question at a time: a new one ends the last.
-                self.end_question();
-                self.asking = Arc::new(Mutex::new(Asking::default()));
+                self.asking.end();
+                self.asking = Arc::new(Hold::default());
                 let name = self.name(&device);
                 let (ctx, asking, outcomes, waker) = (
                     self.ctx.clone(),
@@ -452,7 +430,7 @@ impl Agent<'_> {
                     .name("pairing-ask".into())
                     .spawn(move || {
                         let answer = answer_on_card(&ctx, &asking, &name, &question);
-                        if asking.lock().map_or(true, |a| a.ended) {
+                        if asking.ended(None) {
                             return;
                         }
                         if outcomes
@@ -472,12 +450,12 @@ impl Agent<'_> {
             }
             // The question is over before its answer: BlueZ waits for none.
             Call::Cancel => {
-                self.end_question();
+                self.asking.end();
                 self.kept.clear();
                 self.shared.borrow_mut().shown = None;
             }
             Call::Release => {
-                self.end_question();
+                self.asking.end();
                 self.kept.clear();
                 self.shared.borrow_mut().picked = None;
                 self.slot = None;
@@ -599,7 +577,7 @@ pub fn run(ctx: &Context) -> Result<(), String> {
         say!(DUTY, "not in a Hyprland session: no pairing asked for here");
         return Ok(());
     }
-    let bus = Bus::system().map_err(|e| e.to_string())?;
+    let bus = ctx.system_bus().map_err(|e| e.to_string())?;
     serve(&bus, ctx)
 }
 
@@ -612,6 +590,7 @@ mod tests {
     use nova_sd::testing::{scratch, PrivateBus};
     use nova_sd::Handler;
     use std::any::Any;
+    use std::sync::Mutex;
 
     const PIXEL: &str = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_01";
     const OTHER: &str = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02";

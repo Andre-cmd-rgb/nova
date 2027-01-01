@@ -34,7 +34,7 @@ use crate::common::{
     remove, write_atomically, Context, FolderWatch, IN_ATTRIB, IN_CLOSE_NOWRITE, IN_CLOSE_WRITE,
     IN_CREATE, IN_DELETE, IN_MOVED_TO, IN_OPEN,
 };
-use crate::{crash, say, trayquit};
+use crate::{apps, say};
 
 pub const DUTY: &str = "camera-watch";
 
@@ -50,10 +50,6 @@ const FOR_OTHERS: [&str; 2] = ["pipewire", "wireplumber"];
 const SETTLE: Duration = Duration::from_millis(150);
 /// And at most, while they keep coming.
 const SETTLE_AT_MOST: Duration = Duration::from_secs(1);
-
-extern "C" {
-    fn getuid() -> u32;
-}
 
 /// Whether <name>, in /dev, is a camera's device: video<N>.
 pub fn is_camera(name: &str) -> bool {
@@ -109,48 +105,37 @@ pub struct App {
     pub pids: Vec<u32>,
 }
 
-/// The id of the desktop entry of the app <pid> under <proc> is. A process
-/// in a Flatpak's sandbox is the Flatpak's, by the id its scope is named for
-/// (Flatpak's entries are named for it), whatever the process calls itself:
-/// one named google-chrome there is not Chrome. Another is the app its
-/// command names (crash::entry_of: firefox, obs's StartupWMClass), which is
-/// right also for a program started from a terminal, whose unit is the
-/// terminal's; else the one of the app its unit is named for (a browser's
-/// helper process, chrome, in nova-launch's scope for
-/// google-chrome-stable), but for a terminal's, whose programs are not it.
-pub fn entry_of_process(proc: &Path, pid: u32, uid: u32, folders: &[PathBuf]) -> Option<String> {
-    let place = trayquit::read_proc(proc, pid).and_then(|p| trayquit::place(&p.cgroup, uid));
-    if let Some(id) = place.as_ref().and_then(trayquit::flatpak_app) {
-        return Some(id);
+/// The id of the desktop entry of the app <pid> under <proc> is. A Flatpak's
+/// process is the Flatpak's, whatever it calls itself. Another is the app its
+/// command names, which is right for a program started in a terminal too;
+/// else the one its unit is named for (chrome, a browser's helper), but for a
+/// terminal's, whose programs are not it.
+pub fn entry_of_process(proc: &Path, pid: u32, folders: &[PathBuf]) -> Option<String> {
+    let unit = apps::cgroup_of(proc, pid).and_then(|c| apps::unit_of(&c));
+    if let Some(unit) = unit.as_ref().filter(|u| u.flatpak) {
+        return Some(unit.app.clone());
     }
-    let file = trayquit::command_of(proc, pid)
-        .and_then(|command| crash::entry_of(&command, folders))
+    let file = apps::command_of(proc, pid)
+        .and_then(|command| apps::entry_of(&command, folders))
         .or_else(|| {
-            let place = place?;
-            let app = trayquit::app_of(&place, folders)?;
-            // A terminal's unit holds what was started from it, which is
-            // not the terminal: a program there with no entry is no app's.
-            if trayquit::is_terminal(&app, folders) {
-                return None;
-            }
-            trayquit::app_entry(&app, folders)
+            apps::entry_of_unit(&unit?.app, folders).filter(|file| !apps::is_terminal(file))
         })?;
-    Some(file.file_stem()?.to_string_lossy().into_owned())
+    Some(apps::id(&file))
 }
 
 /// The apps <pids> under <proc> are, PipeWire's own left out and a process
 /// gone meanwhile with them: the processes of one entry together, and of one
 /// command where they have no entry.
-pub fn apps(proc: &Path, pids: &[u32], uid: u32, folders: &[PathBuf]) -> Vec<App> {
+pub fn filming(proc: &Path, pids: &[u32], folders: &[PathBuf]) -> Vec<App> {
     let mut out: Vec<App> = Vec::new();
     for &pid in pids {
-        let Some(command) = trayquit::command_of(proc, pid) else {
+        let Some(command) = apps::command_of(proc, pid) else {
             continue;
         };
         if FOR_OTHERS.contains(&command.as_str()) {
             continue;
         }
-        let entry = entry_of_process(proc, pid, uid, folders).unwrap_or_default();
+        let entry = entry_of_process(proc, pid, folders).unwrap_or_default();
         let same = |app: &&mut App| {
             if entry.is_empty() {
                 app.entry.is_empty() && app.command == command
@@ -189,9 +174,9 @@ pub fn heard<S: AsRef<str>>(names: &[S]) -> Heard {
     }
 }
 
-/// The file's text for <apps>: a JSON list, one line.
-pub fn text(apps: &[App]) -> String {
-    let items: Vec<String> = apps
+/// The file's text for <filming>: a JSON list, one line.
+pub fn text(filming: &[App]) -> String {
+    let items: Vec<String> = filming
         .iter()
         .map(|app| {
             let pids: Vec<String> = app.pids.iter().map(u32::to_string).collect();
@@ -212,8 +197,6 @@ pub fn text(apps: &[App]) -> String {
 pub fn watch(ctx: &Context, dev: &Path, folders: &[PathBuf]) -> Result<(), String> {
     let events = FolderWatch::new(dev, IN_CREATE | IN_DELETE | IN_MOVED_TO | IN_ATTRIB)
         .map_err(|e| format!("could not watch {}: {e}", dev.display()))?;
-    // SAFETY: getuid cannot fail.
-    let uid = unsafe { getuid() };
     let mut devices: Vec<PathBuf> = Vec::new();
     let mut written: Option<String> = None;
     let mut asked = Heard {
@@ -239,12 +222,8 @@ pub fn watch(ctx: &Context, dev: &Path, folders: &[PathBuf]) -> Result<(), Strin
             }
         }
         if asked.look {
-            let now = text(&apps(
-                &ctx.proc,
-                &holders(&ctx.proc, &devices),
-                uid,
-                folders,
-            ));
+            let pids = holders(&ctx.proc, &devices);
+            let now = text(&filming(&ctx.proc, &pids, folders));
             if written.as_deref() != Some(now.as_str()) {
                 match ctx
                     .runtime_dir()
@@ -277,7 +256,8 @@ pub fn watch(ctx: &Context, dev: &Path, folders: &[PathBuf]) -> Result<(), Strin
 }
 
 pub fn run(ctx: &Context) -> Result<(), String> {
-    watch(ctx, Path::new("/dev"), &trayquit::entry_folders())
+    let folders = apps::folders(&apps::data_dirs());
+    watch(ctx, Path::new("/dev"), &folders)
 }
 
 /// Takes the file away, as the daemon stops: nobody is said to hold a
@@ -293,35 +273,14 @@ mod tests {
     use nova_sd::testing::scratch;
     use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
 
-    const UID: u32 = 1000;
     const APPS: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice";
 
     /// One process in a stand-in /proc at <root>, holding <files> open.
     fn process(root: &Path, pid: u32, cgroup: &str, command: &str, files: &[&Path]) {
         let dir = root.join(pid.to_string());
         fs::create_dir_all(dir.join("fd")).unwrap();
-        let comm: String = command
-            .rsplit('/')
-            .next()
-            .unwrap()
-            .chars()
-            .take(15)
-            .collect();
-        fs::write(
-            dir.join("stat"),
-            format!(
-                "{pid} ({comm}) S 1 {pid} {pid} 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 100 0 0\n"
-            ),
-        )
-        .unwrap();
-        fs::write(
-            dir.join("status"),
-            format!("Name:\t{comm}\nUid:\t{UID}\t{UID}\t{UID}\t{UID}\n"),
-        )
-        .unwrap();
         fs::write(dir.join("cgroup"), format!("0::{cgroup}\n")).unwrap();
         fs::write(dir.join("cmdline"), format!("{command}\0--type=utility\0")).unwrap();
-        fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
         symlink("/dev/null", dir.join("fd/0")).unwrap();
         for (n, file) in files.iter().enumerate() {
             symlink(file, dir.join("fd").join((n + 10).to_string())).unwrap();
@@ -503,7 +462,7 @@ mod tests {
 
         let pids = holders(&proc, &[video0.clone(), video2.clone()]);
         assert_eq!(pids, vec![900, 901, 4242, 4250, 5000, 6000, 7000]);
-        let found = apps(&proc, &pids, UID, &folders);
+        let found = filming(&proc, &pids, &folders);
         let app = |entry: &str, command: &str, pids: &[u32]| App {
             entry: entry.into(),
             command: command.into(),
@@ -525,7 +484,7 @@ mod tests {
         assert_eq!(text(&[]), "[]\n");
         // A process gone between the look and the naming is left out.
         fs::remove_dir_all(proc.join("7000")).unwrap();
-        assert_eq!(apps(&proc, &[7000], UID, &folders), vec![]);
+        assert_eq!(filming(&proc, &[7000], &folders), vec![]);
     }
 
     #[test]
@@ -553,7 +512,7 @@ mod tests {
                 &[&video0],
             );
             assert_eq!(
-                entry_of_process(&proc, pid, UID, &folders).as_deref(),
+                entry_of_process(&proc, pid, &folders).as_deref(),
                 Some(id),
                 "{id}"
             );
@@ -570,10 +529,10 @@ mod tests {
             &[&video0],
         );
         assert_eq!(
-            entry_of_process(&proc, 6300, UID, &folders).as_deref(),
+            entry_of_process(&proc, 6300, &folders).as_deref(),
             Some("google-chrome")
         );
-        let found = apps(&proc, &[6100, 6200], UID, &folders);
+        let found = filming(&proc, &[6100, 6200], &folders);
         let entries: Vec<&str> = found.iter().map(|a| a.entry.as_str()).collect();
         assert_eq!(entries, ["org.example.Poser", "org.example.No-Entry"]);
     }

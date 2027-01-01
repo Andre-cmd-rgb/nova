@@ -4,20 +4,13 @@
 # nova:args=[--supported]
 # nova:hidden=true
 
-# logind's own answer: it checks the kernel, the swap space against the size of
-# memory in use, and where the image would go, which is everything
-# `systemctl hibernate` will check before refusing.
-#
-# Plain, as the menu asks: whether hibernating would go ahead now ("yes").
-# With --supported, as nova doctor asks: whether this computer can hibernate
-# at all, which it still can while a program holds sleep off (a download or
-# an agent at work: "inhibited", or "inhibitor-blocked" in logind's newer
-# words) or where hibernating asks for a password ("challenge", and both at
-# once, "challenge-inhibitor-blocked").
-#
-# Exits 3 where logind cannot be asked at all, which is no answer either way
-# (nova-battery-critical-apply then tries to hibernate all the same).
+# logind's own answer, which weighs the kernel, the swap space and where the
+# image would go. Plain: whether hibernating would go ahead now. --supported:
+# whether this computer can at all, which it still can while a program holds
+# sleep off or a password is asked for. 3 where logind cannot be asked.
+
 set -euo pipefail
+
 case $#:${1:-} in
   0:) accept=' "yes" ' ;;
   1:--supported) accept=' "yes" "inhibited" "inhibitor-blocked" "challenge" "challenge-inhibitor-blocked" ' ;;

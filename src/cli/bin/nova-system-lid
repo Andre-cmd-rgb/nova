@@ -1,0 +1,77 @@
+#!/bin/bash
+
+# nova:summary=Do what the laptop's lid calls for: lock and sleep, or turn the panel off and on
+# nova:args=shut | opened | check
+# nova:hidden=true
+
+# nova-sessiond runs this as the lid moves, and holds logind off the lid while
+# Nova's session is the active one. A shut lid:
+#
+#   with another display on   turns the panel off, and work goes on over there
+#   with Caffeine on          turns the panel dark
+#   otherwise                 locks the screen, and the computer sleeps; or runs
+#     on with its panel dark while it is plugged in and set to (nova power lid
+#     lock), or while a program holds the lid (an update)
+#
+# `check` does that again for a lid that is still shut: a display was
+# unplugged, a program let go, the computer woke in a bag.
+
+set -euo pipefail
+
+panel() { # on|off
+  local name
+  name=$(nova-hyprland-monitor-laptop 2>/dev/null) || name=''
+  [[ -z $name ]] || hyprctl dispatch "hl.dsp.dpms({ action = \"$1\", monitor = \"$name\" })" >/dev/null 2>&1 || true
+}
+
+# Whether a program other than Nova holds the lid in logind.
+held() {
+  busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 \
+    org.freedesktop.login1.Manager ListInhibitors 2>/dev/null |
+    jq -e '.data[0] | any((.[0] | split(":") | index("handle-lid-switch")) and .[1] != "Nova")' >/dev/null 2>&1
+}
+
+shut() {
+  nova-hw-laptop-closed || return 0
+  if nova-hw-external-monitors; then
+    nova-hyprland-monitor-clamshell
+    return
+  fi
+  if nova-caffeine armed; then
+    panel off
+    return
+  fi
+  # At once, then the rest of a lock (the keyboard layout, 1Password).
+  timeout --kill-after=0.1s 1s nova-shell lock now >/dev/null 2>&1 || true
+  nova-system-lock >/dev/null 2>&1 9>&- || true
+  # Never asleep unlocked: a shell that is starting again gets the time.
+  until nova-system-sleep-lock 30; do
+    nova-hw-laptop-closed || return 0
+  done
+  if held || { [[ $(nova-power-lid) == lock ]] && systemd-ac-power; }; then
+    panel off
+  elif nova-hw-laptop-closed; then
+    nova-system-sleep 9>&- || panel off
+  fi
+}
+
+opened() {
+  panel on
+  nova-hyprland-monitor-clamshell >/dev/null 2>&1 || true
+  # No key lit the panel, so the lock counts its time to dark from here.
+  nova-shell -q lock wake >/dev/null 2>&1 || true
+}
+
+# One at a time, in the order the lid moved.
+mkdir -p "$XDG_RUNTIME_DIR/nova"
+exec 9>"$XDG_RUNTIME_DIR/nova/lid.lock"
+flock 9
+
+case ${1:-} in
+  shut | check) shut ;;
+  opened) opened ;;
+  *)
+    echo "Usage: nova-system-lid shut | opened | check" >&2
+    exit 2
+    ;;
+esac

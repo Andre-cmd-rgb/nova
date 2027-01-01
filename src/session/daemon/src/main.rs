@@ -1,30 +1,26 @@
-// nova-sessiond: what the session watches for as long as it runs, in one
-// small process.
+// nova-sessiond: what the session watches for as long as it runs, in one small
+// process. Each duty is a thread, asleep in poll() until D-Bus, the journal,
+// Hyprland or a file has something for it, so that at rest nothing here runs
+// (tests/quiet.rs):
 //
-// Each of these was a program of its own, Python or bash, most with programs
-// of their own under them (gdbus monitor, journalctl, jq, socat, sed,
-// systemd-inhibit, sleep), about 67 MB between them, for what is mostly
-// waiting. Here each is a duty on a thread of its own, asleep in poll() until
-// D-Bus, the journal or Hyprland has something for it:
-//
-//   idle-inhibitors  org.freedesktop.ScreenSaver for the apps that keep the screen on
-//   sleep-lock       the lock before sleep, under logind's delay inhibitor, and logind's Lock
-//   clock-watch      the shell told when the wall clock moved: a wake, a clock set, a new time zone
-//   crash-watch      "… quit unexpectedly", with Reopen, for an app a crash took away
-//   display-watch    the clamshell passes and the X11 scale as displays come and go
-//   automount        removable drives mounted, while somebody has unlocked
-//   bluetooth-pairing  the questions of a pairing the user picked, on the shell's card
-//   printing         a printer out of paper or jammed, and a held job's password on the card, while jobs are queued
-//   batch-jobs       builds, compilers and encodes move behind the apps while something waits for a CPU
-//   camera-watch     which apps hold a camera, for the shell's privacy indicator
-//   file-chooser     the desktop portal: files to open and save, Set as Background, what apps hold off
+//   idle-inhibitors    org.freedesktop.ScreenSaver, for the apps that keep the screen on
+//   sleep-lock         the lock before sleep, the lid and the power button, logind's Lock
+//   clock-watch        the shell told of a wake, a clock that was set, a new time zone
+//   crash-watch        "… quit unexpectedly", with Reopen, for an app a crash took away
+//   display-watch      the panel and the X11 scale, as displays come and go
+//   automount          removable drives mounted, while somebody has unlocked
+//   bluetooth-pairing  the questions of a pairing, on the shell's card
+//   network-password   a network that connects by itself and lacks its password
+//   printing           a printer out of paper, a held job's password, while jobs are queued
+//   keyring-prompts    the keyring's, gpg's and ssh's questions, on the card
+//   file-chooser       the desktop portal: files to open and save, Set as Background, Inhibit
+//   camera-watch       which apps hold a camera, for the shell's privacy indicator
 //
 // A duty that fails says why and starts again after a pause, longer each time
-// in a row; the others go on meanwhile. One with nothing to do here (no
-// Hyprland) ends, and the rest go on. nova-sessiond.service runs it.
+// in a row; the others go on. nova-sessiond.service runs it.
 
+mod apps;
 mod automount;
-mod batch;
 mod bluetooth;
 mod camera;
 mod clock;
@@ -37,19 +33,17 @@ mod hypr;
 mod idle;
 mod inhibit;
 mod keyring;
-// What a picture is, as nova-theme holds one to before it copies it, and what
-// of a name shows as itself: the same file, so that no card asks about a
-// picture it would refuse, and the card and a copy's name show a name alike.
+// What nova-theme takes for a picture, and which characters show as
+// themselves: its own file, so that the two agree.
 #[path = "../../../theme/src/kind.rs"]
 mod kind;
-mod pinentry;
+mod network;
 mod printing;
 mod prompt;
 mod share;
 mod sleep;
 #[cfg(test)]
 mod testing;
-mod trayquit;
 mod wallpaper;
 
 use std::ffi::c_int;
@@ -68,10 +62,10 @@ const DUTIES: [(&str, Duty); 12] = [
     (displays::DUTY, displays::run),
     (automount::DUTY, automount::run),
     (bluetooth::DUTY, bluetooth::run),
+    (network::DUTY, network::run),
     (printing::DUTY, printing::run),
     (keyring::DUTY, keyring::run),
     (filechooser::DUTY, filechooser::run),
-    (batch::DUTY, batch::run),
     (camera::DUTY, camera::run),
 ];
 
@@ -107,41 +101,15 @@ const SIG_BLOCK: c_int = 0;
 const SIGINT: c_int = 2;
 const SIGTERM: c_int = 15;
 
-/// xdg-desktop-portal-hyprland asks Nova's card what to share once
-/// ~/.config/hypr/xdph.conf says so: an account made before Nova did has none
-/// yet. xdph reads it when it starts.
-fn provide_share_picker() {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|c| !c.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
-    if let Some(config) = config {
-        match share::provide_config(&config) {
-            Ok(true) => say!("share", "wrote {}/hypr/xdph.conf", config.display()),
-            Ok(false) => {}
-            Err(e) => say!(
-                "share",
-                "could not write {}/hypr/xdph.conf: {e}",
-                config.display()
-            ),
-        }
-    }
-}
-
 fn main() {
-    // The same program answers for gpg-agent, for the screen-sharing portal,
-    // for mobile-data's SIM PIN, for a tray icon's Quit and for the file
-    // picker Nova's own programs open, under other names:
-    // one copy of the card's and the bus's code, and no program more to keep
-    // in memory.
+    // The same program is the screen-sharing portal's picker and the file
+    // picker of Nova's own programs, under other names: the card's code once.
     let called = std::env::args_os()
         .next()
         .map(std::path::PathBuf::from)
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
     match called.as_deref() {
-        Some("nova-pinentry") => std::process::exit(pinentry::main()),
         Some("nova-share-picker") => std::process::exit(share::main()),
-        Some("nova-tray-quit") => std::process::exit(trayquit::main()),
         Some("nova-file-picker") => std::process::exit(filechooser::main()),
         _ => {}
     }
@@ -152,7 +120,6 @@ fn main() {
             std::process::exit(1);
         }
     };
-    provide_share_picker();
     let mut stopping = SigSet([0; 16]);
     // SAFETY: a sigset_t-sized buffer, filled and used by the C library only.
     unsafe {

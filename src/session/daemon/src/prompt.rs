@@ -1,15 +1,15 @@
 //! Nova's own dialogs, for what a duty needs from the person at the
 //! computer: an encrypted drive's passphrase, a Bluetooth pairing's code, a
-//! printer's user name and password. The shell asks, on a card like the one it asks the
+//! network's password. The shell asks, on the card it asks the
 //! administrator's password on (its prompts plugin), and listens for the
 //! duties on $XDG_RUNTIME_DIR/nova/prompts.sock, in the user's own private
 //! runtime folder.
 //!
 //! One connection is one dialog, a line of JSON each way at a time:
 //!
-//!   duty   {"type":"ask","glyph":…,"title":…,"text":…,"code":…,
+//!   duty   {"type":"ask","glyph":…,"title":…,"text":…,"code":…,"from":…,
 //!           "fields":[{"id":…,"label":…,"secret":…,"value":…}],"accept":…,
-//!           "cancel":…,"alone":…,"grants":…,"choices":[{"id":…,"label":…,
+//!           "cancel":…,"grants":…,"choices":[{"id":…,"label":…,
 //!           "detail":…,"glyph":…,"section":…}],"chosen":…,
 //!           "toggles":[{"id":…,"label":…,"value":…}]}
 //!   shell  {"type":"answer","values":{"<id>":"…"}}, or {"type":"cancel"}
@@ -26,6 +26,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::common::Context;
@@ -42,8 +43,8 @@ const LONGEST: u64 = 64 * 1024;
 pub enum Glyph {
     Drive,
     Bluetooth,
+    Network,
     Printer,
-    Key,
     Keyring,
     Share,
     Picture,
@@ -54,8 +55,8 @@ impl Glyph {
         match self {
             Glyph::Drive => "drive",
             Glyph::Bluetooth => "bluetooth",
+            Glyph::Network => "network",
             Glyph::Printer => "printer",
-            Glyph::Key => "key",
             Glyph::Keyring => "keyring",
             Glyph::Share => "share",
             Glyph::Picture => "picture",
@@ -113,26 +114,23 @@ pub struct Toggle {
     pub value: bool,
 }
 
-/// A question: <title> on the tab above the card; on the card <code> large
-/// (a pairing's digits) and <text> under it, the fields, a list to choose
-/// one of (<chosen> at first, else the first) and the switches. With no
-/// field, the card answers with Cancel (in <cancel>'s words, when given) or
-/// <accept>; <alone>, with <accept> only (a message). <accept> is chosen at
-/// first, but Cancel is where it <grants> an app something (a background, a
-/// look at the screen); such a question has no fields, and any are left out
-/// of its line: there Return must give Cancel, and keys typed in a field
-/// would not hold the card longer (the shell leaves them out too). Nor is it
-/// ever alone: Escape would give its yes.
+/// A question: its <title>, the app it is <from> where one asks, <code>
+/// large (a pairing's digits), <text>, the fields, a list to choose one of
+/// (<chosen> at first, else the first) and the switches. It is answered with
+/// <accept> or Cancel (in <cancel>'s words, when given), or only waits, with
+/// no <accept>. Return gives <accept>, but Cancel where it <grants> an app
+/// something (a background, a look at the screen): such a question has no
+/// fields, and any are left out, as Return there would answer yes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub glyph: Glyph,
+    pub from: String,
     pub title: String,
     pub text: String,
     pub code: String,
     pub fields: Vec<Field>,
     pub accept: String,
     pub cancel: String,
-    pub alone: bool,
     pub grants: bool,
     pub choices: Vec<Choice>,
     pub chosen: String,
@@ -143,13 +141,13 @@ impl Ask {
     pub fn new(glyph: Glyph, title: &str) -> Ask {
         Ask {
             glyph,
+            from: String::new(),
             title: title.to_owned(),
             text: String::new(),
             code: String::new(),
             fields: Vec::new(),
             accept: String::new(),
             cancel: String::new(),
-            alone: false,
             grants: false,
             choices: Vec::new(),
             chosen: String::new(),
@@ -199,15 +197,15 @@ impl Ask {
             })
             .collect();
         format!(
-            r#"{{"type":"ask","glyph":{},"title":{},"text":{},"code":{},"fields":[{}],"accept":{},"cancel":{},"alone":{},"grants":{},"choices":[{}],"chosen":{},"toggles":[{}]}}"#,
+            r#"{{"type":"ask","glyph":{},"title":{},"text":{},"code":{},"from":{},"fields":[{}],"accept":{},"cancel":{},"grants":{},"choices":[{}],"chosen":{},"toggles":[{}]}}"#,
             quote(self.glyph.name()),
             quote(&self.title),
             quote(&self.text),
             quote(&self.code),
+            quote(&self.from),
             fields.join(","),
             quote(&self.accept),
             quote(&self.cancel),
-            self.alone && !self.grants,
             self.grants,
             choices.join(","),
             quote(&self.chosen),
@@ -258,6 +256,31 @@ pub struct Ender(UnixStream);
 impl Ender {
     pub fn end(&self) {
         let _ = self.0.shutdown(Shutdown::Both);
+    }
+}
+
+/// Another thread's hold on a question from before its card is up until
+/// after it: BlueZ calls the pairing off, the drive goes.
+#[derive(Default)]
+pub struct Hold(Mutex<(bool, Option<Ender>)>);
+
+impl Hold {
+    /// The question is over: its card goes, and none comes up for it.
+    pub fn end(&self) {
+        let mut state = self.0.lock().unwrap();
+        state.0 = true;
+        if let Some(card) = state.1.take() {
+            card.end();
+        }
+    }
+
+    /// Whether it was ended; <card> is what ends with it from now. An ended
+    /// one holds no card, whose connection would keep it on the screen.
+    pub fn ended(&self, card: Option<&Dialog>) -> bool {
+        let mut state = self.0.lock().unwrap();
+        let card = card.filter(|_| !state.0);
+        state.1 = card.and_then(|card| card.ender().ok());
+        state.0
     }
 }
 
@@ -323,7 +346,7 @@ impl Dialog {
     }
 
     /// Another question on the same card, from the start: a prompt whose
-    /// asker changed it (gpg asking again with new words).
+    /// asker changed it (the keyring asking again with new words).
     pub fn ask(&mut self, ask: &Ask) -> io::Result<()> {
         self.send(&ask.line())
     }
@@ -447,43 +470,14 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nova_sd::testing::{scratch, Scratch};
     use std::os::unix::net::UnixListener;
     use std::thread;
 
-    fn listener() -> (tempdir::Dir, UnixListener) {
-        let dir = tempdir::Dir::new();
-        let listener = UnixListener::bind(dir.path().join(SOCKET)).unwrap();
+    fn listener() -> (Scratch, UnixListener) {
+        let dir = scratch("prompt");
+        let listener = UnixListener::bind(dir.join(SOCKET)).unwrap();
         (dir, listener)
-    }
-
-    // A scratch folder, gone with the test.
-    mod tempdir {
-        use std::path::{Path, PathBuf};
-
-        pub struct Dir(PathBuf);
-
-        impl Dir {
-            pub fn new() -> Dir {
-                let path = std::env::temp_dir().join(format!(
-                    "nova-prompt-{}-{:?}",
-                    std::process::id(),
-                    std::thread::current().id()
-                ));
-                let _ = std::fs::remove_dir_all(&path);
-                std::fs::create_dir_all(&path).unwrap();
-                Dir(path)
-            }
-
-            pub fn path(&self) -> &Path {
-                &self.0
-            }
-        }
-
-        impl Drop for Dir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
     }
 
     fn passphrase_ask() -> Ask {
@@ -498,7 +492,7 @@ mod tests {
     fn an_ask_is_one_line_of_json_the_shell_reads() {
         let mut ask = passphrase_ask();
         ask.text = "line one\nline \"two\"".into();
-        ask.fields.push(Field::plain("user", "User name", "andre"));
+        ask.fields.push(Field::plain("user", "User name", "ada"));
         let line = ask.line();
         assert!(!line.contains('\n'));
         let doc = json::parse(&line).unwrap();
@@ -515,18 +509,17 @@ mod tests {
         let fields = doc.get("fields").and_then(Json::as_array).unwrap();
         assert_eq!(fields.len(), 2);
         assert_eq!(fields[0].get("secret"), Some(&Json::Bool(true)));
-        assert_eq!(fields[1].get("value").and_then(Json::as_str), Some("andre"));
+        assert_eq!(fields[1].get("value").and_then(Json::as_str), Some("ada"));
         assert_eq!(doc.get("accept").and_then(Json::as_str), Some("Unlock"));
         assert_eq!(doc.get("grants"), Some(&Json::Bool(false)));
     }
 
-    // recheck158: nothing stopped a card that grants an app something from
-    // having a field, where Return answers yes and typing holds it no longer.
+    // In a field Return answers yes, whatever the person was typing.
     #[test]
     fn a_question_that_grants_an_app_something_has_no_fields() {
         let mut ask = Ask::new(Glyph::Share, "Share Screen");
         ask.accept = "Share".into();
-        ask.fields.push(Field::plain("user", "User name", "andre"));
+        ask.fields.push(Field::plain("user", "User name", "ada"));
         let fields = |ask: &Ask| {
             let doc = json::parse(&ask.line()).unwrap();
             doc.get("fields")
@@ -536,19 +529,6 @@ mod tests {
         assert_eq!(fields(&ask), Some(1));
         ask.grants = true;
         assert_eq!(fields(&ask), Some(0));
-    }
-
-    // recheck183's P14: on a card alone, Escape gives the yes.
-    #[test]
-    fn a_question_that_grants_an_app_something_is_never_alone() {
-        let mut ask = Ask::new(Glyph::Picture, "Set as Background");
-        ask.accept = "Set Background".into();
-        ask.alone = true;
-        let doc = json::parse(&ask.line()).unwrap();
-        assert_eq!(doc.get("alone"), Some(&Json::Bool(true)));
-        ask.grants = true;
-        let doc = json::parse(&ask.line()).unwrap();
-        assert_eq!(doc.get("alone"), Some(&Json::Bool(false)));
     }
 
     #[test]
@@ -579,7 +559,7 @@ mod tests {
             assert_eq!(reader.read_line(&mut line).unwrap(), 0);
             heard
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         let first = dialog.answer().unwrap();
         assert_eq!(
             first.get("passphrase").map(String::as_str),
@@ -612,7 +592,7 @@ mod tests {
             BufReader::new(&stream).read_line(&mut line).unwrap();
             drop(stream);
         });
-        let socket = dir.path().join(SOCKET);
+        let socket = dir.join(SOCKET);
         assert_eq!(
             Dialog::open_at(&socket, &passphrase_ask())
                 .unwrap()
@@ -639,7 +619,7 @@ mod tests {
             reader.read_to_string(&mut all).unwrap();
             all
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         let ender = dialog.ender().unwrap();
         let ending = thread::spawn(move || {
             thread::sleep(std::time::Duration::from_millis(100));
@@ -660,7 +640,7 @@ mod tests {
             BufReader::new(stream).read_to_string(&mut all).unwrap();
             all
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         let started = Instant::now();
         assert_eq!(dialog.answer_within(Duration::from_millis(200)), None);
         assert!(started.elapsed() >= Duration::from_millis(200));
@@ -683,7 +663,7 @@ mod tests {
                 thread::sleep(Duration::from_millis(30));
             }
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         let started = Instant::now();
         assert_eq!(dialog.answer_within(Duration::from_millis(300)), None);
         assert!(
@@ -707,14 +687,14 @@ mod tests {
             let long = vec![b'x'; LONGEST as usize + 10];
             let _ = stream.write_all(&long);
         });
-        let mut dialog = Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).unwrap();
+        let mut dialog = Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).unwrap();
         assert_eq!(dialog.answer(), None);
         shell.join().unwrap();
     }
 
     #[test]
     fn no_shell_listening_is_an_error() {
-        let dir = tempdir::Dir::new();
-        assert!(Dialog::open_at(&dir.path().join(SOCKET), &passphrase_ask()).is_err());
+        let dir = scratch("prompt");
+        assert!(Dialog::open_at(&dir.join(SOCKET), &passphrase_ask()).is_err());
     }
 }

@@ -1,25 +1,24 @@
 #!/usr/bin/env bats
 
 # nova power button: what a press does, as Settings chose it, and that behind
-# the lock it opens nothing (the menu, or a shutdown that talks to the user
-# and closes windows), while sleep still sleeps; with the shell silent, a
-# shutdown goes by the compositor's word. The shell's lock status, the
-# compositor's, the menu, the shutdown and the sleep are stubs that note
-# their calls.
+# the lock it opens nothing, while sleep still sleeps; with the shell silent, a
+# shutdown goes by the compositor's word.
 
 load ../test_helper
 
 setup() {
   setup_scratch
-  export HOME=$SCRATCH/home XDG_CONFIG_HOME=$SCRATCH/home/.config CALLS=$SCRATCH/calls LOCK=$SCRATCH/lock HYPR_LOCK=$SCRATCH/hypr-lock
-  mkdir -p "$HOME" "$SCRATCH/bin"
+  export HOME=$SCRATCH/home NOVA_PATH=$SCRATCH/nova CALLS=$SCRATCH/calls LOCK=$SCRATCH/lock HYPR_LOCK=$SCRATCH/hypr-lock
+  mkdir -p "$HOME" "$SCRATCH/bin" "$NOVA_PATH/default"
+  ln -s "$REPO_ROOT/data/defaults/shell.json" "$NOVA_PATH/default/"
   for name in nova-menu nova-system-shutdown nova-system-sleep; do
     printf '#!/bin/sh\necho "%s $*" >>"$CALLS"\n' "$name" >"$SCRATCH/bin/$name"
   done
   # The shell's answer, as the lock has it: the file's words, or no answer.
   cat >"$SCRATCH/bin/nova-shell" <<'STUB'
 #!/bin/sh
-[ "$*" = "lock status" ] && [ -f "$LOCK" ] || exit 1
+[ "$*" = "lock status" ] || exit 0
+[ -f "$LOCK" ] || exit 1
 cat "$LOCK"
 STUB
   # Hyprland's: the file's exit status (0 locked, 1 unlocked), or 2, cannot tell.
@@ -28,12 +27,12 @@ STUB
 exit "$(cat "$HYPR_LOCK" 2>/dev/null || echo 2)"
 STUB
   chmod +x "$SCRATCH"/bin/*
-  export PATH="$SCRATCH/bin:$PATH"
+  export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
 }
 
 teardown() { teardown_scratch; }
 
-button() { "$REPO_ROOT/src/cli/bin/nova-power-button" "$@"; }
+button() { nova-power-button "$@"; }
 
 press() { # choice lock-status|none
   : >"$CALLS"
@@ -49,6 +48,7 @@ press() { # choice lock-status|none
   [ "$(button)" = sleep ]
   button off
   [ "$(button)" = off ]
+  [ "$(jq -r .power.button "$HOME/.config/nova/shell.json")" = off ]
   button menu
   [ "$(button)" = menu ]
   run button maybe
@@ -61,10 +61,7 @@ press() { # choice lock-status|none
   [ "$(press sleep '{"locked":false}')" = 'nova-system-sleep ' ]
 }
 
-# Behind the lock, sleep goes to nova-system-sleep as unlocked: no app's
-# hold stops it (its notice could not be seen over the lock), only logind's
-# sleep lock, a shutdown under way.
-@test "behind the lock, a press opens nothing, and sleep goes on to sleep, past what apps hold" {
+@test "behind the lock, a press opens nothing, and sleep still sleeps" {
   [ "$(press menu '{"locked":true,"secure":true}')" = '' ]
   [ "$(press off '{"locked":true,"secure":true}')" = '' ]
   [ "$(press sleep '{"locked":true,"secure":true}')" = 'nova-system-sleep ' ]
