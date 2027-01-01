@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Says which line of the shell a number comes from: Qt's own profiler (from
+qt6-declarative) listens to the shell while a computer (computer.py) is left
+alone, while each of its windows is opened, and while the shell starts, and
+the bindings, handlers and functions that ran are listed with how often and how
+long.
+
+  ci/perf/profile <folder>    writes profile.md there
+"""
+import collections
+import pathlib
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from computer import WINDOWS, Computer  # noqa: E402
+
+SHELL = "/usr/share/nova/shell/"
+
+
+class Listener:
+    def __init__(self, computer, record="off"):
+        self.computer = computer
+        command = f"exec /usr/lib/qt6/bin/qmlprofiler --attach localhost --port 4000 --record {record} --interactive --output profile.qtd"
+        self.process = subprocess.Popen(computer._as_user(command), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+        time.sleep(3)
+
+    def _say(self, word):
+        self.process.stdin.write(word + "\n")
+        self.process.stdin.flush()
+
+    def during(self, what, number):
+        """What <what>() gives, and the lines that ran meanwhile: (milliseconds, times, kind, where, what)."""
+        self._say("record")
+        time.sleep(0.3)
+        return what(), self.stop(number)
+
+    def stop(self, number):
+        self._say("record")
+        time.sleep(1)
+        file = f"profile-{number}.qtd"
+        self._say(f"output {file}")
+        time.sleep(1.5)
+        self._say("clear")
+        return self._read(pathlib.Path(f"/perf/{self.computer.name}/changes/home/sam/{file}"))
+
+    @staticmethod
+    def _read(file):
+        tree = xml.etree.ElementTree.parse(file).getroot()
+        events = {event.get("index"): event for event in tree.iter("event")}
+        spent, times = collections.Counter(), collections.Counter()
+        for row in tree.iter("range"):
+            event = events[row.get("eventIndex")]
+            text = {part.tag: part.text or "" for part in event}
+            key = (text.get("type", ""), text.get("filename", "").split(SHELL)[-1] + ":" + text.get("line", ""), text.get("details", "")[:90].replace("\n", " ").replace("|", "¦"))
+            times[key] += 1
+            spent[key] += int(row.get("duration", 0)) / 1e6
+        return [(round(ms, 1), times[key], *key) for key, ms in spent.most_common()]
+
+
+def main(out):
+    out = pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    wrapper = pathlib.Path("/usr/local/bin/quickshell")
+    # Nova's library (src/shell/alloc) took itself out of LD_PRELOAD as this script began.
+    wrapper.write_text('#!/bin/sh\nLD_PRELOAD=/usr/lib/nova/libnova_shell_alloc.so exec /usr/bin/quickshell --debug 4000 $(cat ~/wait 2>/dev/null) "$@"\n')
+    wrapper.chmod(0o755)
+    computer = Computer("profile")
+    computer.start()
+    try:
+        computer.settle()
+    except TimeoutError:
+        computer.save(out)
+        raise
+    listener = Listener(computer)
+    parts = []
+
+    def part(title, rows):
+        parts.append(f"\n## {title}\n\n| ms | times | kind | where | what |\n|---|---|---|---|---|\n"
+                     + "".join("| " + " | ".join(map(str, row)) + " |\n" for row in rows[:40]))
+
+    def maps(when):
+        held = computer.maps(computer.shell())
+        parts.append(f"\n## The shell's memory, {when}: {held.total():.0f} MB\n\n" + ", ".join(f"{file} {mb:.1f}" for file, mb in held.most_common(25)) + "\n")
+
+    maps("after login")
+    part("A minute and a bit, left alone", listener.during(lambda: time.sleep(70), "still")[1])
+    for name in WINDOWS:
+        for when in ("the first time", "again"):
+            took, rows = listener.during(lambda: computer.open(name), f"{len(parts)}")
+            part(f"{name}, {when}: {took:.0f} ms", rows)
+    maps("all opened")
+    (out / "profile.md").write_text("".join(parts))
+    for name in ("settings", "menu"):
+        rounds = []
+        for _ in range(5):
+            for _ in range(15):
+                computer.open(name)
+            time.sleep(12)
+            rounds.append(f"{computer.maps(computer.shell()).total():.0f}")
+        parts.append(f"\n## The shell's memory after each 15 openings of {name}, MB\n\n" + ", ".join(rounds) + "\n")
+    computer.user("echo --waitfordebug >wait; nova-restart-shell >/dev/null 2>&1 &")
+    time.sleep(2)
+    listener = Listener(computer, "on")
+    time.sleep(4)
+    part("The shell's start", listener.stop("start"))
+    (out / "profile.md").write_text("".join(parts))
+    print("".join(parts))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    main(sys.argv[1])

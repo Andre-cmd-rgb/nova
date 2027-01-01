@@ -119,7 +119,7 @@ check_portals() {
         ;;
       *) continue ;;
     esac
-    problem "portal-$name" "$package is missing" "$what" pkexec pacman -S --needed --noconfirm "$package"
+    problem "portal-$name" "$package is missing" "$what" "$(nova-as-root)" pacman -S --needed --noconfirm "$package"
   done
 }
 
@@ -216,7 +216,7 @@ check_disk() {
     cached=$(du -sb "$(pacman-conf CacheDir | sed -n 1p)" 2>/dev/null | cut -f 1)
     set -- "disk-$where" "The disk is almost full" "$((free / 1000000)) MB are left on $where. Settings cannot be kept and updates fail when nothing is left."
     if [[ $where == / ]] && ((${cached:-0} > 1000000000)) && command -v paccache >/dev/null; then
-      problem "$@" pkexec paccache -rk1
+      problem "$@" "$(nova-as-root)" paccache -rk1
     else
       problem "$@"
     fi

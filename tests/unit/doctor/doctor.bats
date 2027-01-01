@@ -9,7 +9,7 @@ setup() {
   setup_scratch
   BIN=$SCRATCH/bin
   export HOME=$SCRATCH/home NOVA_USR=$SCRATCH/usr NOVA_DEV=$SCRATCH/dev NOVA_PATH=$SCRATCH/share
-  export HYPRLAND_INSTANCE_SIGNATURE=test NO_COLOR=1 PATH="$BIN:$PATH"
+  export HYPRLAND_INSTANCE_SIGNATURE=test NO_COLOR=1 WAYLAND_DISPLAY=test PATH="$BIN:$REPO_ROOT/src/cli/bin:$PATH"
   LOG=$XDG_RUNTIME_DIR/hypr/test/hyprland.log CONFIG=$HOME/.config/nova THEME=$HOME/.local/state/nova/current/theme
   mkdir -p "$BIN" "$CONFIG/hypr" "$SCRATCH/db"
   write_file "$NOVA_DEV/dri/renderD128"
@@ -212,6 +212,9 @@ expect() { # the line `only` should print
   truncate -s 2G "$SCRATCH/cache/old.pkg.tar.zst"
   stub paccache ''
   expect "disk-/ | The disk is almost full | pkexec paccache -rk1"
+  # On a text console pkexec would turn the password down.
+  unset WAYLAND_DISPLAY
+  expect "disk-/ | The disk is almost full | sudo paccache -rk1"
 }
 
 @test "one disk with the system and the homes on it is full once" {

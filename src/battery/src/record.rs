@@ -19,6 +19,9 @@ use crate::clock;
 const WAIT: i64 = 600;
 /// How many days are kept.
 const KEEP: i32 = 30;
+/// How many seconds the two clocks may differ over, between two readings,
+/// before the computer slept or its clock was set.
+pub const DRIFT: i64 = 5;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -46,7 +49,8 @@ impl Row {
             energy: number()?,
             full: number().filter(|full| *full > 0)?,
             power: number()?,
-            awake: number()?,
+            // A line cut off runs into the next one's time.
+            awake: number().filter(|awake| *awake < time)?,
         })
     }
 
@@ -168,7 +172,7 @@ impl Record {
         let mut live = Live::read(&self.live);
         let first = live.time == 0;
         let since = awake - live.awake;
-        let slept = first || (time - live.time - since).abs() > 5;
+        let slept = first || (time - live.time - since).abs() > DRIFT;
         let row = Row {
             time,
             state: battery.state,
@@ -287,5 +291,19 @@ impl Record {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_cut_off_gives_no_time_on_battery() {
+        let line = "1796299200\tD\t50\t20000000\t40000000\t7000000\t60";
+        for cut in 0..=line.len() {
+            let row = Row::parse(&format!("{}{line}", &line[..cut]));
+            assert!(row.is_none_or(|row| row.awake == 60), "cut at {cut}");
+        }
     }
 }

@@ -19,6 +19,7 @@ if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam";
 umask 022
 
 KEPT=${NOVA_BATTERY_LIMIT_KEPT:-/var/lib/nova/battery-limit}
+MODULES=${NOVA_SYS_MODULE:-/sys/module}
 SELF=/usr/lib/nova/bin/nova-battery-limit
 
 usage() {
@@ -97,12 +98,25 @@ start() { # limit
   if [[ $1 != 100 && $at =~ ^[1-9][0-9]?$ ]] && ((at < $1)); then echo "$at"; fi
 }
 
+# The lowest and the highest limit short of full, which the driver alone
+# knows: an LG's and a Toshiba's stop at 80%, a Dell's at 55% or more.
+range() {
+  if [[ -d $MODULES/lg_laptop || -d $MODULES/toshiba_acpi ]]; then echo 80 80
+  elif [[ -d $MODULES/dell_laptop ]]; then echo 55 99
+  else echo 50 99
+  fi
+}
+
 status() {
-  local now percent=null start=null on=false
+  local now percent=null start=null lowest=null highest=null on=false
   now=$(limit)
   [[ $kind == none || $now == off || $now == 100 ]] || on=true
-  if [[ $kind == threshold ]]; then percent=$now start=$(start "$now"); fi
-  printf '{"kind":"%s","limit":%s,"on":%s,"start":%s}\n' "$kind" "$percent" "$on" "${start:-null}"
+  if [[ $kind == threshold ]]; then
+    percent=$now start=$(start "$now")
+    read -r lowest highest < <(range)
+  fi
+  printf '{"kind":"%s","limit":%s,"on":%s,"start":%s,"lowest":%s,"highest":%s}\n' \
+    "$kind" "$percent" "$on" "${start:-null}" "$lowest" "$highest"
 }
 
 apply() { # 50-100, on or off

@@ -4,5 +4,7 @@ PartOf=nova-session.target
 
 [Service]
 Type=oneshot
+# The session may end first, which is no failure.
+SuccessExitStatus=SIGTERM
 ExecStart=/usr/lib/nova/nova-update-after
 TimeoutStartSec=2h

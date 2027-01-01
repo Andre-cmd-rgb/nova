@@ -49,6 +49,18 @@ build() { "$REPO_ROOT/tools/repo-build" --key "$key" "$@"; }
   bsdtar -xOf "$SCRATCH/repo/nova.db" 'nova-wallpapers-*/desc' | grep -qx "$sum"
 }
 
+# Taken for a package that is not there yet, it would be built again and go up
+# over the one everybody has.
+@test "where what is published cannot be read, nothing is made" {
+  mkdir "$SCRATCH/bin"
+  printf '#!/bin/bash\n[[ "$*" != *http_code* ]] || printf 503\nexit 22\n' >"$SCRATCH/bin/curl"
+  chmod +x "$SCRATCH/bin/curl"
+  PATH="$SCRATCH/bin:$PATH" run build --published https://packages.example.org "$SCRATCH/built" "$SCRATCH/repo"
+  [ "$status" -eq 1 ]
+  [[ $output == *"cannot be read"* ]]
+  [ ! -e "$SCRATCH/repo/nova.db" ]
+}
+
 @test "a name an address cannot have stops it" {
   package nova 2.0.0+3-1
   run build "$SCRATCH/built" "$SCRATCH/repo"

@@ -12,13 +12,13 @@ hl.config({
 
 -- A group's tab bar sits over the wallpaper, so its tabs are the theme's
 -- background, nearly solid, under the theme's text: quieter for the windows
--- not in view.
+-- not in view, and read on the brightest wallpaper all the same.
 hl.config({
   group = {
     groupbar = {
       text_color = "rgb({{ foreground_strip }})",
-      text_color_inactive = "rgb({{ muted_strip }})",
-      col = { active = "rgba({{ background_strip }}f2)", inactive = "rgba({{ background_strip }}cc)" },
+      text_color_inactive = "rgb({{ legible_strip muted background 5.3 }})",
+      col = { active = "rgba({{ background_strip }}f2)", inactive = "rgba({{ background_strip }}f2)" },
     },
   },
 })

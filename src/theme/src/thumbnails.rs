@@ -6,6 +6,7 @@
 //! <mark>.tile.jpg   640x360, a tile in Settings › Appearance
 //! <mark>.ppm        the whole picture, 384 pixels a side at most: what
 //!                   nova-theme itself looks at (sample)
+//! <mark>.broken     empty: libvips could not read it (broken)
 //! ```
 //!
 //! The shell decodes the first two as they are, only by these names in that
@@ -16,15 +17,16 @@
 use std::env;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::{self, Command, Stdio};
+use std::process;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::error::{bail, Context, Result};
+use crate::error::{Context, Error, Result};
 use crate::fsutil;
 use crate::image::Pixels;
 use crate::paths::Paths;
+use crate::theme::quiet;
 
 /// What nothing used for this long is removed.
 const UNUSED: Duration = Duration::from_secs(60 * 24 * 60 * 60);
@@ -32,6 +34,10 @@ const UNUSED: Duration = Duration::from_secs(60 * 24 * 60 * 60);
 /// How long a listing makes what is missing: a folder of thousands of photos
 /// is listed with what there is by then, and the rest is made the next times.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// A picture that could not be read is not tried again for this long: one made
+/// to keep its reader busy would cost seconds at every login and every list.
+const BROKEN: Duration = Duration::from_secs(60 * 60);
 
 /// vipsthumbnail's words for each: how large, and how it is cut.
 const THUMBNAIL: [&str; 4] = ["--size", "1536x864", "--smartcrop", "centre"];
@@ -57,6 +63,13 @@ pub fn sample(paths: &Paths, image: &Path) -> Result<Pixels> {
     }
     draw(&image, &file, &SAMPLE)?;
     Pixels::read(&file)
+}
+
+/// Whether `image` is no picture, or one that would keep the shell busy for
+/// good, as far as can be told: not where the sandbox does not run.
+pub fn broken(paths: &Paths, image: &Path) -> bool {
+    let [_, _, file] = files(&folder(paths), image);
+    sample(paths, image).is_err() && file.with_extension("broken").exists()
 }
 
 /// The thumbnail of `image` if it is made already.
@@ -132,6 +145,12 @@ fn make(folder: &Path, image: &Path, all: bool) -> Result<()> {
 fn draw(image: &Path, out: &Path, options: &[&str]) -> Result<()> {
     let image = std::path::absolute(image).context(image.display())?;
     let name = out.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let mark = name.split('.').next().unwrap_or_default();
+    let broken = out.with_file_name(format!("{mark}.broken"));
+    let unread = || Error::new(format!("{}: this picture cannot be read", image.display()));
+    if age(&broken).is_some_and(|age| age < BROKEN) {
+        return Err(unread());
+    }
     let work = out.with_file_name(format!(".{}.{name}", process::id()));
     let made = work.join(name);
     fs::create_dir_all(&work).context(work.display())?;
@@ -140,29 +159,36 @@ fn draw(image: &Path, out: &Path, options: &[&str]) -> Result<()> {
     } else {
         ""
     };
-    let sandboxed =
+    let sandbox =
         env::var_os("NOVA_SANDBOXED").unwrap_or("/usr/lib/nova/bin/nova-sandboxed".into());
-    let status = Command::new("timeout")
-        .args(["-k", "1", "10"])
-        .arg(sandboxed)
-        .args([&image, &work])
-        .args(["env", "VIPS_CONCURRENCY=1"])
+    let sandboxed = |command: &[&str]| {
+        let mut run = quiet("timeout");
+        run.args(["-k", "1", "10"])
+            .arg(&sandbox)
+            .args([&image, &work])
+            .args(command);
+        run
+    };
+    let status = sandboxed(&["env", "VIPS_CONCURRENCY=1"])
         .args(["prlimit", "--as=2147483648", "--core=0"])
         .arg("vipsthumbnail")
         .arg(&image)
         .args(options)
         .arg("--path")
         .arg(format!("{}{save}", made.display()))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
         .status();
-    let drawn = status.is_ok_and(|s| s.success()) && fs::rename(&made, out).is_ok();
-    let _ = fs::remove_dir_all(&work);
-    if !drawn {
-        bail!("{}: this picture cannot be read", image.display());
+    // A file, and not what would keep us waiting: the reader may have been
+    // taken over by the picture.
+    let drawn = status.is_ok_and(|s| s.success())
+        && fs::symlink_metadata(&made).is_ok_and(|m| m.is_file())
+        && (!name.ends_with(".ppm") || Pixels::read(&made).is_ok())
+        && fs::rename(&made, out).is_ok();
+    // The picture's fault only where the sandbox itself runs.
+    if !drawn && sandboxed(&["true"]).status().is_ok_and(|s| s.success()) {
+        let _ = fs::write(&broken, "");
     }
-    Ok(())
+    let _ = fs::remove_dir_all(&work);
+    drawn.then_some(()).ok_or_else(unread)
 }
 
 fn age(file: &Path) -> Option<Duration> {

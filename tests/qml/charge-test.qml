@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 import qs.Commons
 import "Commons/ChargeRule.js" as ChargeRule
 import "lib"
@@ -63,9 +64,18 @@ ShellRoot {
     Charge.readLimit()
     waiter.when(() => !Charge.limited, "no limit, by an answer that is not JSON", () => {
       check(calls().length === 5, "an answer it cannot read is no limit, not the one before")
-      console.log("DONE")
-      Qt.quit()
+      weak()
     })
+  }
+
+  // UPower's word alone: no charger's being in makes it less empty.
+  function weak() {
+    Charge.device = { isPresent: true, state: UPowerDeviceState.Discharging, percentage: 0.03 }
+    check(Charge.plugged && Charge.draining && Charge.low && Charge.percent === 3, "drained with a weak charger in, it is low all the same")
+    Charge.device = { isPresent: true, state: UPowerDeviceState.Charging, percentage: 0.03 }
+    check(!Charge.draining && !Charge.low, "  and charging it is not")
+    console.log("DONE")
+    Qt.quit()
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.

@@ -113,16 +113,14 @@ history() { # minutes watts
   [ "$(jq .stretch.awake "$SCRATCH/json")" -eq 600 ]
 }
 
+# The draw is the page's, not the battery's word for this second.
 @test "the bar's fields" {
   history 30 7.2
+  write_file "$NOVA_POWER_SUPPLY/BAT0/power_now" 12000000
   ln -s "$nova_battery" "$SCRATCH/nova-battery-info"
   write_file "$NOVA_POWER_SUPPLY/BAT0/charge_control_start_threshold" 75
   write_file "$NOVA_POWER_SUPPLY/BAT0/charge_control_end_threshold" 80
   [ "$("$SCRATCH/nova-battery-info" --shell)" = $'percentage\t62%\nstate\tdischarging\nrate\t7.2W\nsize\t41Wh\ntime\t3h 18m\ncycles\t144\nthreshold\t75-80%' ]
-}
-
-@test "Settings' question of before is answered, with nothing" {
-  [ "$("$nova_battery" empty --json)" = "{}" ]
 }
 
 @test "days older than a month go, and forget leaves nothing" {

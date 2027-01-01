@@ -8,7 +8,7 @@ load ../test_helper
 
 setup() {
   setup_scratch
-  export NOVA_POWER_SUPPLY="$SCRATCH/power_supply" NOVA_BATTERY_LIMIT_KEPT="$SCRATCH/state/battery-limit"
+  export NOVA_POWER_SUPPLY="$SCRATCH/power_supply" NOVA_BATTERY_LIMIT_KEPT="$SCRATCH/state/battery-limit" NOVA_SYS_MODULE="$SCRATCH/module"
   mkdir -p "$SCRATCH/bin"
   # pkexec runs the same script as root; here, as the test.
   printf '#!/bin/bash\n[[ $1 == /usr/lib/nova/bin/nova-battery-limit ]] && shift && exec "%s" "$@"\n' "$limit" >"$SCRATCH/bin/pkexec"
@@ -45,16 +45,16 @@ with_firmware() { # rules, then the script's arguments
 
 @test "what is set, in words and in JSON" {
   thinkpad 75 80
-  [ "$("$limit" --json)" = '{"kind":"threshold","limit":80,"on":true,"start":75}' ]
+  [ "$("$limit" --json)" = '{"kind":"threshold","limit":80,"on":true,"start":75,"lowest":50,"highest":99}' ]
   [ "$("$limit")" = "Charging stops at 80% and starts again below 75%." ]
   # 0 and 100 are no limit, and no start goes with them.
   for none in 0 100; do
     thinkpad 0 "$none"
-    [ "$("$limit" --json)" = '{"kind":"threshold","limit":100,"on":false,"start":null}' ]
+    [ "$("$limit" --json)" = '{"kind":"threshold","limit":100,"on":false,"start":null,"lowest":50,"highest":99}' ]
   done
   rm -r "$NOVA_POWER_SUPPLY"
   battery hidpp_battery_0 scope=Device charge_control_end_threshold=80
-  [ "$("$limit" --json)" = '{"kind":"none","limit":null,"on":false,"start":null}' ]
+  [ "$("$limit" --json)" = '{"kind":"none","limit":null,"on":false,"start":null,"lowest":null,"highest":null}' ]
   run "$limit" 80
   [ "$status" -eq 1 ]
   [[ $output == *"no battery charge limit"* ]]
@@ -123,10 +123,19 @@ with_firmware() { # rules, then the script's arguments
   [ "$(cat "$NOVA_BATTERY_LIMIT_KEPT")" = 55 ]
 }
 
+@test "a battery that stops at 80% alone says so, and a Dell where it begins" {
+  thinkpad 0 100
+  mkdir -p "$NOVA_SYS_MODULE/lg_laptop"
+  [ "$("$limit" --json | jq -c '[.lowest, .highest]')" = '[80,80]' ]
+  rm -r "$NOVA_SYS_MODULE/lg_laptop"
+  mkdir "$NOVA_SYS_MODULE/dell_laptop"
+  [ "$("$limit" --json | jq -c '[.lowest, .highest]')" = '[55,99]' ]
+}
+
 @test "a Dell's limit holds in its Custom type, and none is its Standard" {
   battery BAT0 charge_control_start_threshold=50 charge_control_end_threshold=80 \
     'charge_types=Trickle Fast [Standard] Adaptive Custom'
-  [ "$("$limit" --json)" = '{"kind":"threshold","limit":100,"on":false,"start":null}' ]
+  [ "$("$limit" --json)" = '{"kind":"threshold","limit":100,"on":false,"start":null,"lowest":50,"highest":99}' ]
   rules='case $1 in *charge_types) sed -i -E "s/\[(\w+)\]/\1/; s/\b$2\b/[$2]/" "$1" ;; *) echo "$2" >"$1" ;; esac'
   with_firmware "$rules" set 80
   [[ $(types) == *'[Custom]'* ]]
@@ -139,7 +148,7 @@ with_firmware() { # rules, then the script's arguments
   rules='sed -i -E "s/\[(\w+)\]/\1/; s/\b$2\b/[$2]/" "$1"'
   with_firmware "$rules" set on
   [ "$(types)" = 'Standard [Long_Life]' ]
-  [ "$("$limit" --json)" = '{"kind":"switch","limit":null,"on":true,"start":null}' ]
+  [ "$("$limit" --json)" = '{"kind":"switch","limit":null,"on":true,"start":null,"lowest":null,"highest":null}' ]
   with_firmware "$rules" set off
   [ "$(types)" = '[Standard] Long_Life' ]
 }
@@ -155,6 +164,15 @@ with_firmware() { # rules, then the script's arguments
   echo 60 >"$NOVA_POWER_SUPPLY/BAT0/charge_control_start_threshold"
   "$limit" restore
   [ "$(start) $(end)" = "60 80" ]
+}
+
+@test "what a crash left of the kept limit is not one" {
+  thinkpad 75 80
+  for cut in '' 8 0 101; do
+    write_file "$NOVA_BATTERY_LIMIT_KEPT" "$cut"
+    "$limit" restore
+    [ "$(start) $(end)" = "75 80" ]
+  done
 }
 
 @test "a limit set in another desktop is the one kept over the restart" {

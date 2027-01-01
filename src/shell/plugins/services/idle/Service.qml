@@ -24,6 +24,9 @@ Item {
   readonly property var times: shell && shell.shellConfig && shell.shellConfig.idle ? shell.shellConfig.idle : ({})
   readonly property int lockAfter: IdleTimes.seconds(times.lock, "lock")
 
+  // Locked by hand, there is nothing left to lock.
+  readonly property bool locked: typeof shell?.serviceFor === "function" && shell.serviceFor("nova.lock")?.locked === true
+
   // Caffeine's switch, a file nova caffeine makes and removes and then asks
   // for a refresh; the bar's cup shows `caffeine`.
   readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") + "/nova"
@@ -41,8 +44,7 @@ Item {
 
   // Caffeine on battery lasts until the battery is low, so that a laptop left
   // with its lid shut does not run flat: then nova caffeine ends it. Low is
-  // Charge's, as the warning has it, on the scale from where the battery runs
-  // out.
+  // Charge's, as the warning has it.
   readonly property bool batteryLow: Charge.low
   onBatteryLowChanged: if (batteryLow && caffeine) caffeineEnds.go()
 
@@ -89,7 +91,7 @@ Item {
     }
     onIsIdleChanged: {
       idle.log("lock-monitor", isIdle ? "idle" : "active")
-      if (!isIdle || !idle.minding || idle.lockAfter <= 0) return
+      if (!isIdle || !idle.minding || idle.lockAfter <= 0 || idle.locked) return
       locking.go()
     }
   }

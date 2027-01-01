@@ -1,0 +1,56 @@
+#!/bin/bash
+# What a laptop with Nova has and CI's container has not: the daemons Nova
+# talks to, Nova itself at its real place, a person's account, and from the
+# runner's kernel displays, a battery and tracing.
+set -euo pipefail
+
+root=${NOVA_ROOT:-/tmp/nova-root}
+
+host() { nsenter -t 1 -m -u -i -n -- "$@"; }
+host modprobe vkms create_default_dev=0
+host modprobe test_power ac_online=off usb_online=off battery_status=discharging battery_capacity=70
+mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config
+mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracing
+
+sed 's/#.*//' ci/perf/packages | xargs pacman -Sy --noconfirm --needed --noprogressbar | tail -3
+
+cp -a --no-preserve=ownership "$root"/. /
+useradd -m -G video,input sam
+echo sam:lantern | chpasswd
+# An account that has been used: its files made (nova-session-start), its welcome seen (nova-welcome).
+runuser -u sam -- mkdir -p /home/sam/.config/nova /home/sam/.local/state/nova
+runuser -u sam -- touch /home/sam/.local/state/nova/welcomed
+runuser -u sam -- cp -r /usr/share/nova/first-login/hypr /home/sam/.config/nova/
+echo 'hl.monitor({ output = "", mode = "1920x1200@60", position = "0x0", scale = 1.25 })' >/home/sam/.config/nova/hypr/monitors.lua
+glib-compile-schemas /usr/share/glib-2.0/schemas
+
+# The login, as the login screen makes it, but for the seat: several
+# computers here share the runner's one console, so seatd hands out the display.
+cat >/etc/systemd/system/nova-login.service <<'UNIT'
+[Unit]
+After=systemd-user-sessions.service systemd-logind.service seatd.service dbus.service NetworkManager.service
+
+[Service]
+User=sam
+PAMName=login
+WorkingDirectory=~
+Environment=NOVA_LOGIN=password XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SEAT=seat0 XDG_VTNR=1
+ExecStart=/usr/lib/nova/bin/nova-session-start
+
+[Install]
+WantedBy=graphical.target
+UNIT
+mkdir -p /etc/environment.d && echo LIBSEAT_BACKEND=seatd >/etc/environment.d/perf.conf
+mkdir -p /etc/systemd/system/seatd.service.d
+printf '[Service]\nEnvironment=SEATD_VTBOUND=0\nExecStart=\nExecStart=seatd -g video\n' >/etc/systemd/system/seatd.service.d/perf.conf
+systemctl enable --quiet nova-login seatd NetworkManager bluetooth power-profiles-daemon
+systemctl set-default --quiet graphical.target
+# Twice a day, at a minute of chance: within some runs, and not within others.
+systemctl --global mask --quiet nova-update-check.timer
+# The runner's own business.
+systemctl mask --quiet systemd-udevd.service systemd-udevd-kernel.socket systemd-udevd-control.socket systemd-udev-trigger.service \
+  systemd-networkd.service systemd-resolved.service getty@.service console-getty.service systemd-modules-load.service \
+  systemd-firstboot.service systemd-journald-audit.socket
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nReadKMsg=no\nAudit=no\n' >/etc/systemd/journald.conf.d/perf.conf
+systemd-machine-id-setup

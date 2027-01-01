@@ -65,9 +65,6 @@ fn main() -> ExitCode {
         ["info"] => info(false),
         ["info", "--shell"] => info(true),
         ["json"] => json(),
-        // Where a battery ran out early, no longer learned: `nova-settings`
-        // still asks, and would say on the page that it was refused.
-        ["empty", "--json"] => "{}\n".into(),
         ["sample"] => return said(sample(false)),
         ["sample", "--keep"] => return said(sample(true)),
         ["forget"] => return said(record().forget()),
@@ -121,7 +118,10 @@ fn short(watts: f64) -> String {
 /// What the battery is doing, in words: "3h 5m left", "Holding at 80%".
 fn doing(battery: &Battery, now: &Now) -> String {
     match (battery.state, now.left, now.to_full) {
-        _ if battery.held() => format!("Holding at {}%", battery.limit.map_or(100, |l| l.1)),
+        _ if battery.held() => match battery.limit {
+            Some((_, end)) => format!("Holding at {end}%"),
+            None => "Held at its limit".into(),
+        },
         (_, Some(left), _) => format!("{} left", duration(left)),
         (_, _, Some(to_full)) => match battery.limit {
             Some((_, end)) => format!("{} to {end}%", duration(to_full)),
@@ -184,7 +184,7 @@ fn info(fields: bool) -> String {
         return String::new();
     };
     let (now, ..) = look(&battery, clock::now());
-    let (watts, size) = (short(battery.power as f64 / 1e6), wh(battery.full));
+    let (watts, size) = (short(now.watts), wh(battery.full));
     if !fields {
         return format!(
             "Battery {}%  ·  {}  ·  {watts}W / {size}Wh\n",

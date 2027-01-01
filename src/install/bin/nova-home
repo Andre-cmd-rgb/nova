@@ -16,8 +16,10 @@
 # link (a dotfile manager's) is kept and replaced by a copy, so that no write
 # goes through it. `wrote` is how later edits of the person's are told from
 # Nova's: `restore` takes Nova's change out of them, or, where the two cannot
-# be told apart, leaves the file and says so. A folder can be adopted only
-# before it exists; `restore` removes it whole.
+# be told apart, leaves the file and says so. Where Nova changes such a file
+# again, it is the person's version that comes back, with the one before Nova
+# beside it. A folder can be adopted only before it exists; `restore` removes
+# it whole.
 #
 # Exits 1 where the file must be left alone, and has said why.
 
@@ -28,8 +30,8 @@ die() { say "nova-home: $*"; exit 1; }
 
 home=${HOME:?nova-home: HOME is not set}
 home=${home%/}
-state=${XDG_STATE_HOME:-$home/.local/state}/nova
-store=$state/home # list, kept/<path>, wrote/<path>; paths count from the home
+state=$home/.local/state/nova # never $XDG_STATE_HOME: nova remove asks as root, and knows none
+store=$state/home # list, kept/<path>, wrote/<path>, first/<path>; paths count from the home
 tmp=''
 trap '[[ -z $tmp ]] || rm -rf -- "$tmp"' EXIT
 
@@ -66,10 +68,10 @@ record() { # rel [kind]
   local line new=$store/.list.new
   {
     while IFS= read -r line; do
-      [[ ${line#* } == "$1" ]] || printf '%s\n' "$line"
+      [[ ${line#* } == "$1" ]] || printf '%s\n' "$line" || return 1
     done < <(cat "$store/list" 2>/dev/null || true)
-    [[ -z ${2:-} ]] || printf '%s %s\n' "$2" "$1"
-  } >"$new"
+    [[ -z ${2:-} ]] || printf '%s %s\n' "$2" "$1" || return 1
+  } >"$new" || return 1
   mv -f -- "$new" "$store/list"
 }
 
@@ -128,11 +130,28 @@ follow() { # rel
   keep wrote "$1"
 }
 
+# The person's version of a file that follow cannot take apart becomes the one
+# that comes back, before Nova changes the file again. The first is kept too.
+theirs() { # rel
+  local file=$home/$1 kept=$store/kept/$1 first=$store/first/$1
+  [[ ! -d $file || -L $file ]] || die "$(tilde "$1") is a folder now: left alone"
+  if [[ $kind != none && ! -e $first && ! -L $first ]]; then
+    mkdir -p -- "$(dirname -- "$first")" && replace "$kept" "$first" || die "cannot keep a copy of $(tilde "$1")"
+  fi
+  kind='file'
+  [[ ! -L $file ]] || kind='link'
+  keep kept "$1" && record "$1" "$kind" || die "cannot keep a copy of $(tilde "$1")"
+}
+
 adopt() { # rel
   local rel=$1 file=$home/$1 dir made=()
   if known "$rel"; then
+    mkdir -p -- "$(dirname -- "$file")"
     # Cut off before it was done: the person's own link is still there.
-    [[ $kind == link ]] && same "$file" "$store/kept/$rel" || { follow "$rel" || true; return 0; }
+    if [[ $kind != link ]] || ! same "$file" "$store/kept/$rel"; then
+      ! follow "$rel" || return 0
+      theirs "$rel"
+    fi
   else
     [[ ! -d $file ]] || die "$(tilde "$rel") is a folder: adopt the files in it"
     [[ ! -e $file && ! -L $file || -O $file || -L $file ]] ||
@@ -160,6 +179,11 @@ adopt() { # rel
 wrote() { # rel
   known "$1" || die "$(tilde "$1") was not adopted"
   [[ ! -d $home/$1 ]] || return 0
+  # Nothing came of the change: a file made there later is the person's.
+  if [[ $kind == none && ! -e $home/$1 && ! -L $home/$1 ]]; then
+    restore "$1"
+    return
+  fi
   [[ -f $home/$1 ]] || die "$(tilde "$1") is not there"
   keep wrote "$1"
 }
@@ -176,31 +200,51 @@ put() { # rel, the file on stdin
   wrote "$1"
 }
 
+# <from> beside the person's file <rel>, under a name that is free: $beside.
+aside() { # from rel
+  local n=1
+  beside=$2.before-nova
+  while [[ -e $home/$beside || -L $home/$beside ]]; do
+    ! same "$1" "$home/$beside" || return 0
+    beside=$2.before-nova-$((++n))
+  done
+  replace "$1" "$home/$beside"
+}
+
 restore() { # rel
-  local rel=$1 file=$home/$1 kept=$store/kept/$1 dir
+  local rel=$1 file=$home/$1 kept=$store/kept/$1 first=$store/first/$1 dir beside
   known "$rel" || return 0
   dir=$(dirname -- "$file")
   while [[ ! -e $dir ]]; do dir=$(dirname -- "$dir"); done
-  [[ -w $dir ]] || { say "$(tilde "$rel"): cannot write to $dir. What was there before Nova is still kept."; return 1; }
+  [[ -w $dir ]] || {
+    say "$(tilde "$rel"): cannot write to $dir. What was there before Nova is still kept, in $(tilde ".local/state/nova/home")."
+    return 1
+  }
+  [[ -e $first || -L $first ]] || first=''
   if [[ $kind != none && -d $file && ! -L $file ]] || ! follow "$rel"; then
     if [[ $kind == none ]]; then
       say "$(tilde "$rel"): Nova made it and it was changed since, so it stays."
     else
-      replace "$kept" "$file.before-nova" || return 1
-      say "$(tilde "$rel"): changed since Nova changed it, so it stays. What was there before is beside it, as ${file##*/}.before-nova."
+      aside "${first:-$kept}" "$rel" || return 1
+      say "$(tilde "$rel"): changed since Nova changed it, so it stays. What was there before is beside it, as ${beside##*/}."
     fi
   elif [[ $kind == none ]]; then
     rm -rf -- "$file" || return 1
-  elif ! same "$file" "$kept"; then
-    mkdir -p -- "$(dirname -- "$file")" && replace "$kept" "$file" || return 1
+  else
+    same "$file" "$kept" || { mkdir -p -- "$(dirname -- "$file")" && replace "$kept" "$file"; } || return 1
+    if [[ -n $first ]] && ! same "$first" "$kept"; then
+      aside "$first" "$rel" || return 1
+      say "$(tilde "$rel"): comes back as you changed it while Nova was here. What was there before is beside it, as ${beside##*/}."
+    fi
   fi
-  rm -f -- "$kept" "$store/wrote/$rel"
-  record "$rel"
+  # Off the list first: cut off here, there is nothing left to put back.
+  record "$rel" || return 1
+  rm -f -- "$kept" "$store/wrote/$rel" "$store/first/$rel"
   # The folders adopt made, innermost first, while there is nothing else in them.
   while rel=$(dirname -- "$rel") && [[ $rel != . ]]; do
     grep -qxF -- "folder $rel" "$store/list" || continue
     [[ ! -d $home/$rel ]] || rmdir -- "$home/$rel" 2>/dev/null || break
-    record "$rel"
+    record "$rel" || return 1
   done
 }
 

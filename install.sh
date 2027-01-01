@@ -20,12 +20,16 @@ state=/var/lib/nova/install # what was here before Nova, for `nova remove`
 # --- What is seen ---------------------------------------------------------
 
 looks() {
-  bar='-' accent='' soft='' bold='' bad='' off='' live=''
+  local columns
+  bar='-' wide=28 accent='' soft='' bold='' bad='' off='' live=''
   [[ $(locale charmap 2>/dev/null) != UTF-8 ]] || bar='━'
   # The console's own font has the thin line only.
   [[ $bar != '━' || ${TERM:-} != linux ]] || bar='─'
   [[ -t 1 && ${TERM:-dumb} != dumb ]] || return 0
   live=yes
+  # A line that wraps cannot be drawn over: the bar gives way to the words.
+  read -r _ columns < <({ stty size </dev/tty; } 2>/dev/null) || columns=0
+  ((columns == 0 || columns >= wide + 38)) || wide=$((columns > 38 ? columns - 38 : 0))
   [[ -z ${NO_COLOR:-} ]] || return 0
   accent=$'\e[94m' soft=$'\e[90m' bold=$'\e[1m' bad=$'\e[91m' off=$'\e[0m'
 }
@@ -35,13 +39,13 @@ say() { printf '  %s\n' "$*"; }
 # One line, drawn over itself: how far it is, and what is being done.
 at=''
 progress() { # percent text
-  local full=$(($1 * 28 / 100)) drawn rest step=$1$2
+  local full=$(($1 * wide / 100)) drawn rest step=$1$2
   [[ -n $live ]] || step=${2%%,*}
   [[ $step != "$at" ]] || return 0
   at=$step
   [[ -n $live ]] || { say "$step"; return 0; }
   printf -v drawn '%*s' "$full" ''
-  printf -v rest '%*s' "$((28 - full))" ''
+  printf -v rest '%*s' "$((wide - full))" ''
   printf '\r\e[K  %s%s%s%s%s  %s' "$accent" "${drawn// /$bar}" "$soft" "${rest// /$bar}" "$off" "$2"
 }
 
@@ -59,12 +63,17 @@ stop() { # message...
 
 # --- As the person --------------------------------------------------------
 
-has() { [[ -n $(pacman -Qq "$@" 2>/dev/null) ]]; }
+# Which of these are installed. Ctrl+C does not reach it: pacman answers that
+# with control codes, which would pass for a name.
+installed() { setsid -w pacman -Qq "$@" 2>/dev/null; }
 
-# The login screen this computer starts with, by name, or nothing.
+has() { [[ -n $(installed "$@") ]]; }
+
+# The login screen this computer starts with, by name, or nothing. The link
+# stays when its package goes.
 login_screen() {
   local unit
-  unit=$(readlink /etc/systemd/system/display-manager.service) || {
+  unit=$(readlink -e /etc/systemd/system/display-manager.service) || {
     ! compgen -G '/etc/systemd/system/*.wants/ly@*.service' >/dev/null || echo 'Ly'
     return 0
   }
@@ -90,12 +99,6 @@ check() {
       "Arch works too once it has CachyOS's repositories: https://wiki.cachyos.org/features/optimized_repos"
   [[ ! -d /run/archiso ]] || stop 'This is the system on the CachyOS stick.' 'Install CachyOS first, start it, and run this there.'
   command -v sudo >/dev/null || stop 'This needs sudo, which is not installed.'
-  if [[ -e /var/lib/pacman/db.lck ]]; then
-    ! pgrep -x 'pacman|pamac|paru|yay|octopi-helper|shelly' >/dev/null ||
-      stop 'Something else is installing or updating right now.' 'Let it finish, and run this again.'
-    stop 'An earlier installation or update was cut off.' \
-      'Take its lock away with: sudo rm /var/lib/pacman/db.lck' 'Then run this again.'
-  fi
   free=$(df --output=avail -BM / | tail -n 1)
   ((${free//[!0-9]/} >= 3000)) || stop "There is too little room: ${free// /}B is free, and Nova wants 3 GB."
   for file in "${files[@]}"; do [[ -r $file ]] || stop "$file cannot be read."; done
@@ -136,6 +139,28 @@ agreed() {
   [[ -z $answer || $answer == [yY]* ]]
 }
 
+# An installation must not be cut off. It goes on by itself as the charger is
+# connected.
+charger() {
+  local left status
+  ! systemd-ac-power || return 0
+  left=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true
+  ((${left:-100} < 30)) || return 0
+  if [[ -n $yes ]]; then
+    printf '\n  The battery is at %s%%: connect the charger now.\n' "$left"
+    return 0
+  fi
+  printf '\n  The battery is at %s%%: connect the charger, or press Enter to go on without it. ' "$left"
+  exec 4</dev/tty
+  until systemd-ac-power; do
+    status=0
+    read -r -t 1 <&4 || status=$?
+    ((status > 128)) || break
+  done
+  exec 4<&-
+  echo
+}
+
 main() {
   local yes='' files=() extra=() screen snapshot='' status=0
   while (($#)); do
@@ -172,11 +197,12 @@ main() {
   has nova || has kwallet-pam gnome-keyring || extra+=(gnome-keyring)
   plan
   agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
+  charger
   echo
   trap ':' INT
   # All that needs root is one program, so the password is asked for once.
   sudo -p "  Password for $(id -un): " bash -c "$(declare -f); $(declare -p \
-    site key log state bar accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
+    site key log state bar wide accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
   ((status != 0)) || return 0
   ((status == 3)) || printf '\n  Nothing was changed.\n\n'
   exit 1
@@ -188,18 +214,25 @@ as_root() {
   export PATH=/usr/bin LC_ALL=C
   set -euo pipefail
   umask 022
-  at='' doing='getting ready' packages=0 job=''
+  cd /
+  alone
+  at='' doing='getting ready' job='' whole=()
   exec 3>&1 >>"$log" 2>&1
   printf '\n%s\n' "$(date)"
   begun=$(wc -l <"$log")
   trap ended EXIT
   trap interrupted INT TERM HUP
   trap : PIPE
+  # Neither a logout nor a computer switched off leaves half an installation.
+  [[ ! -d /run/systemd/system ]] || whole=(systemd-run --quiet --scope systemd-inhibit
+    --what=shutdown:sleep:handle-lid-switch --who=Nova --why='Installing packages')
 
   show 0 'Getting ready'
   mkdir -p "$state"
+  local again=() from=5 needed=(--needed)
+  mend
   has nova || remember
-  [[ $snapshot != snapper ]] || snapper -c root create -c number -d 'before Nova'
+  [[ $snapshot != snapper ]] || { snapper -c root create -c number -d 'before Nova' && settled; }
   if ((${#files[@]} == 0)); then
     doing="adding Nova's repository"
     repository
@@ -208,14 +241,21 @@ as_root() {
   pacman -Sy
   doing='installing'
   # Files that went missing come back only when the package is put on again.
-  local needed=(--needed)
   ! has nova || pacman -Qkq nova || needed=()
+  if ((${#again[@]})); then
+    # Files of theirs are no package's yet, and would be in the way.
+    ((${#files[@]} == 0)) || needed=(--overwrite '*')
+    mapfile -t again < <(pacman -Qq | grep -xFf <(printf '%s\n' "${again[@]}") | grep -xFf <(pacman -Slq))
+    ((${#again[@]} == 0)) || transaction 5 50 -S --overwrite '*' "${again[@]}"
+    from=50
+  fi
   if ((${#files[@]})); then
-    transaction 5 60 -Su --needed "${extra[@]}"
+    transaction "$from" 60 -Su --needed "${extra[@]}"
     transaction 60 95 -U "${needed[@]}" "${files[@]}"
   else
-    transaction 5 95 -Su "${needed[@]}" nova/nova "${extra[@]}"
+    transaction "$from" 95 -Su "${needed[@]}" nova/nova "${extra[@]}"
   fi
+  rm -f "$state/begun"
 
   doing='finishing'
   show 96 'Finishing'
@@ -226,30 +266,95 @@ as_root() {
   else
     screen=''
   fi
+  settled
   trap - EXIT
   finished >&3
+}
+
+# Nothing else installs or removes meanwhile. A lock of pacman's that nobody
+# holds open is left of a run that was cut off.
+alone() {
+  local lock=/var/lib/pacman/db.lck
+  exec 9>/run/nova-install.lock
+  flock -n 9 || stop 'Nova is being installed or removed already, in another window.'
+  [[ -e $lock ]] || return 0
+  [[ -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]] ||
+    stop 'Something else is installing or updating right now.' 'Let it finish, and run this again.'
+  rm -f "$lock"
+}
+
+# The boot menu, on the disk at once. Around each pacman run a service writes
+# it anew, with the snapshots in it, to the boot partition, a FAT: if the power
+# goes before that has reached the disk, the computer does not start again.
+boot_written() {
+  local folder
+  for folder in /boot /efi /boot/efi; do
+    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || sync -f "$folder" || true
+  done
+}
+
+# And everything else, once that service is done, which goes on after pacman.
+# A plain sync would wait for every stick and network drive too.
+settled() {
+  local i
+  for ((i = 0; i < 60; i++)); do
+    pgrep -f '/limine-snapper-syn[c]' >/dev/null || break
+    sleep 1 || true
+  done
+  sync -f / /var || true
+  boot_written
+}
+
+# What the power going in the middle of an installation left: $again is to be
+# installed once more, as pacman takes all of it for installed, the package
+# that is half there and those whose hooks never ran.
+mend() {
+  local entry name version
+  [[ -s $state/begun ]] || return 0
+  for entry in /var/lib/pacman/local/*; do
+    # pacman writes it last, and without one leaves the package half there for good.
+    [[ -d $entry && ! -s $entry/desc ]] || continue
+    version=${entry##*/}
+    name=${version%-*-*}
+    version=${version#"$name"-}
+    {
+      printf '%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n' "$name" "$version"
+      # Nova's own needs go with it; what was here before stays as if asked for.
+      grep -qxFe "$name" "$state/packages" || printf '%%REASON%%\n1\n\n'
+    } >"$entry/desc"
+    touch "$entry/files"
+    echo "installing $name..." # to the log, which is read next, and by a run after this
+  done
+  mapfile -t again < <(tail -n "+$(<"$state/begun")" "$log" |
+    sed -nE 's/^(re)?(installing|upgrading|downgrading) (.*)\.\.\.$/\3/p' | sort -u)
 }
 
 # What `nova remove` must know to leave everything as it was: kept from the
 # first time on, and so never written over.
 remember() {
-  [[ ! -e $state/packages ]] || return 0
+  touch "$state/unfinished" "$state/extra"
+  printf '%s\n' "${extra[@]}" | sort -u -o "$state/extra" - "$state/extra"
+  [[ ! -s $state/packages ]] || return 0
   getent passwd | cut -d: -f1 >"$state/users"
   getent group | cut -d: -f1 >"$state/groups"
-  find /var/lib /var/cache /var/log -maxdepth 2 -type d >"$state/folders"
-  touch "$state/units" "$state/unfinished"
-  printf '%s\n' "${extra[@]}" >"$state/extra"
+  # A folder that goes while it looks is no reason to stop.
+  find /var/lib /var/cache /var/log -maxdepth 2 -type d >"$state/folders" || true
   pacman -Qq >"$state/packages.new"
+  sync "$state"/*
   mv "$state/packages.new" "$state/packages"
 }
 
 repository() {
-  local dir
+  local dir found
   dir=$(mktemp -d)
   curl -fsSL --retry 3 --max-time 60 -o "$dir/nova.gpg" "$site/nova.gpg"
+  # Only the key this script names is trusted. It has to be the one key of the
+  # file: somebody else's can carry Nova's as a subkey, and answer to its name.
+  found=$(gpg --homedir "$dir" --batch --with-colons --show-keys "$dir/nova.gpg" |
+    awk -F: '$1 == "pub" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
+  [[ $found == "$key" ]] || { echo "error: $site/nova.gpg is not Nova's key"; return 1; }
   pacman-key --add "$dir/nova.gpg"
   rm -r "$dir"
-  # Only the key this script names is trusted, whatever came with it.
   pacman-key --lsign-key "$key"
   printf "# Nova's repository. \`nova remove\` deletes this file.\nServer = %s\n" "$site" >/etc/pacman.d/nova-mirrorlist
   if ! grep -q '^# nova: begin' /etc/pacman.conf; then
@@ -264,7 +369,9 @@ repository() {
 }
 
 no_repository() {
-  sed -i '/^# nova: begin/,/^# nova: end/d' /etc/pacman.conf
+  # Without its end the block would reach to the end of the file.
+  ! grep -q '^# nova: end' /etc/pacman.conf ||
+    sed -i --follow-symlinks '/^# nova: begin/,/^# nova: end/d' /etc/pacman.conf
   rm -f /etc/pacman.d/nova-mirrorlist /var/lib/pacman/sync/nova.db{,.sig}
   pacman-key --delete "$key"
 }
@@ -272,16 +379,59 @@ no_repository() {
 # One pacman run, as two: the download, which may be stopped, and then the
 # installation, which no Ctrl+C or closed window reaches.
 transaction() { # percent from, to, pacman's operation and targets
-  local from=$1 to=$2 size count start line now mid cache
+  local from=$1 to=$2 size count start line now mid cache keyrings noted=0 status=0
   shift 2
   mid=$((from + (to - from) * 2 / 3))
   cache=$(pacman-conf CacheDir | sed -n 1p)
-  pacman "$@" --noconfirm --print --print-format '%s' >"$state/sizes"
+  # What is in the way of it, pacman says in place of the sizes.
+  pacman "$@" --noconfirm --print --print-format '%s' >"$state/sizes" || { cat "$state/sizes"; return 1; }
   size=$(awk '/^[0-9]+$/ { sum += $1 } END { printf "%d", sum / 1e6 }' "$state/sizes")
   count=$(grep -cE '^[0-9]+$' "$state/sizes" || true)
   rm "$state/sizes"
   ((count)) || return 0
 
+  if ! download "$@"; then
+    # One not updated for months does not know the packagers' newer keys.
+    (($(since "$line" 'error: .*(signature|invalid or corrupted|required key)') > 0)) || return 1
+    doing="fetching the packagers' new keys"
+    show "$from" "Fetching the packagers' new keys"
+    mapfile -t keyrings < <(pacman -Qq archlinux-keyring cachyos-keyring)
+    pacman -S --noconfirm --needed "${keyrings[@]}"
+    settled
+    download "$@"
+  fi
+
+  doing='installing'
+  line=$(wc -l <"$log")
+  # Where in the log it begins: that is what mend goes by after a power cut.
+  [[ -s $state/begun ]] || { echo "$((line + 1))" >"$state/begun"; sync "$state/begun"; }
+  # From here it is seen through. What runs beside it to show how far it is
+  # hears no Ctrl+C either: one that died would end this script.
+  trap '' INT TERM HUP
+  (trap - INT TERM HUP; exec setsid "${whole[@]}" pacman "$@" --noconfirm) &
+  job=$!
+  while kill -0 "$job" 2>/dev/null; do
+    now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
+    ((now == noted)) || sync -d "$log" || true
+    boot_written
+    noted=$now
+    if ((now == 0)); then
+      show "$mid" 'Checking the packages'
+    elif ((now < count)); then
+      show $((mid + (to - mid) * now / count)) "Installing, $now of $count packages"
+    else
+      show "$to" 'Setting up'
+    fi
+    sleep 0.3 || true
+  done
+  wait "$job" || status=$?
+  settled
+  ((status == 0)) || return "$status"
+  job=''
+  trap interrupted INT TERM HUP
+}
+
+download() { # as transaction, whose numbers it goes by
   doing='downloading'
   start=$(megabytes "$cache") line=$(wc -l <"$log")
   pacman "$@" --noconfirm --downloadonly &
@@ -297,25 +447,6 @@ transaction() { # percent from, to, pacman's operation and targets
     sleep 0.5 || true
   done
   wait "$job"
-
-  doing='installing'
-  line=$(wc -l <"$log")
-  setsid pacman "$@" --noconfirm &
-  job=$!
-  packages=1
-  while kill -0 "$job" 2>/dev/null; do
-    now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
-    if ((now == 0)); then
-      show "$mid" 'Checking the packages'
-    elif ((now < count)); then
-      show $((mid + (to - mid) * now / count)) "Installing, $now of $count packages"
-    else
-      show "$to" 'Setting up'
-    fi
-    sleep 0.3 || true
-  done
-  wait "$job"
-  job='' packages=0
 }
 
 # How many lines of the log begin so, after this one.
@@ -333,10 +464,7 @@ settle() {
   was_here() { grep -qxF "$1" "$state/packages"; }
   mapfile -t came < <(pacman -Qq | grep -xFf <(printf '%s\n' nova-keyring nova-wallpapers; cat "$state/extra"))
   ((${#came[@]} == 0)) || pacman -D --asdeps "${came[@]}"
-  if ! was_here bluez && has bluez; then
-    systemctl enable bluetooth.service
-    echo bluetooth.service >>"$state/units"
-  fi
+  was_here bluez || ! has bluez || systemctl enable bluetooth.service
 }
 
 screen_on() {
@@ -348,8 +476,6 @@ screen_on() {
 }
 
 interrupted() {
-  # An installation that has begun is seen through.
-  ((packages == 0)) || return 0
   # By INT pacman takes its lock away with it.
   [[ -z $job ]] || { kill -INT "$job" && wait "$job"; } || true
   doing='stopped'
@@ -361,7 +487,8 @@ ended() {
   trap - EXIT
   trap '' INT TERM HUP PIPE
   set +e
-  why=$(tail -n "+$begun" "$log" | grep -E '^(error|curl|==> ERROR): ?' | tail -n 1)
+  why=$(tail -n "+$begun" "$log" |
+    grep -E '^(error|curl|==> ERROR): ?|^:: .*(are in conflict|unable to satisfy|breaks dependency)| exists in filesystem' | tail -n 1)
   exec 5>&1 >&3
   progress_end
   if has nova; then
@@ -374,7 +501,7 @@ ended() {
   fi
   [[ -z $why || $doing == stopped ]] || say "$why"
   if ! has nova; then
-    if [[ ! -e $state/packages || $(pacman -Qq) == "$(<"$state/packages")" ]]; then
+    if [[ ! -e $state/packages || $(installed) == "$(<"$state/packages")" ]]; then
       ((${#files[@]})) || no_repository >&5
       rm -rf /var/lib/nova
       say 'Nothing of Nova is on this computer.'

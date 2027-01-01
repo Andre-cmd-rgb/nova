@@ -7,5 +7,7 @@ data/session/pam.d/nova-greeter*
 src/shell/plugins/greeter/*
 src/login/*
 src/cli/bin/nova-login*
+src/cli/bin/nova-as-root
 tests/unit/login/*
+tests/unit/cli/as-root.bats
 tests/qml/greeter-*

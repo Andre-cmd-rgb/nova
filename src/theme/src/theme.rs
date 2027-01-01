@@ -5,7 +5,7 @@
 //! old theme or the new one. The shell and the apps (nova-theme-apply) are
 //! then told at the same time.
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,10 +13,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::adaptive::{self, Mode};
 use crate::backdrop;
 use crate::background;
-use crate::color::legible_lightness;
 use crate::daylight;
 use crate::error::{bail, Context, Error, Result};
-use crate::fsutil::{self, base64, copy_tree, images_in, replace_symlink, write_atomic};
+use crate::fsutil::{self, base64, copy_tree, images_in, replace_symlinks, write_atomic};
 use crate::palette::{Palette, Rgb};
 use crate::paths::Paths;
 use crate::picker;
@@ -26,8 +25,7 @@ use crate::thumbnails;
 /// The theme a home starts with.
 const FIRST: &str = "catppuccin";
 
-/// In a render: the theme's name, and what it was made from (made_from).
-const NAME: &str = "theme.name";
+/// In a render, written last: what it was made from (made_from).
 const MADE_FROM: &str = ".made-from";
 
 /// "Tokyo Night" and "tokyo-night" name the same theme. Files are named after
@@ -53,6 +51,15 @@ fn sources(paths: &Paths, name: &str) -> Vec<PathBuf> {
         .into_iter()
         .filter(|dir| dir.is_dir())
         .collect()
+}
+
+/// What a render of `name` has as `inside`, before it is made.
+pub fn file_of(paths: &Paths, name: &str, inside: &Path) -> Option<PathBuf> {
+    sources(paths, name)
+        .into_iter()
+        .rev()
+        .map(|dir| dir.join(inside))
+        .find(|file| file.is_file())
 }
 
 pub fn list(paths: &Paths) -> Vec<String> {
@@ -85,9 +92,12 @@ pub fn list_colors(paths: &Paths) -> Vec<String> {
         .collect()
 }
 
+/// The theme in use. Its render is a folder named for it, which a power cut
+/// that empties the files in it leaves as it is.
 pub fn current(paths: &Paths) -> Option<String> {
-    let name = fs::read_to_string(paths.theme().join(NAME)).ok()?;
-    Some(name.trim().to_owned()).filter(|n| !n.is_empty())
+    let render = fs::read_link(paths.theme()).ok()?;
+    let (name, _stamp) = render.file_name()?.to_str()?.rsplit_once('.')?;
+    Some(name.to_owned())
 }
 
 // ---- the adaptive theme -------------------------------------------------------
@@ -127,8 +137,7 @@ fn adaptive_of(paths: &Paths, name: &str, palette: &Palette) -> Option<Adaptive>
             "daylight" => Some(Mode::Dark),
             word => Mode::parse(word),
         },
-        // The wordmark is no picture: it is drawn in the theme's own colors.
-        picture: background::for_theme(paths, name).filter(|i| !i.starts_with(paths.theme())),
+        picture: background::for_theme(paths, name).1,
     })
 }
 
@@ -156,9 +165,10 @@ pub fn adaptive(paths: &Paths, choice: Option<&str>) -> Result<()> {
         return Err(Error::usage("adaptive takes auto, dark, light or daylight"));
     }
     fs::create_dir_all(&paths.state).context(paths.state.display())?;
+    let one = lock(paths)?;
     write_atomic(&chosen(paths), format!("{choice}\n"))?;
     match current(paths) {
-        Some(name) if is_adaptive(paths) => set(paths, &name),
+        Some(name) if is_adaptive(paths) => apply(paths, &name, one),
         _ => Ok(()),
     }
 }
@@ -196,17 +206,17 @@ pub fn accent(paths: &Paths, choice: Option<&str>) -> Result<()> {
         return Err(Error::usage("accent takes theme or a #rrggbb color"));
     }
     fs::create_dir_all(&paths.state).context(paths.state.display())?;
+    let one = lock(paths)?;
     write_atomic(&accent_file(paths), format!("{}\n", word(accent)))?;
-    current(paths).map_or(Ok(()), |name| set(paths, &name))
+    current(paths).map_or(Ok(()), |name| apply(paths, &name, one))
 }
 
-/// `palette` with the accent chosen, moved in lightness where it would not
-/// show on the background.
+/// `palette` with the accent chosen, which it makes read on its background as
+/// it does a theme's own.
 fn with_accent(paths: &Paths, palette: Palette) -> Palette {
-    let (Some(accent), Some(on)) = (chosen_accent(paths), palette.rgb("background")) else {
+    let Some(accent) = chosen_accent(paths) else {
         return palette;
     };
-    let accent = legible_lightness(accent, on, 3.0);
     Palette::from_text(&format!("{}accent = \"{accent}\"\n", palette.to_toml()))
 }
 
@@ -215,11 +225,7 @@ fn with_accent(paths: &Paths, palette: Palette) -> Palette {
 /// The colors a theme is drawn in: its colors.toml's, the user's before
 /// Nova's, or its picture's.
 fn palette_of(paths: &Paths, name: &str) -> Result<Palette> {
-    let file = sources(paths, name)
-        .into_iter()
-        .rev()
-        .map(|dir| dir.join("colors.toml"))
-        .find(|file| file.is_file())
+    let file = file_of(paths, name, Path::new("colors.toml"))
         .ok_or_else(|| Error::new(format!("no theme named '{name}' (see nova theme list)")))?;
     let palette = Palette::load(&file)?;
     let Some(Adaptive {
@@ -298,21 +304,21 @@ fn wordmark(paths: &Paths) -> PathBuf {
 
 /// `name` rendered whole into `stage`.
 fn fill(paths: &Paths, name: &str, stage: &Path) -> Result<()> {
+    let made = made_from(paths, name);
     let palette = with_accent(paths, palette_of(paths, name)?);
     let backgrounds = stage.join("backgrounds");
     fs::create_dir_all(&backgrounds).context(backgrounds.display())?;
     for dir in sources(paths, name) {
         copy_tree(&dir, stage)?;
     }
-    for (file, text) in [
-        ("colors.toml", palette.to_toml()),
-        (NAME, format!("{name}\n")),
-        (MADE_FROM, made_from(paths, name)),
-    ] {
-        fs::write(stage.join(file), text).context(stage.join(file).display())?;
-    }
+    let write = |file: &str, text: String| {
+        let file = stage.join(file);
+        fs::write(&file, text).context(file.display())
+    };
+    write("colors.toml", palette.to_toml())?;
     render_dir(stage, &templates(paths))?;
-    render(&wordmark(paths), &backgrounds.join("nova.svg"), &palette)
+    render(&wordmark(paths), &backgrounds.join("nova.svg"), &palette)?;
+    write(MADE_FROM, made)
 }
 
 /// What a render of `name` is made from, a line each: the templates, the
@@ -339,12 +345,13 @@ fn made_from(paths: &Paths, name: &str) -> String {
     lines
 }
 
-/// Every file under `dir`, in order of name.
+/// Every file under `dir` that is not hidden, in order of name.
 fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<PathBuf> = fs::read_dir(dir)
         .into_iter()
         .flatten()
         .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|path| !fsutil::hidden(path))
         .collect();
     entries.sort();
     for path in entries {
@@ -358,9 +365,20 @@ fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
 
 // ---- switching ----------------------------------------------------------------
 
+/// One change of the theme or its background at a time. What a change goes by,
+/// the theme in use first of all, is read once it has the lock, as the change
+/// before it left it.
+pub fn lock(paths: &Paths) -> Result<File> {
+    fsutil::lock(&paths.runtime, "theme")
+}
+
 pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     let name = slug(requested)?;
-    let one = fsutil::lock(&paths.runtime, "theme")?;
+    apply(paths, &name, lock(paths)?)
+}
+
+/// Sets the theme `name`, holding the lock `one` until it is in place.
+pub fn apply(paths: &Paths, name: &str, one: File) -> Result<()> {
     let shown = fs::canonicalize(paths.background()).unwrap_or_default();
 
     let stamp = SystemTime::now()
@@ -368,17 +386,14 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
         .unwrap_or_default()
         .as_nanos();
     let stage = paths.rendered().join(format!("{name}.{stamp:x}"));
-    fill(paths, &name, &stage).inspect_err(|_| {
+    fill(paths, name, &stage).inspect_err(|_| {
         let _ = fs::remove_dir_all(&stage);
     })?;
 
     fs::create_dir_all(paths.current()).context(paths.current().display())?;
     let before = fs::canonicalize(paths.theme()).unwrap_or_default();
-    replace_symlink(&stage, &paths.theme())?;
-    // Through current/theme, a path outlives the render.
-    let background = background::for_theme(paths, &name)
-        .unwrap_or_else(|| paths.theme().join("backgrounds/nova.svg"));
-    replace_symlink(&background, &paths.background())?;
+    let (background, _) = background::for_theme(paths, name);
+    replace_symlinks(&[(&stage, &paths.theme()), (&background, &paths.background())])?;
     let file = fs::canonicalize(&background).unwrap_or_else(|_| background.clone());
 
     let read = |file: &str| base64(&fs::read(stage.join(file)).unwrap_or_default());
@@ -410,7 +425,7 @@ pub fn set(paths: &Paths, requested: &str) -> Result<()> {
     let _ = backdrop::renew(paths);
     follow_the_sun(paths);
     let applied = apps.and_then(|mut apps| apps.wait());
-    let _ = quiet("nova-hook").args(["theme-set", &name]).status();
+    let _ = quiet("nova-hook").args(["theme-set", name]).status();
     match applied {
         Ok(_) => Ok(()),
         Err(e) => bail!("theme '{name}' is set, but nova-theme-apply did not run: {e}"),
@@ -430,14 +445,20 @@ pub fn quiet(program: &str) -> Command {
 /// Run as the session starts, and at sunrise and sunset for a theme that
 /// follows them: sets the theme again when what it is made from has changed (an
 /// update of Nova, a template or theme of the user's, day or night) or its
-/// background is gone; the first time, sets the theme a home starts with.
+/// background is not the one in place (it is gone, a switch was cut short);
+/// the first time, sets the theme a home starts with.
 pub fn refresh(paths: &Paths) -> Result<()> {
-    let Some(name) = current(paths) else {
-        return set(paths, FIRST);
-    };
+    let one = lock(paths)?;
+    let name = current(paths).unwrap_or_else(|| FIRST.to_owned());
     let made = fs::read_to_string(paths.theme().join(MADE_FROM)).unwrap_or_default();
     let gone = sources(paths, &name).is_empty();
-    if gone || (paths.background().is_file() && made == made_from(paths, &name)) {
+    if gone && made.is_empty() {
+        return apply(paths, FIRST, one);
+    }
+    let (background, _) = background::for_theme(paths, &name);
+    let shown = fs::read_link(paths.background()).is_ok_and(|link| link == background);
+    if gone || (shown && made == made_from(paths, &name)) {
+        drop(one);
         // An app installed since takes the theme now; the session does not
         // wait for it.
         let _ = quiet("nova-theme-apply").spawn();
@@ -445,7 +466,7 @@ pub fn refresh(paths: &Paths) -> Result<()> {
         follow_the_sun(paths);
         return Ok(());
     }
-    set(paths, &name)
+    apply(paths, &name, one)
 }
 
 // ---- the picker ---------------------------------------------------------------
@@ -501,7 +522,7 @@ mod tests {
     fn normalises_theme_names() {
         assert_eq!(slug("Tokyo Night").unwrap(), "tokyo-night");
         assert_eq!(slug("retro-82").unwrap(), "retro-82");
-        for bad in ["../etc", "", ".hidden", "nord+wave", "a/b"] {
+        for bad in ["../etc", "", ".hidden", "nord+folds", "a/b"] {
             assert!(slug(bad).is_err(), "{bad}");
         }
         assert!(slug(&"a".repeat(128)).is_ok());

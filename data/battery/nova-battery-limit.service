@@ -2,6 +2,8 @@
 # (nova-battery-limit); it stays up, so that the computer going down stops it.
 [Unit]
 Description=Battery charge limit, kept over a restart
+# TLP sets the limit in its own settings as it starts, whatever was chosen since.
+After=tlp.service
 
 [Service]
 Type=oneshot

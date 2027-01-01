@@ -90,6 +90,9 @@ server() {
   [[ ! -e ${NOVA_ROOT:-}/run/systemd/system/nova-login.service ]] || exit 1
   # Nothing blinks on the console before the screen is drawn, nor after.
   printf '\e[?25l'
+  # Qt asks for the desktop portals, which nothing here uses, and Hyprland's
+  # crashes as the login screen ends.
+  systemctl --user --runtime --quiet mask xdg-desktop-portal.service 2>/dev/null || true
   { rm -rf -- "$runtime" && mkdir -m 700 -- "$runtime" && mkfifo -- "$runtime/say"; } || text_login "could not start"
   exec 3<>"$runtime/say"
   trap '[[ -z $hyprland ]] || kill -TERM "$hyprland"; exit 143' TERM HUP INT

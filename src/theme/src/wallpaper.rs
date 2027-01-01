@@ -1,7 +1,7 @@
-//! Three of Nova's wallpapers, drawn for a palette when the nova-wallpapers
-//! package is built (theme/wallpapers/render): a row of upright capsules of
-//! thick glass, the row's colors going from one end to the other, in three
-//! layouts (`Design`).
+//! The wallpaper each of Nova's themes starts with, drawn for a palette when the
+//! nova-wallpapers package is built (theme/wallpapers/render): a row of upright
+//! capsules of thick glass, each a step higher to the right, the row's colors
+//! going from one end to the other. Its other wallpapers are draw.rs's, there.
 //!
 //! On a dark ground each capsule is lit from inside at its top: a small pale
 //! crown, then its color, vivid, down to a little below its middle, and under
@@ -50,39 +50,9 @@ pub const SHIPPED: Size = (3840, 2400);
 /// A picture's or a screen's size in pixels, width by height.
 pub type Size = (u32, u32);
 
-/// Which of Nova's three wallpapers a picture is: its row's layout and light
-/// (wallpaper/row.rs).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Design {
-    /// Five, each a step higher to the right, lit from the upper right: a
-    /// theme's own, `<theme>.jpg`.
-    Stepped,
-    /// Seven in a gentle wave, lit from the upper left: `<theme>+wave.jpg`.
-    Wave,
-    /// Five apart, seen from one end, lit from above: `<theme>+depth.jpg`.
-    Depth,
-}
-
 /// What joins a theme's name and a design's word in a wallpaper's name, which
 /// no theme's name has (theme::slug).
 pub const MARK: char = '+';
-
-impl Design {
-    pub const ALL: [Design; 3] = [Design::Stepped, Design::Wave, Design::Depth];
-
-    /// Its word, as `nova-theme wallpaper --design` takes it.
-    pub fn word(self) -> &'static str {
-        match self {
-            Design::Stepped => "stepped",
-            Design::Wave => "wave",
-            Design::Depth => "depth",
-        }
-    }
-
-    pub fn from_word(word: &str) -> Option<Design> {
-        Design::ALL.into_iter().find(|d| d.word() == word)
-    }
-}
 
 /// What a picture shows of the design: its size, and the height in pixels of
 /// the whole design (`SHIPPED`'s) at the scale it is drawn at, which sets how
@@ -96,13 +66,13 @@ struct Frame {
 impl Frame {
     /// The shipped picture as a screen of that size shows it, scaled to fill
     /// it and cropped. On a screen wider than `WIDEST`, or too narrow for the
-    /// widest row, the row is drawn smaller, whole.
+    /// row, it is drawn smaller, whole.
     fn screen(size: Size) -> Frame {
         let (w, h) = (f64::from(size.0), f64::from(size.1));
         let aspect = f64::from(SHIPPED.0) / f64::from(SHIPPED.1);
         let filled = (w / aspect).max(h);
         let widest = h * f64::from(WIDEST) / aspect;
-        let narrowest = w * f64::from(MOST_OF_WIDTH) / f64::from(widest_row());
+        let narrowest = w * f64::from(MOST_OF_WIDTH) / f64::from(row::width());
         Frame {
             size,
             full: filled.min(widest).min(narrowest).round() as u32,
@@ -440,7 +410,7 @@ fn line(d: f32, width: f32, pixel: f32) -> f32 {
     (width / spread) * (-0.5 * (d / spread) * (d / spread)).exp()
 }
 
-// ---- the designs ------------------------------------------------------------
+// ---- the design -------------------------------------------------------------
 //
 // In units of the design's height (the installed picture's), from its middle,
 // x to the right and y down.
@@ -486,15 +456,6 @@ fn ground(look: &Look, out: f32) -> Linear {
 
 const GROUNDS: usize = 1024;
 
-/// The widest design's row, in heights, from the middle out on its wider
-/// side and as much on the other: what a screen must show of the width.
-fn widest_row() -> f32 {
-    Design::ALL
-        .iter()
-        .map(|&design| row::width(design))
-        .fold(0.0, f32::max)
-}
-
 /// How many threads draw: as many jobs as the build was given (cargo's
 /// CARGO_BUILD_JOBS, or make's -j in MAKEFLAGS, which a package build
 /// sets), else one a CPU, 16 at most.
@@ -528,9 +489,9 @@ fn make_jobs(flags: &str) -> Option<usize> {
     None
 }
 
-/// The picture of `design` at `size`, as 8-bit RGB rows from the top left.
-pub fn render(look: &Look, size: Size, design: Design) -> Vec<u8> {
-    row::render(look, Frame::screen(size), design)
+/// The picture at `size`, as 8-bit RGB rows from the top left.
+pub fn render(look: &Look, size: Size) -> Vec<u8> {
+    row::render(look, Frame::screen(size))
 }
 
 /// Writes the picture as <out>: a .ppm as it is, any other kind by vips, a
@@ -655,70 +616,67 @@ mod tests {
     }
 
     #[test]
-    fn every_theme_lays_its_colors_along_each_row() {
+    fn every_theme_lays_its_colors_along_the_row() {
         let all = palettes();
         assert_eq!(all.len(), 12, "Nova's twelve palettes");
         let size = (480, 300);
-        for design in Design::ALL {
-            let layout = row::layout(design);
-            for (name, palette) in &all {
-                let look = Look::from_palette(palette).unwrap();
-                let pixels = render(&look, size, design);
-                let ground = color_at(&pixels, size, (-0.72, -0.45));
+        for (name, palette) in &all {
+            let look = Look::from_palette(palette).unwrap();
+            let pixels = render(&look, size);
+            let ground = color_at(&pixels, size, (-0.72, -0.45));
+            if look.light {
+                assert!(ground.l > 0.85, "{name}: ground {ground:?}");
+            } else {
+                assert!(ground.l < 0.16, "{name}: ground {ground:?}");
+            }
+            let grey = look.row.iter().all(|c| c.c < GREY);
+            let mut hues = Vec::new();
+            for (i, c) in row::caps().iter().enumerate() {
+                // Down the middle, a little off it away from the side
+                // wall: the crown, the band and the clear glass under
+                // it, above the caustics.
+                let x = c.x - 0.3 * row::RADIUS;
+                let at = |v: f32| color_at(&pixels, size, (x, c.y0 + v * row::HEIGHT));
+                let (top, band, under) = (at(0.1), at(0.4), at(0.7));
+                let at = format!("{name}, capsule {i}: {top:?} {band:?} {under:?}");
+                assert!(top.l > band.l && band.l > under.l, "{at}");
                 if look.light {
-                    assert!(ground.l > 0.85, "{name}: ground {ground:?}");
+                    // Glass the ground shows through: never an opaque
+                    // fill, nor a neon on a pale desktop.
+                    assert!(band.l > 0.4 && under.l > 0.5, "{at}");
+                    assert!(band.c < 0.23 && under.c < 0.23, "{at}");
                 } else {
-                    assert!(ground.l < 0.16, "{name}: ground {ground:?}");
+                    // Pale at the top, near black and clear under the
+                    // band.
+                    assert!(top.l > 0.7 && under.l < 0.3, "{at}");
                 }
-                let grey = look.row.iter().all(|c| c.c < GREY);
-                let mut hues = Vec::new();
-                for (i, c) in row::caps(&layout).iter().enumerate() {
-                    // Down the middle, a little off it away from the side
-                    // wall: the crown, the band and the clear glass under
-                    // it, above the caustics.
-                    let x = c.x - 0.3 * c.radius * layout.wall.0.signum();
-                    let at = |v: f32| color_at(&pixels, size, (x, c.y0 + v * c.tall));
-                    let (top, band, under) = (at(0.1), at(0.4), at(0.7));
-                    let at = format!("{design:?}, {name}, capsule {i}: {top:?} {band:?} {under:?}");
-                    assert!(top.l > band.l && band.l > under.l, "{at}");
-                    if look.light {
-                        // Glass the ground shows through: never an opaque
-                        // fill, nor a neon on a pale desktop.
-                        assert!(band.l > 0.4 && under.l > 0.5, "{at}");
-                        assert!(band.c < 0.23 && under.c < 0.23, "{at}");
-                    } else {
-                        // Pale at the top, near black and clear under the
-                        // band.
-                        assert!(top.l > 0.7 && under.l < 0.3, "{at}");
+                if grey {
+                    // White's is clear, smoked glass, with no color of
+                    // its own.
+                    for c in [top, band, under] {
+                        assert!(c.c < 0.03, "{at}");
                     }
-                    if grey {
-                        // White's is clear, smoked glass, with no color of
-                        // its own.
-                        for c in [top, band, under] {
-                            assert!(c.c < 0.03, "{at}");
-                        }
-                        continue;
-                    }
-                    // Vivid in the band, the row's color at its place.
-                    let row = look.along(f64::from(c.t + layout.hue_span * (0.4 - 0.5)));
-                    assert!(band.c > 0.07, "{at}: the row's {row:?}");
+                    continue;
+                }
+                // Vivid in the band, the row's color at its place.
+                let row = look.along(f64::from(c.t + row::HUE_SPAN * (0.4 - 0.5)));
+                assert!(band.c > 0.07, "{at}: the row's {row:?}");
+                assert!(
+                    hue_turn(row.h, band.h).abs() < 45.0,
+                    "{at}: the row's {row:?}"
+                );
+                hues.push(band.h);
+            }
+            // The row's colors left to right, not the other way: each
+            // end's capsule nearer its own end's color than the other's.
+            let (first, last) = (look.along(0.0).h, look.along(1.0).h);
+            if let (Some(&left), Some(&right)) = (hues.first(), hues.last()) {
+                if hue_turn(first, last).abs() > 60.0 {
                     assert!(
-                        hue_turn(row.h, band.h).abs() < 45.0,
-                        "{at}: the row's {row:?}"
+                        hue_turn(first, left).abs() < hue_turn(last, left).abs()
+                            && hue_turn(last, right).abs() < hue_turn(first, right).abs(),
+                        "{name}: {hues:?}"
                     );
-                    hues.push(band.h);
-                }
-                // The row's colors left to right, not the other way: each
-                // end's capsule nearer its own end's color than the other's.
-                let (first, last) = (look.along(0.0).h, look.along(1.0).h);
-                if let (Some(&left), Some(&right)) = (hues.first(), hues.last()) {
-                    if hue_turn(first, last).abs() > 60.0 {
-                        assert!(
-                            hue_turn(first, left).abs() < hue_turn(last, left).abs()
-                                && hue_turn(last, right).abs() < hue_turn(first, right).abs(),
-                            "{design:?}, {name}: {hues:?}"
-                        );
-                    }
                 }
             }
         }
@@ -782,23 +740,21 @@ mod tests {
             let muted = look(name);
             assert!(muted.cap.is_finite(), "{name}");
             let cap = f64::from(muted.cap * row::HELD);
-            for design in Design::ALL {
-                let worst = render(&muted, (320, 200), design)
-                    .chunks(3)
-                    .map(|p| Oklch::from_rgb(Rgb(p[0], p[1], p[2])))
-                    // The ground and the light round the glass: the
-                    // palette's own dark, a little colored; and the near
-                    // black of the clear glass, where one step of the 8-bit
-                    // dither is that much chroma (#010109).
-                    .filter(|c| c.c > 0.03 && c.l > 0.12)
-                    .map(|c| c.c - cap * c.l)
-                    .fold(f64::MIN, f64::max);
-                // (Within what 8-bit rounding and the dither do.)
-                assert!(
-                    worst < 0.012,
-                    "{name}, {design:?}: {worst:.3} more colorful than it may be"
-                );
-            }
+            let worst = render(&muted, (320, 200))
+                .chunks(3)
+                .map(|p| Oklch::from_rgb(Rgb(p[0], p[1], p[2])))
+                // The ground and the light round the glass: the
+                // palette's own dark, a little colored; and the near
+                // black of the clear glass, where one step of the 8-bit
+                // dither is that much chroma (#010109).
+                .filter(|c| c.c > 0.03 && c.l > 0.12)
+                .map(|c| c.c - cap * c.l)
+                .fold(f64::MIN, f64::max);
+            // (Within what 8-bit rounding and the dither do.)
+            assert!(
+                worst < 0.012,
+                "{name}: {worst:.3} more colorful than it may be"
+            );
         }
         for name in ["catppuccin", "tokyo-night", "rose-pine"] {
             assert!(look(name).cap.is_infinite(), "{name}");
@@ -807,9 +763,9 @@ mod tests {
 
     /// The row's box on a screen `frame` frames: its left, top, right and
     /// bottom, in pixels.
-    fn row_box(frame: Frame, design: Design) -> [f32; 4] {
+    fn row_box(frame: Frame) -> [f32; 4] {
         let (w, h, unit) = (frame.size.0 as f32, frame.size.1 as f32, frame.full as f32);
-        let [left, top, right, bottom] = row::bounds(&row::layout(design));
+        let [left, top, right, bottom] = row::bounds();
         [
             w / 2.0 + left * unit,
             h / 2.0 + top * unit,
@@ -819,32 +775,30 @@ mod tests {
     }
 
     #[test]
-    fn each_row_is_whole_under_the_bar_on_any_screen() {
+    fn the_row_is_whole_under_the_bar_on_any_screen() {
         // 16:10, 16:9, 21:9 and wider, 4:3, and turned on its side.
-        for design in Design::ALL {
-            for size in [
-                (3840, 2400),
-                (2560, 1440),
-                (1366, 768),
-                (3440, 1440),
-                (2560, 1080),
-                (5120, 1440),
-                (1600, 1200),
-                (1200, 1920),
-            ] {
-                let frame = Frame::screen(size);
-                let [left, top, right, bottom] = row_box(frame, design);
-                let unit = frame.full as f32;
-                let (w, h) = (size.0 as f32, size.1 as f32);
-                // The bar's 26 pixels at a scale of 1, then a margin.
-                let at = format!("{design:?} on {size:?}");
-                assert!(top >= 26.0 + 0.012 * unit, "{at}: top {top}");
-                assert!(bottom <= h - 0.012 * unit, "{at}: bottom {bottom}");
-                assert!(
-                    left >= 0.035 * w && right <= 0.965 * w,
-                    "{at}: {left}..{right}"
-                );
-            }
+        for size in [
+            (3840, 2400),
+            (2560, 1440),
+            (1366, 768),
+            (3440, 1440),
+            (2560, 1080),
+            (5120, 1440),
+            (1600, 1200),
+            (1200, 1920),
+        ] {
+            let frame = Frame::screen(size);
+            let [left, top, right, bottom] = row_box(frame);
+            let unit = frame.full as f32;
+            let (w, h) = (size.0 as f32, size.1 as f32);
+            // The bar's 26 pixels at a scale of 1, then a margin.
+            let at = format!("{size:?}");
+            assert!(top >= 26.0 + 0.012 * unit, "{at}: top {top}");
+            assert!(bottom <= h - 0.012 * unit, "{at}: bottom {bottom}");
+            assert!(
+                left >= 0.035 * w && right <= 0.965 * w,
+                "{at}: {left}..{right}"
+            );
         }
         // As large as the shipped picture has it, scaled to fill the screen,
         // from 4:3 to 21:9; smaller on a wider screen and on one turned.
@@ -864,17 +818,15 @@ mod tests {
         let (w, h) = (150, 240);
         let ground = linear(look.ground);
         let most = (srgb(ground[0].max(ground[1]).max(ground[2])) * 255.0) as u8;
-        for design in Design::ALL {
-            let pixels = render(&look, (w, h), design);
-            for y in (1..h - 1).step_by(8) {
-                for x in [0, w - 1] {
-                    let i = ((y * w + x) * 3) as usize;
-                    assert!(
-                        pixels[i..i + 3].iter().all(|&c| c <= most + 12),
-                        "{design:?} ({x},{y}) {:?}",
-                        &pixels[i..i + 3]
-                    );
-                }
+        let pixels = render(&look, (w, h));
+        for y in (1..h - 1).step_by(8) {
+            for x in [0, w - 1] {
+                let i = ((y * w + x) * 3) as usize;
+                assert!(
+                    pixels[i..i + 3].iter().all(|&c| c <= most + 12),
+                    "({x},{y}) {:?}",
+                    &pixels[i..i + 3]
+                );
             }
         }
     }
@@ -883,14 +835,10 @@ mod tests {
     fn the_same_colors_draw_the_same_picture() {
         let night = look(NIGHT);
         let size = (160, 100);
-        let pictures = Design::ALL.map(|design| render(&night, size, design));
-        for (design, picture) in Design::ALL.iter().zip(&pictures) {
-            assert_eq!(picture.len(), 160 * 100 * 3);
-            assert!(*picture == render(&night, size, *design), "{design:?}");
-        }
-        // Each design is a picture of its own, and so are other colors.
-        assert!(pictures[0] != pictures[1] && pictures[1] != pictures[2]);
+        let picture = render(&night, size);
+        assert_eq!(picture.len(), 160 * 100 * 3);
+        assert!(picture == render(&night, size));
         let other = look(&NIGHT.replace("#cba6f7", "#a6e3a1"));
-        assert!(pictures[0] != render(&other, size, Design::Stepped));
+        assert!(picture != render(&other, size));
     }
 }

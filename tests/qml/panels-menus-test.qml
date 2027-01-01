@@ -203,7 +203,8 @@ ShellRoot {
   property Item stage: Item {}
 
   Component { id: audio; Audio.Panel { bar: test.bar; sink: speakers; source: microphone; nodes: [speakers, headset, microphone, webcam, firefox, spotify]; players: [] } }
-  Component { id: power; Power.Panel { bar: test.bar; device: battery; onBattery: true; level: 0.62 } }
+  // No UPower here, so a charger is in, one too weak: the battery drains.
+  Component { id: power; Power.Panel { bar: test.bar; device: battery; level: 0.62; Component.onCompleted: Commons.Charge.device = ({ isPresent: true, state: battery.state, percentage: 0.62, energy: 28 }) } }
   Component { id: monitor; Monitor.Panel { bar: test.bar } }
   Component { id: clock; Clock.BarWidget { bar: test.bar } }
   Component { id: weather; Weather.BarWidget { bar: test.bar } }
@@ -292,6 +293,10 @@ ShellRoot {
   }
 
   function driveBattery(panel, keys) {
+    const facts = panel.facts
+    panel.facts = {}
+    check("battery: no time of Nova's own yet, and none of UPower's in its place", panel.figures, [["Time left", "Not known yet"]])
+    panel.facts = facts
     check("battery: what it is doing, and its figures", [panel.flow, panel.figures.map(pair => pair[0])], ["spending", ["Time left", "Using", "Battery size", "Charge cycles"]])
     keys.stepped(0, 0)
     keys.stepped(1, 0)

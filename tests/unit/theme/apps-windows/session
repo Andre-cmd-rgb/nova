@@ -51,16 +51,30 @@ toolkits() { for kit in gtk4 gtk4plain gtk3 qt; do open python3 "$here/$kit.py";
 close() { swaymsg '[title=".*"] kill' >/dev/null; while (($(windows))); do sleep 0.1; done; }
 change() { render "$1"; apply; }
 shoot() { sleep 1.5; grim "$shots/$1.png"; }
+# The toolkits' windows, once all of them are in the theme: on a busy computer
+# one can take longer than the others. What never comes, the last picture shows.
+shoot_toolkits() { # name
+  local background window try
+  background=$(sed -n 's/^background = "\(.*\)"$/\1/p' "$theme/colors.toml")
+  for try in {1..10}; do
+    shoot "$1"
+    for window in 0 1 2 3; do
+      (($(share "$shots/$1.png" "$window" "$background") > 40)) || continue 2
+    done
+    break
+  done
+  echo "$1: picture $try" >>"$shots/said.txt"
+}
 
 : >"$shots/said.txt"
 change "$first"
 toolkits
-shoot "$first"
+shoot_toolkits "$first"
 change "$second"
-shoot "$first-to-$second"
+shoot_toolkits "$first-to-$second"
 close
 toolkits
-shoot "$second"
+shoot_toolkits "$second"
 close
 for app in foot alacritty kitty ghostty konsole dolphin nautilus; do
   ! command -v "$app" >/dev/null || open "$app"

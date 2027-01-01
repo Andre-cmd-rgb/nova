@@ -20,5 +20,13 @@ cd -- "$dir"
 # Only what building needs: what the package needs to run is not asked for.
 mapfile -t needs < <(sudo -u builder bash -c '. ./PKGBUILD; printf "%s\n" "${makedepends[@]}"' 2>/dev/null | grep . | xargs -r pacman -T || true)
 ((${#needs[@]} == 0)) || pacman -Sy --noconfirm --needed "${needs[@]}"
-sudo -u builder -H env PKGDEST="$out" SRCDEST="$work/sources" BUILDDIR="$work/build" MAKEFLAGS="-j$(nproc)" \
+# CachyOS's makepkg builds for the very processor it runs on. This is for
+# everybody's, and would end in "Illegal instruction" on an older one.
+mkdir -p -- "$work/config/pacman"
+cat >"$work/config/pacman/makepkg.conf" <<'END'
+CFLAGS=${CFLAGS//-march=native/-march=x86-64 -mtune=generic}
+CXXFLAGS=${CXXFLAGS//-march=native/-march=x86-64 -mtune=generic}
+RUSTFLAGS=${RUSTFLAGS//-C target-cpu=native/}
+END
+sudo -u builder -H env XDG_CONFIG_HOME="$work/config" PKGDEST="$out" SRCDEST="$work/sources" BUILDDIR="$work/build" MAKEFLAGS="-j$(nproc)" \
   ${NOVA_SOURCE:+NOVA_SOURCE="$NOVA_SOURCE"} makepkg --nodeps --noconfirm --cleanbuild

@@ -174,11 +174,11 @@ status() {
   fi
 }
 
-# Runs <verb> as root, through polkit, which asks on screen or in the
-# terminal; false where this is root already.
+# Runs <verb> as root, which asks for the password; false where this is root
+# already.
 by_root() { # verb
   ((EUID != 0)) && [[ -z $root ]] || return 1
-  pkexec /usr/lib/nova/bin/nova-login "$1" || exit 1
+  nova-as-root /usr/lib/nova/bin/nova-login "$1" || exit 1
 }
 
 case ${1:-status} in

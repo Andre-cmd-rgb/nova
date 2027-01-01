@@ -56,6 +56,13 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   [ "$(wc -l <<<"$output")" -le 14 ]
 }
 
+@test "a login screen that was taken off, and left its link, is none" {
+  stub readlink 'if [[ $1 == -e ]]; then exit 1; fi; echo /usr/lib/systemd/system/sddm.service'
+  run_install --yes
+  [ "$status" -eq 0 ]
+  [[ $output == *"switch on Nova's login screen"* ]]
+}
+
 @test "with nobody to ask it does nothing" {
   run_install
   [ "$status" -eq 1 ]
@@ -68,6 +75,28 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
   run_install --yes
   [ "$status" -eq 1 ]
   [[ $output == *"Nothing was changed."* ]]
+}
+
+@test "with little left in the battery it asks for the charger, and goes on without" {
+  export NOVA_SYS=$SCRATCH/sys
+  mkdir -p "$NOVA_SYS/class/power_supply/BAT0"
+  echo 24 >"$NOVA_SYS/class/power_supply/BAT0/capacity"
+  stub systemd-ac-power 'exit 1'
+  run_install --yes
+  [[ $output == *"The battery is at 24%: connect the charger"* ]]
+  grep -qx sudo "$CALLS"
+  : >"$CALLS"
+  # Go ahead, and then Enter.
+  SHELL=/bin/bash run timeout 20 script -qec "bash '$REPO_ROOT/install.sh'" /dev/null <<<$'y\n'
+  [[ $output == *"or press Enter to go on"* ]]
+  grep -qx sudo "$CALLS"
+  echo 31 >"$NOVA_SYS/class/power_supply/BAT0/capacity"
+  run_install --yes
+  [[ $output != *"The battery"* ]]
+  echo 24 >"$NOVA_SYS/class/power_supply/BAT0/capacity"
+  stub systemd-ac-power 'exit 0'
+  run_install --yes
+  [[ $output != *"The battery"* ]]
 }
 
 @test "without the network it stops before the password" {
@@ -109,11 +138,92 @@ run_install() { run setsid -w bash "$REPO_ROOT/install.sh" "$@" </dev/null; }
 }
 
 @test "the progress line stays one line, and grows from empty to full" {
-  live=yes bar='#' accent='' soft='' off=''
+  live=yes bar='#' wide=28 accent='' soft='' off=''
   [[ $(progress 0 'Downloading, 0 of 9 MB') == $'\r\e[K  ############################  Downloading, 0 of 9 MB' ]]
   accent='<' soft='|' off='>'
   [[ $(progress 50 x) == $'\r\e[K  <##############|##############>  x' ]]
   [[ $(progress 100 x) == $'\r\e[K  <############################|>  x' ]]
+}
+
+@test "in a narrow window the line does not wrap" {
+  live=yes bar='#' wide=10 accent='<' soft='|' off='>'
+  [[ $(progress 50 x) == $'\r\e[K  <#####|#####>  x' ]]
+  command -v script >/dev/null || needs "script"
+  for columns in 30 50 65 66 120; do
+    SHELL=/bin/bash run script -qec "stty cols $columns; TERM=xterm; source <(sed '\$d' '$REPO_ROOT/install.sh'); looks; progress 50 'Installing, 1234 of 1234 packages'" /dev/null
+    line=$(sed $'s/\e\\[[0-9;]*[A-Za-z]//g; s/\r//g' <<<"$output")
+    ((columns < 38 || ${#line} < columns)) || { echo "$columns: ${#line} wide"; false; }
+  done
+}
+
+# as_root's part with pacman in it, in a process of its own: what it says goes
+# to $SCRATCH/shown, what pacman says to $SCRATCH/log.
+transaction_alone() { # command in front...
+  : >"$SCRATCH/log"
+  stub pacman-conf 'echo /nonexistent/cache'
+  "$@" bash -c 'source <(sed "\$d" "$1"); shift
+    set -euo pipefail
+    echo $$ >"$SCRATCH/pid"
+    state=$SCRATCH log=$SCRATCH/log live="" wide=28 at="" job="" whole=()
+    exec 3>"$SCRATCH/shown" >>"$log" 2>&1
+    trap "echo ended" EXIT
+    trap interrupted INT TERM HUP
+    transaction "$@"
+    trap - EXIT
+    echo well' _ "$REPO_ROOT/install.sh" 5 95 -Su nova/nova
+}
+
+@test "however often Ctrl+C is pressed while packages go on, it waits for them" {
+  stub pacman 'case "$*" in
+      *--print*) echo 1000000 ;;
+      *--downloadonly*) ;;
+      *) for i in {1..30}; do echo "installing package$i..."; sleep 0.1; done ;;
+    esac'
+  transaction_alone setsid env --default-signal=INT,TERM,HUP 3>&- &
+  for _ in {1..100}; do ! grep -q 'installing package1\.' "$SCRATCH/log" || break; sleep 0.05; done
+  # Close together: one in a hundred meets what reads the log just then.
+  for _ in {1..400}; do
+    kill -INT -- "-$(<"$SCRATCH/pid")" 2>/dev/null || break
+    sleep "0.00$((RANDOM % 9 + 1))"
+  done
+  wait "$!"
+  grep -qx 'installing package30...' "$SCRATCH/log"
+  [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+}
+
+@test "packagers' keys newer than the computer's are fetched, and it goes on" {
+  stub pacman 'echo "pacman $*" >>"$CALLS"
+    case "$*" in
+      *--print*) echo 1000000 ;;
+      -Qq*) printf "%s\n" archlinux-keyring cachyos-keyring ;;
+      -S\ *) : >"$SCRATCH/keys" ;;
+      *--downloadonly*) [[ -e $SCRATCH/keys ]] || { echo "error: bash: signature from \"A <a@b.c>\" is unknown trust"; exit 1; } ;;
+    esac'
+  transaction_alone env
+  [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+  grep -qx 'pacman -S --noconfirm --needed archlinux-keyring cachyos-keyring' "$CALLS"
+  # Any other failure is one.
+  rm "$SCRATCH/keys"
+  sed -i 's/signature from.*unknown trust/failed retrieving file/' "$SCRATCH/bin/pacman"
+  run transaction_alone env
+  [ "$status" -ne 0 ]
+  [ ! -e "$SCRATCH/keys" ]
+}
+
+@test "the boot menu is on the disk while packages go on, and all of it before it is done" {
+  stub stat 'if [[ $* == "-f -c %T /boot" ]]; then echo msdos; elif [[ $1 == -f ]]; then echo btrfs; else exec /usr/bin/stat "$@"; fi'
+  stub sync 'echo "sync $*" >>"$CALLS"'
+  # The snapshots' service is at it still as pacman ends.
+  stub pgrep 'if [[ -e $SCRATCH/menu ]]; then echo "the menu is written" >>"$CALLS"; exit 1; fi; : >"$SCRATCH/menu"'
+  stub pacman 'case "$*" in
+      *--print*) echo 1000000 ;;
+      *--downloadonly*) ;;
+      *) echo "installing nova..."; sleep 1; echo "pacman is done" >>"$CALLS" ;;
+    esac'
+  transaction_alone env
+  [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+  sed '/pacman is done/,$d' "$CALLS" | grep -qx 'sync -f /boot'
+  [ "$(sed '1,/the menu is written/d' "$CALLS")" = $'sync -f / /var\nsync -f /boot' ]
 }
 
 @test "into a file, each step is a line, once" {

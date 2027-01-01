@@ -14,21 +14,20 @@ Item {
   // faked.
   property bool low: Charge.low
   property int percent: Charge.percent
-  property bool plugged: Charge.plugged
   property bool draining: Charge.draining
   property int charging: Charge.present ? Charge.device.state : 0
   property real energy: Charge.present ? Charge.device.energy : 0
 
-  // Where the computer sleeps or hibernates, in percent: before 2, where
-  // UPower turns it off. nova-battery counts the time left to here (RESERVE
-  // in src/battery/src/figures.rs).
+  // Where the computer sleeps or hibernates, in percent. nova-battery counts
+  // the time left to here (RESERVE in src/battery/src/figures.rs).
   readonly property int actAt: 3
   readonly property bool critical: draining && percent <= actAt
-  // How long its notice gives to plug in, in ms.
-  property int grace: 30000
+  // How long its notice gives to plug in, in ms. At 2% UPower turns the
+  // computer off 20 seconds after it sees it: Nova is before that.
+  property int grace: percent > 2 ? 30000 : 10000
 
   onLowChanged: warn()
-  onCriticalChanged: critical ? countdown.begin() : countdown.stop()
+  onCriticalChanged: critical ? countdown.begin() : countdown.end()
   onChargingChanged: sample()
   onEnergyChanged: if (Math.abs(Date.now() - sampled) >= 60000) sample()
   Component.onCompleted: {
@@ -57,23 +56,55 @@ Item {
   Timer {
     id: countdown
     interval: battery.grace
+    // The charge fell to where there is less time.
+    onIntervalChanged: if (running) begin()
 
     function begin() {
       notice.running = true
       restart()
     }
 
-    // It reads the battery again itself, as root.
+    function end() {
+      stop()
+      notice.takeAway()
+    }
+
     onTriggered: action.running = true
   }
 
   Process {
     id: notice
-    command: ["nova-battery-critical", "soon", String(Math.ceil(battery.grace / 1000))]
+    // Its id: each notice replaces the one before, and goes once the charger
+    // is in.
+    property string shown: "0"
+
+    function takeAway() {
+      if (shown === "0" || running || action.running) return
+      withdrawal.command = ["nova-battery-critical", "over", shown]
+      withdrawal.running = true
+      shown = "0"
+    }
+
+    function take(text) {
+      if (/^[1-9][0-9]*$/.test(text.trim())) shown = text.trim()
+    }
+
+    command: ["nova-battery-critical", "soon", String(Math.ceil(battery.grace / 1000)), shown]
+    stdout: StdioCollector { onStreamFinished: notice.take(text) }
+    onExited: if (!battery.critical) Qt.callLater(takeAway)
   }
+  Process { id: withdrawal }
+
   Process {
     id: action
-    command: ["nova-battery-critical", "now"]
+    command: ["nova-battery-critical", "now", notice.shown]
+    stdout: StdioCollector { onStreamFinished: notice.take(text) }
+    // Still awake and draining a while after: once more. One refused has said
+    // so, and would be again.
+    onExited: code => {
+      if (!battery.critical) Qt.callLater(notice.takeAway)
+      else if (code === 0) countdown.restart()
+    }
   }
 
   property real sampled: 0

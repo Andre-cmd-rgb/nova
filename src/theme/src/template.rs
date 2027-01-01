@@ -264,7 +264,7 @@ mod tests {
 
     fn palette() -> Palette {
         Palette::from_text(
-            "background = \"#ffffff\"\nforeground = \"#000000\"\nhyprland_active_border = \"accent blue 45deg\"\naccent = \"#6e6e6e\"\n",
+            "background = \"#ffffff\"\nforeground = \"#000000\"\nhyprland_active_border = \"accent blue 45deg\"\naccent = \"#606060\"\n",
         )
     }
 
@@ -314,9 +314,9 @@ mod tests {
             "#000000"
         );
         let darker = render("{{ legible accent background 7 }}", &p);
-        assert_ne!(darker, "#6e6e6e");
+        assert_ne!(darker, "#606060");
         assert!(crate::color::contrast(Rgb::parse(&darker).unwrap(), Rgb(255, 255, 255)) >= 7.0);
-        assert_eq!(render("{{ legible accent #ffffff 4.5 }}", &p), "#6e6e6e");
+        assert_eq!(render("{{ legible accent #ffffff 4.5 }}", &p), "#606060");
         // A ratio no contrast has, or a color that is not one, is left as written.
         assert_eq!(
             render(
@@ -331,11 +331,11 @@ mod tests {
     fn writes_opacity_as_each_app_takes_it() {
         let p = palette();
         for (token, want) in [
-            ("alpha accent 80%", "#6e6e6ecc"),
-            ("alpha_strip accent 80%", "6e6e6ecc"),
-            ("alpha_rgb accent 80%", "110,110,110,0.8"),
-            ("alpha_argb accent 0.5", "#806e6e6e"),
-            ("accent_argb", "#ff6e6e6e"),
+            ("alpha accent 80%", "#606060cc"),
+            ("alpha_strip accent 80%", "606060cc"),
+            ("alpha_rgb accent 80%", "96,96,96,0.8"),
+            ("alpha_argb accent 0.5", "#80606060"),
+            ("accent_argb", "#ff606060"),
             ("alpha_rgb #000000 100%", "0,0,0,1"),
         ] {
             assert_eq!(render(&format!("{{{{ {token} }}}}"), &p), want, "{token}");
@@ -388,7 +388,7 @@ mod tests {
         let dark = Palette::from_text("background = \"#000000\"\n");
         for (token, in_dark, in_light) in [
             ("if_dark vs-dark vs", "vs-dark", "vs"),
-            ("if_dark background accent_rgb", "#000000", "110,110,110"),
+            ("if_dark background accent_rgb", "#000000", "96,96,96"),
             (
                 "if_dark_strip (mix #000000 #ffffff 50%) #ffffff",
                 "808080",
@@ -406,22 +406,22 @@ mod tests {
         let p = palette();
         assert_eq!(
             render("{{ hypr_gradient hyprland_active_border accent }}", &p),
-            "{ colors = { \"#6e6e6e\", \"#000000\" }, angle = 45 }"
+            "{ colors = { \"#606060\", \"#000000\" }, angle = 45 }"
         );
         assert_eq!(
             render("{{ hypr_gradient missing accent }}", &p),
-            "\"#6e6e6e\""
+            "\"#606060\""
         );
         assert_eq!(
             render("{{ shell_gradient hyprland_active_border accent }}", &p),
-            "#6e6e6e #000000 45deg"
+            "#606060 #000000 45deg"
         );
         // A gradient of no color takes the fallback's; with none, the token
         // is left as written.
-        let p = Palette::from_text("accent = \"#6e6e6e\"\nhyprland_active_border = \"wallpaper nope 45deg\"\nwallpaper = \"red blue\"\n");
+        let p = Palette::from_text("accent = \"#9e9e9e\"\nhyprland_active_border = \"wallpaper nope 45deg\"\nwallpaper = \"red blue\"\n");
         assert_eq!(
             render("{{ shell_gradient hyprland_active_border accent }}", &p),
-            "#6e6e6e"
+            "#9e9e9e"
         );
         assert_eq!(
             render("{{ hypr_gradient nope }}", &p),

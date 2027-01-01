@@ -5,6 +5,8 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::theme::quiet;
+
 const DAY: f64 = 86400.0;
 
 /// Whether the sun is up, and when that changes, in seconds since 1970.
@@ -15,7 +17,8 @@ pub struct Sun {
 }
 
 /// The sun now, where the weather's place or the time zone is, as the night
-/// light has it. With neither, as at the equator: from six to six, UTC.
+/// light has it. With neither, as on the equator where it is this time of day:
+/// from six to six by the clock.
 pub fn now() -> Sun {
     static LAST: Mutex<Option<Sun>> = Mutex::new(None);
     let time = SystemTime::now()
@@ -26,27 +29,37 @@ pub fn now() -> Sun {
     if let Some(sun) = last.filter(|sun| time < sun.until as f64) {
         return sun;
     }
-    let place = Command::new("nova-nightlight-place")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-        .unwrap_or_default();
-    let sun = sun(
-        time,
-        degrees(&place, "latitude"),
-        degrees(&place, "longitude"),
-    );
+    let place = said("nova-nightlight-place", &[]);
+    let (latitude, longitude) = degrees(&place, "latitude")
+        .zip(degrees(&place, "longitude"))
+        .unwrap_or_else(|| (0.0, clock(said("date", &["+%z"]).trim())));
+    let sun = sun(time, latitude, longitude);
     *last = Some(sun);
     sun
 }
 
-/// The number `"<key>":` has in a line of JSON, 0 for none.
-fn degrees(json: &str, key: &str) -> f64 {
-    let number = |rest: &str| rest.split([',', '}']).next()?.trim().parse().ok();
-    json.split_once(&format!("\"{key}\":"))
-        .and_then(|(_, rest)| number(rest))
-        .unwrap_or(0.0)
+/// What a command says, nothing where it cannot run.
+fn said(program: &str, args: &[&str]) -> String {
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+/// The number `"<key>":` has in a line of JSON.
+fn degrees(json: &str, key: &str) -> Option<f64> {
+    let (_, rest) = json.split_once(&format!("\"{key}\":"))?;
+    rest.split([',', '}']).next()?.trim().parse().ok()
+}
+
+/// The longitude where the sun is as the clock has it, by what the clock is
+/// from UTC: +0530 is 82.5 degrees.
+fn clock(offset: &str) -> f64 {
+    let offset: f64 = offset.parse().unwrap_or(0.0);
+    ((offset / 100.0).trunc() + offset % 100.0 / 60.0) * 15.0
 }
 
 /// The sunrise equation, good to a minute or two. Where the sun does not set,
@@ -66,7 +79,13 @@ fn sun(time: f64, latitude: f64, longitude: f64) -> Sun {
         let latitude = latitude.to_radians();
         let hour = ((-0.833_f64).to_radians().sin() - latitude.sin() * declination.sin())
             / (latitude.cos() * declination.cos());
-        let half = hour.clamp(-1.0, 1.0).acos() / std::f64::consts::TAU;
+        // Where it does not set, past midnight on both sides: the days are not
+        // quite of one length, and would leave seconds of night between two.
+        let half = if hour <= -1.0 {
+            0.51
+        } else {
+            hour.min(1.0).acos() / std::f64::consts::TAU
+        };
         [transit - half, transit + half].map(|turn| (turn + 10957.5) * DAY)
     });
     Sun {
@@ -83,19 +102,24 @@ fn sun(time: f64, latitude: f64, longitude: f64) -> Sun {
     }
 }
 
-/// Has systemd run `nova-theme refresh` at `time`, in this session only. One
-/// set for that time already is left as it is.
+/// Has systemd run `nova-theme refresh` at `time`, and whenever the computer
+/// comes to another time zone, in this session only. One planned already is
+/// left as it is. What an app's part of a theme has in the background
+/// (nova-theme-apply) goes on once the refresh is done.
 pub fn refresh_at(time: u64) {
-    let _ = Command::new("systemd-run")
-        .args(["--user", "--quiet", "--collect"])
-        .arg(format!("--unit=nova-theme-daylight-{time}"))
-        .arg(format!("--on-calendar=@{time}"))
-        .arg("--timer-property=PartOf=nova-session.target")
-        .args(["nova-theme", "refresh"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    let unit = "--unit=nova-theme-daylight";
+    for when in [
+        [format!("{unit}-{time}"), format!("--on-calendar=@{time}")],
+        [format!("{unit}-zone"), "--on-timezone-change".into()],
+    ] {
+        let _ = quiet("systemd-run")
+            .args(["--user", "--quiet", "--collect"])
+            .args(when)
+            .arg("--timer-property=PartOf=nova-session.target")
+            .arg("--property=KillMode=process")
+            .args(["nova-theme", "refresh"])
+            .status();
+    }
 }
 
 #[cfg(test)]
@@ -154,10 +178,26 @@ mod tests {
     }
 
     #[test]
+    fn a_summer_past_the_polar_circle_has_no_moment_of_night() {
+        // 30 days around midsummer, in the north and in the south.
+        for (midsummer, latitude) in [(SUMMER, 78.2), (SUMMER + 183.0 * DAY, -78.2)] {
+            let mut time = midsummer - 15.0 * DAY;
+            while time < midsummer + 15.0 * DAY {
+                let sun = sun(time, latitude, 15.6);
+                assert!(sun.up, "{latitude} at {time}");
+                time = sun.until as f64;
+            }
+        }
+    }
+
+    #[test]
     fn reads_the_place() {
         let place = "{\"latitude\":-36.85,\"longitude\":174.7667,\"name\":\"Auckland\"}\n";
-        assert_eq!(degrees(place, "latitude"), -36.85);
-        assert_eq!(degrees(place, "longitude"), 174.7667);
-        assert_eq!(degrees("", "latitude"), 0.0);
+        assert_eq!(degrees(place, "latitude"), Some(-36.85));
+        assert_eq!(degrees(place, "longitude"), Some(174.7667));
+        assert_eq!(degrees("", "latitude"), None);
+        assert_eq!(clock("+0530"), 82.5);
+        assert_eq!(clock("-0930"), -142.5);
+        assert_eq!(clock(""), 0.0);
     }
 }
