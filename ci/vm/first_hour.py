@@ -120,13 +120,18 @@ def wifi(vm):
 
 
 def browser(vm):
-    vm.press("Browser", 2)
-    vm.shot("no browser yet")
-    if not windows(vm):
-        vm.click_on("No web browser")
-        opened(vm, "App Center")
-        time.sleep(3)
-    vm.shot("the app center opened for a browser")
+    vm.press("Browser", 1)
+    opened(vm, "firefox", 30)
+    time.sleep(4)
+    vm.shot("the browser for the first time")
+
+
+def an_app(vm):
+    """From the App Center, which has nothing to show yet at a new computer."""
+    menu(vm, "app center", "the app center in the menu")
+    opened(vm, "App Center")
+    time.sleep(3)
+    vm.shot("the app center for the first time")
     if vm.find("Set Up"):
         vm.click_on("Set Up")
         time.sleep(3)
@@ -134,26 +139,27 @@ def browser(vm):
         vm.type(PASSWORD + "\n")
         time.sleep(8)
         vm.shot("the app center setting up")
-        vm.wait("pacman -Q flatpak archlinux-appstream-data && ! systemctl --user -M " + USER + "@ is-active --quiet nova-apps-setup.service", 180, "the App Center to be set up")
+        vm.wait("pacman -Q flatpak archlinux-appstream-data && ! /run/vm/as 'systemctl --user is-active nova-apps-setup.service'", 180, "the App Center to be set up")
         time.sleep(3)
-    vm.shot("browsers in the app center")
-    vm.click_on("Get", beside="Firefox")
+    vm.shot("the app center with apps")
+    vm.click_on("Search")
+    vm.type("vlc")
+    time.sleep(2)
+    vm.shot("looking for an app")
+    vm.click_on("Get", beside="VLC")
     time.sleep(2)
     vm.shot("the password for an app")
     vm.type(PASSWORD + "\n")
     time.sleep(6)
     vm.shot("an app on its way")
-    vm.wait("pacman -Q firefox && ! pgrep -x pacman", 240, "Firefox")
+    vm.wait("pacman -Q vlc && ! pgrep -x pacman", 240, "VLC")
     time.sleep(3)
     vm.shot("an app that arrived")
-    vm.click_on("Open", beside="Firefox")
-    opened(vm, "firefox", 60)
-    time.sleep(5)
-    vm.shot("the browser for the first time")
     close_all(vm)
-    vm.press("Browser", 2)
-    opened(vm, "firefox", 30)
-    close_all(vm)
+    menu(vm, "vlc", "the new app in the menu")
+    opened(vm, "vlc", 30)
+    time.sleep(2)
+    vm.shot("the new app open")
 
 
 def dark(vm):
@@ -309,7 +315,7 @@ def update(vm):
     close_all(vm)
 
 
-STEPS = [welcome, wifi, browser, dark, wallpaper, files, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
+STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
 
 
 def stage(vm):
