@@ -38,6 +38,10 @@ Column {
 
   function _submit(checked) {
     if (busy) return
+    // One pasted may bring the end of its line.
+    for (const field of [nameField, identityField, domainField, passwordField]) {
+      if (/[\r\n]/.test(field.text)) field.text = field.text.replace(/[\r\n]/g, "")
+    }
     const empty = [nameField, identityField, passwordField].find(field => field.visible && !field.optional && field.text.trim() === "")
     if (empty) return empty.forceActiveFocus()
     submitted({ name: nameField.text, identity: identityField.text, domain: domainField.visible ? domainField.text : "",
@@ -105,6 +109,8 @@ Column {
       property bool seen: false
       width: form._room - 2 * (eye.width + parent.spacing)
       echoMode: seen ? TextInput.Normal : TextInput.Password
+      // Shown, it is a password still, and no keyboard is to learn it.
+      inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
       optional: form.kind === "hidden"
       placeholderText: optional ? "Password, if it has one" : "Password"
     }

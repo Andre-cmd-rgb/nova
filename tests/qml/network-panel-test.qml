@@ -295,7 +295,8 @@ ShellRoot {
         check("as a wrong password", row(next.name).status, "Wrong password")
         check("the field is there to type it over", [field("Password").activeFocus, field("Password").selectedText.length], [true, 11])
         picture("wrong-password", () => {
-          type("the right one")
+          // Pasted, with the end of its line.
+          field("Password").text = "the right one\n"
           press(Qt.Key_Return)
           check("tried at once", asked[1], "connect with the right one " + next.name)
           next.state = ConnectionState.Connected
