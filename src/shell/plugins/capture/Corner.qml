@@ -16,6 +16,8 @@ PanelWindow {
   property var shot: null
   readonly property bool video: !!shot && !/\.png$/.test(shot.file)
   property bool up: false
+  // Whether this shot has been up, and is done once it has faded.
+  property bool seen: false
   property bool pointed: over.hovered
 
   signal markup()
@@ -35,7 +37,11 @@ PanelWindow {
       "--method", "org.freedesktop.FileManager1.ShowItems", "['" + Util.fileUrl(shot.file).replace(/'/g, "%27") + "']", ""])
   }
 
-  onShotChanged: up = false
+  onUpChanged: if (up) seen = true
+  onShotChanged: {
+    seen = false
+    up = false
+  }
 
   visible: up || card.opacity > 0
   color: "transparent"
@@ -72,7 +78,7 @@ PanelWindow {
     color: Commons.Color.popups.background
     frame: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.surfaceBorderWidth)
     opacity: corner.up ? 1 : 0
-    onOpacityChanged: if (opacity === 0 && !corner.up) corner.gone()
+    onOpacityChanged: if (opacity === 0 && corner.seen && !corner.up) corner.gone()
     transform: Translate {
       x: corner.up ? 0 : card.edgeRoom
       Behavior on x { NumberAnimation { duration: corner.up ? Style.motion.pop : Style.motion.quick; easing.type: Easing.OutCubic } }

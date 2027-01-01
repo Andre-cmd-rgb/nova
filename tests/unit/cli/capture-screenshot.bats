@@ -76,6 +76,7 @@ pixels() { vips copy "$1" "$SCRATCH/out.ppm" && tail -c "$2" "$SCRATCH/out.ppm" 
   shot
   [ "$(cat "$CALLS")" = 'shell nova.capture pick screenshot' ]
   touch "$SCRATCH/no-shell"
+  rm -r "$still"
   shot
   grep -q '^grim -t ppm -o eDP-1 ' "$CALLS"
   [ "$(pixels "$shots/Screenshot 2026-12-05 10.00.00.png" 144)" = "$(seq 0 143 | xargs)" ]

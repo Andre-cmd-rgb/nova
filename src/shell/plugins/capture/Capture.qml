@@ -289,7 +289,10 @@ Item {
       readonly property bool inFocus: capture.focusedName === modelData.name
 
       screen: modelData
-      visible: capture.opened && still.status === Image.Ready
+      // Once its still is there; the still is read again at the screen's scale
+      // as the window comes, which is no reason to go.
+      property bool ready: false
+      visible: capture.opened && ready
       color: "transparent"
       anchors {
         top: true
@@ -317,12 +320,16 @@ Item {
           source: capture.opened && frame.area.still >= 0 ? Util.fileUrl(capture.folder + "/" + frame.area.still + ".ppm") : ""
           asynchronous: Util.loadsAsync(source)
           cache: false
+          retainWhileLoading: true
           // One of its pixels is one of the screen's.
           smooth: false
           onStatusChanged: {
             if (status === Image.Error) capture.unreadable()
-            else if (status === Image.Ready)
+            else if (status === Image.Null) frame.ready = false
+            else if (status === Image.Ready) {
               capture.ratios = Object.assign({}, capture.ratios, { [frame.modelData.name]: implicitWidth / frame.modelData.width })
+              frame.ready = true
+            }
           }
         }
 

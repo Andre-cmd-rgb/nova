@@ -14,7 +14,7 @@ set -euo pipefail
 
 (($# >= 3 && ($# - 3) % 8 == 0)) || { echo "Usage: nova-capture-cut <folder> <file> <W>x<H> [<still> <x> <y> <w> <h> <scale> <left> <top>]..." >&2; exit 2; }
 folder=$1 size=$3
-png=$(realpath -- "$2")[compression=3]
+png="$(realpath -- "$2")[compression=3]"
 shift 3
 trap 'rm -rf -- "$folder"' EXIT
 cd "$folder"
