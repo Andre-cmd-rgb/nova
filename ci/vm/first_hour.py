@@ -291,11 +291,13 @@ def call(vm):
     time.sleep(2)
     vm.key("enter", 3)
     vm.shot("the browser asks for the camera")
-    vm.click_on("Allow", beside="Block")
+    vm.key("alt+a")  # the underlined letter of "Allow"
     time.sleep(4)
     vm.shot("in a call")
-    vm.click_on("Present the screen")
-    time.sleep(3)
+    vm.key("tab")  # to "Present the screen"
+    vm.key("enter", 3)
+    vm.shot("the browser asks for the screen")
+    vm.key("alt+a", 4)
     vm.shot("what to present")
     vm.key("enter", 3)
     vm.shot("presenting")
