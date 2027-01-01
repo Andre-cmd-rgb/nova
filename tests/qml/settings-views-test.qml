@@ -94,9 +94,13 @@ ShellRoot {
     control(appearance, "Light or dark").changed("dark")
     same(test.ran, ["nova-theme adaptive dark", { adaptive: "dark" }], "is set")
     const swatches = all(row(appearance, "Accent"), item => item.choices !== undefined)[0]
-    same(swatches.choices.find(one => one.value === swatches.value).name, "Red", "the accent in use")
+    same([row(appearance, "Accent").detail, swatches.choices.length], ["Red", 10], "the accent in use, among the theme's own and nine")
     swatches.picked("theme")
     same(test.ran, ["nova-theme accent theme", { accent: "theme" }], "and back to the theme's own")
+    appearance.info = { theme: "nord", accent: "#ff6020" }
+    same([row(appearance, "Accent").detail, swatches.choices.length, swatches.choices[10].value], ["#ff6020", 11, "#ff6020"], "one of somebody's own is the last")
+    appearance.info = { theme: "nord", accent: "theme" }
+    same([row(appearance, "Accent").detail, swatches.choices.length], ["The theme's own", 10], "and gone with the next")
 
     row(bar, "CPU").clicked()
     same(test.ran, ["nova-bar put nova.cpu", { shown: ["nova.clock", "nova.weather", "nova.cpu"] }], "Menu Bar: a widget on")

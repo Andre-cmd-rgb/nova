@@ -2,8 +2,9 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// An accent to choose: the theme's own, then the usual ones. One Tab stop,
-// with the arrows and Return, as Ui's ButtonGroup.
+// An accent to choose: the theme's own, then the usual ones, and last the one
+// in use where it is another (`nova theme accent`). One Tab stop, with the
+// arrows and Return, as Ui's ButtonGroup.
 Row {
   id: row
 
@@ -12,12 +13,16 @@ Row {
   property color own: Commons.Color.accent
   signal picked(string value)
 
-  readonly property var choices: [
+  readonly property var usual: [
     { value: "theme", name: "The theme's own", color: own },
     { value: "#3584e4", name: "Blue" }, { value: "#2190a4", name: "Teal" }, { value: "#3a944a", name: "Green" }, { value: "#c88800", name: "Yellow" },
-    { value: "#ed5b00", name: "Orange" }, { value: "#e62d42", name: "Red" }, { value: "#d56199", name: "Pink" }, { value: "#9141ac", name: "Purple" }
+    { value: "#ed5b00", name: "Orange" }, { value: "#e62d42", name: "Red" }, { value: "#d56199", name: "Pink" }, { value: "#9141ac", name: "Purple" },
+    { value: "#8c8c8c", name: "Graphite" }
   ]
+  readonly property var choices: usual.some(one => one.value === value) ? usual : usual.concat([{ value: value, name: value }])
+  readonly property string named: choices.find(one => one.value === value)?.name || ""
   property int at: -1
+  onChoicesChanged: at = Math.min(at, choices.length - 1)
 
   spacing: Style.space(10)
   padding: Style.space(4)

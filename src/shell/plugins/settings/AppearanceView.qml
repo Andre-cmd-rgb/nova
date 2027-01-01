@@ -83,7 +83,9 @@ Column {
     Line {
       visible: (root.info.accent || "") !== ""
       label: "Accent"
+      detail: swatches.named
       Swatches {
+        id: swatches
         own: (root.info.themes || []).find(theme => theme.name === root.info.theme)?.accent || Commons.Color.accent
         value: root.info.accent || "theme"
         onPicked: value => root.run(["nova-theme", "accent", value], { accent: value })
