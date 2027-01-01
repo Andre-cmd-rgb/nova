@@ -1,0 +1,27 @@
+#!/bin/bash
+# The root half of a snapshot's "Restore now" and "Restart". Limine starts
+# again what was started last (CachyOS's remember_last_entry): the snapshot,
+# and not the system it was restored to. What Limine remembers becomes the
+# system's own entry of the same kernel. Run through pkexec
+# (org.nova.leave-snapshot), without arguments.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C
+
+if (($# != 0)); then
+  echo "Usage: nova-leave-snapshot" >&2
+  exit 2
+fi
+last=/sys/firmware/efi/efivars/LimineLastBootedEntry-03884334-1756-4978-9c8c-86fb8998b4ea
+[[ -f $last ]] || exit 0 # without UEFI Limine remembers nothing
+
+new=$(mktemp --tmpdir=/tmp nova-leave-snapshot.XXXXXX)
+trap 'rm -f "$new"' EXIT
+# In the path of an entry a / of its name is written \/.
+sed -E 's,/Snapshots/([^/\\]|\\.)*/,/,' "$last" >"$new"
+if cmp -s "$last" "$new"; then
+  exit 0
+fi
+# The kernel guards the variables it does not know from a stray rm.
+chattr -i "$last"
+cat "$new" >"$last" # a variable takes one write, whole
+chattr +i "$last"

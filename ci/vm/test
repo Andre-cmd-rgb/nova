@@ -794,11 +794,7 @@ def snapshots(vm):
     now = vm.run(BOOT)
     vm.check("the boot partition is as it was", "" if now == boot else "\n".join(sorted(set(now.splitlines()) ^ set(boot.splitlines()))))
 
-    vm.press("Notifications")
-    time.sleep(1)
-    vm.key("right")
-    vm.shot("restore now")
-    vm.key("enter")
+    button(vm, "restore now", 1)
     opens(vm, 1, "a terminal")
     vm.still(20)
     vm.type(PASSWORD + "\n")
@@ -823,6 +819,25 @@ def snapshots(vm):
     newer_kernel(vm, older)
     vm.check("every snapshot in the boot menu has its kernel's modules still", vm.run(IN_THE_MENU))
     vm.well("after the next update")
+
+    boot_menu(vm)
+    for key in ("down", "enter", "down", "enter", "down"):
+        vm.key(key, 0.7)
+    in_a_snapshot(vm, newer)
+    button(vm, "restart", 2)
+    vm.booted()
+    runs = vm.run("cat /proc/cmdline")
+    vm.check("the notice's Restart starts the system itself", "" if ".snapshots" not in runs else runs)
+
+
+def button(vm, name, number):
+    """Presses one of the notice's, from the list of them."""
+    vm.press("Notifications")
+    time.sleep(1)
+    for _ in range(number):
+        vm.key("right", 0.5)
+    vm.shot(name)
+    vm.key("enter")
 
 
 # Limine's own memory aside.
