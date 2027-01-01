@@ -117,6 +117,12 @@ saved() {
   fi
 }
 
+# When a display's rate follows what it shows, where nothing was chosen for it:
+# Hyprland's misc:vrr as it is, Nova's 3 where it does not say.
+vrr_default() {
+  hyprctl getoption misc:vrr -j 2>/dev/null | jq -e '.int | numbers' 2>/dev/null || echo 3
+}
+
 # Every display, with what Settings offers for each: its resolutions, the
 # rates of each, the scales it takes, and whether a change waits to be kept.
 cmd_list() {
@@ -128,7 +134,8 @@ cmd_list() {
     [[ ! -f $PENDING ]] || echo "A change waits to be kept: nova monitor keep, or nova monitor revert."
     return 0
   fi
-  jq -c --argjson saved "$(saved)" --argjson pending "$(jq -c '{until}' "$PENDING" 2>/dev/null || echo null)" "$JQ_LIB"'
+  jq -c --argjson saved "$(saved)" --argjson pending "$(jq -c '{until}' "$PENDING" 2>/dev/null || echo null)" \
+    --argjson vrr "$(vrr_default)" "$JQ_LIB"'
     . as $all |
     # The one made main, or the first Hyprland has.
     ([$all[] | select(.disabled != true)] |
@@ -144,7 +151,9 @@ cmd_list() {
       mirrorOf: (if (.mirrorOf // "none") == "none" then "" else .mirrorOf end),
       # And its connector, for Settings to choose by.
       mirror: ((.mirrorOf // "none") as $of | first($all[] | select((.id | tostring) == $of) | .name) // ""),
-      vrr: ({"0": "off", "1": "on"}[$saved[$key].vrr // 3 | tostring] // "fullscreen"),
+      # Not for one that cannot.
+      vrr: (if .hardwareDetails.vrrCapable == false then null
+            else {"0": "off", "1": "on"}[$saved[$key].vrr // $vrr | tostring] // "fullscreen" end),
       main: (.name == $main),
       width, height, refresh: .refreshRate, scale, x, y, transform,
       mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)",

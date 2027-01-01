@@ -125,6 +125,18 @@ live_two() {
   [ ! -e "$pending" ]
 }
 
+@test "variable refresh: offered where the display can, and as your own config has it until it is chosen" {
+  stub hyprctl '[[ $1 == monitors ]] && cat "$LIVE"; [[ $1 != getoption ]] || echo "{\"option\": \"misc:vrr\", \"int\": 1, \"set\": true }"; true'
+  jq '.[0].hardwareDetails.vrrCapable = false | .[1].hardwareDetails.vrrCapable = true' "$LIVE" >"$LIVE.new"
+  mv "$LIVE.new" "$LIVE"
+  run cmd_list --json
+  [ "$(jq -c '[.displays[].vrr]' <<<"$output")" = '[null,"on"]' ]
+  cmd_set DP-2 vrr off
+  cmd_keep
+  run cmd_list --json
+  [ "$(jq -c '.displays[1].vrr' <<<"$output")" = '"off"' ]
+}
+
 @test "main: one display at a time, kept at once" {
   cmd_set eDP-1 main
   cmd_set DP-2 main
