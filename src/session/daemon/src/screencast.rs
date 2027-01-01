@@ -1055,13 +1055,7 @@ mod tests {
             self.shares_with(xdph, session, what, vec![]);
         }
 
-        fn shares_with(
-            &self,
-            xdph: &Xdph,
-            session: &str,
-            what: &str,
-            options: Vec<(&str, Value)>,
-        ) {
+        fn shares_with(&self, xdph: &Xdph, session: &str, what: &str, options: Vec<(&str, Value)>) {
             self.wants(session, options);
             xdph.was_told(&format!("SelectSources {session}"));
             self.ours("Asking", &[Value::Uint32(0)]).unwrap();
