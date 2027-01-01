@@ -1,64 +1,29 @@
 .pragma library
 
-// What Pictures.qml does with a picture another program names, worked out
-// apart from Qt so that the tests reach it. plan(source, options) is one of:
+// What Pictures.qml does with a picture another program names. plan(source,
+// options) is one of:
 //
-//   { kind: "none" }         nothing to load: the network (http, and https
-//                            but where <options> says web), an image
-//                            provider Quickshell does not hold pixels in,
-//                            an icon's name with more than a name in it,
-//                            nothing
-//   { kind: "as-is", url }   loaded as it is: an icon theme's icon by a
-//                            plain name, pixels Quickshell holds (a tray
-//                            icon's or a menu entry's, image://qsimage/ and
-//                            image://qspixmap/)
-//   { kind: "file", path }   a file, loaded only from its copy
-//   { kind: "icon", dirs, name }
-//                            an icon an app keeps in folders of its own (a
-//                            tray icon's IconThemePath): the theme's icon of
-//                            that name, else the file's copy
-//   { kind: "web", url }     a picture at an https address, where <options>
-//                            is { web: true } (a player's cover): fetched
-//                            into a copy, never loaded by Qt itself
-//   { kind: "thumb", path, px }
-//                            a file, where <options> is { thumb: <px> } (a
-//                            picker's picture of a file in a folder the
-//                            user looks through, or Quick Look's): loaded
-//                            only from a copy, the file as it is when its
-//                            header says it is 4 times <px> squared pixels
-//                            at most, else drawn no larger than <px> a side
-//                            (picture-copy.sh: vips in Nova's sandbox);
-//                            a thumbnail is of a file alone, <px> rounded
-//                            up, 1 to 4096
+//   { kind: "none" }              nothing to load
+//   { kind: "as-is", url }        an icon theme's icon by a plain name, or
+//                                 pixels Quickshell holds
+//   { kind: "file", path }        a file, loaded only from its copy
+//   { kind: "icon", dirs, name }  an icon an app keeps in folders of its own:
+//                                 the theme's of that name, else a copy
+//   { kind: "web", url }          an https address, with { web: true }
+//   { kind: "thumb", path, px }   a file, with { thumb: <px> }
 //
-// With <options> { room: <px> } (the most pixels a side the caller shows it
-// at: a tray icon's, a cover's), a file, an icon or a web plan has px too,
-// rounded up, 1 to 4096 (none for any other): its copy is kept as it is
-// when its header says it is twice the room a side at most, else drawn no
-// larger than the room, as a thumbnail is.
+// With { room: <px> } a file, an icon and an address have px too.
 //
-// A data: URL is none: its picture may be an SVG that names a file, which
-// Qt's SVG reader opens. So is a path over 4096 bytes (PATH_MAX, counted
-// in UTF-8, as the command line has it), and an app's folders of icons
-// past 16, or past that each: one too long for the copy's command line
-// would fail the whole run (Pictures.qml also keeps a run's command line
-// short, and has a job of a run that could not start try alone).
-//
-// A file is one by its path or a file:// URL, or as Quickshell's icon
-// provider (src/core/iconimageprovider.cpp) takes it: image://icon/<absolute
-// path> is the file, and image://icon/<name>?path=<folder> is the theme's
-// <name>, else <folder>/<name> (with any picture ending). The provider opens
-// either on the shell's main thread: a pipe there stops the whole shell for
-// good. So does a name that climbs out of the theme's folders
-// (image://icon/../../<path>), which is why only a plain name is looked up.
+// Quickshell's icon provider opens image://icon/<path>, <folder>/<name> of
+// image://icon/<name>?path=<folder>, and a name that climbs out of the theme,
+// on the shell's main thread: each is a file here. A data: URL is nothing, as
+// its picture may be an SVG that names a file. Paths are at most PATH_MAX, and
+// an app's folders 16, so that a run's command line always fits.
 
-// An icon's name as an icon theme names its icons: no folder, no scheme.
 var PLAIN = /^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,254}$/
 
 var NONE = { kind: "none" }
 
-// An https address as it is fetched: no space or control character in it,
-// and not past 2048 characters.
 var WEB = /^https:\/\/[^\s\x00-\x1f\x7f]{1,2040}$/
 
 function isIconName(name) {
@@ -77,11 +42,9 @@ function asIs(url) {
   return { kind: "as-is", url: url }
 }
 
-// PATH_MAX, in bytes as the command line takes them: a character past
-// U+07FF is three.
 var LONGEST = 4096
 
-// <text>'s length in UTF-8, as the copy's command line has it.
+// <text>'s length in UTF-8.
 function bytes(text) {
   var n = 0
   for (var i = 0; i < text.length; i++) {
@@ -100,9 +63,7 @@ function file(path) {
   return path.charAt(0) === "/" && bytes(path) <= LONGEST ? { kind: "file", path: path } : NONE
 }
 
-// image://icon/<rest>, as Quickshell writes it (IconImageProvider::
-// requestString): <name>, then ?path=<folders, : between> or
-// ?fallback=<name>.
+// image://icon/<name>, then ?path=<folders, : between> or ?fallback=<name>.
 function icon(rest) {
   var mark = rest.indexOf("?")
   var name = mark < 0 ? rest : rest.slice(0, mark)
@@ -158,14 +119,9 @@ function plain(source, options) {
   return file(text)
 }
 
-// The key a plan's copy is kept by: the same file asked for again, of the
-// same <version>, finds the copy made; another version is copied anew (a
-// player that writes each track's cover to one file). An address is one
-// picture whatever the version: the next track's cover at the same address
-// (an album's) is not fetched again.
+// The key a plan's copy is kept by. An address is one picture whatever the
+// version: the next track's cover is often the same one.
 function key(plan, version) {
-  // A room's copy is kept apart from another room's and from the one with
-  // none: its room ends the key.
   var room = plan.kind !== "thumb" && plan.px !== undefined ? "\nroom " + plan.px : ""
   if (plan.kind === "web") return "web\n" + plan.url + room
   var where = plan.kind === "icon" ? plan.dirs.join(":") + "\n" + plan.name

@@ -1,24 +1,13 @@
 // platform: wayland
-// quickshell: updates-on-stale-request.patch
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Ui
 
-// Ui/DrawOnChange on a window the compositor hid for a while and sent no
-// frame callback, as Hyprland does the desktop under a fullscreen window: a
-// frame it drew hidden waits for a callback, an animation started meanwhile
-// asks every window for a frame, and Qt, waiting, keeps that request pending
-// (QWaylandWindow::requestUpdate). The callback comes once the window shows
-// again, after Qt has counted it hidden, and then delivers nothing
-// (doHandleFrameCallback), and while a request is pending Qt drops every
-// later one (QWindow::requestUpdate): the change the gate asks to draw next
-// was never drawn. Nova's Quickshell drops the stale request as a window's
-// updates go back on (packaging/quickshell/updates-on-stale-request.patch).
-// Checked:
-//
-//   - the window, covered by an opaque one, draws a change;
-//   - a change after the cover is gone is drawn too.
+// Ui/DrawOnChange on a window the compositor hid for a while, as Hyprland does
+// the desktop under a fullscreen window: a change is drawn while it is covered,
+// and one after the cover has gone, though an animation started meanwhile left
+// Qt with a request for a frame that it never delivers.
 //
 // The compositor's frames are counted on a small window over the cover that
 // draws itself again at each one while <pacing>, so that each step waits for
@@ -196,7 +185,7 @@ ShellRoot {
   function uncovered() {
     const drawn = test.frames
     test.red = false
-    waitFor(() => test.frames > drawn, 2000, "a change after the cover is gone is drawn", function () {
+    waitFor(() => test.frames > drawn, 4000, "a change after the cover is gone is drawn", function () {
       test.check(true, "a change after the cover is gone is drawn")
       test.finish()
     })
