@@ -25,8 +25,10 @@ import "plugins/services/media" as Media
 // The bar's quick menus with something to show: sound, battery, displays,
 // clock, weather and music, the real ones on a fake bar with made-up devices.
 // Each is opened and driven by its keys. Then, with text at its usual size
-// and at twice it, no words in it lie over others, leave the card or are cut
-// short without an ellipsis, and its picture goes to /tmp/nova-shots/panels.
+// and at twice it, in a dark theme and a light one, no words in it lie over
+// others, leave the card or are cut short without an ellipsis, and its picture
+// goes to /tmp/nova-shots/panels. So do the menus with nothing there: no sound
+// card, one display with no light to set, no weather, no place.
 ShellRoot {
   id: test
 
@@ -145,7 +147,7 @@ ShellRoot {
   }
 
   property QtObject weatherService: QtObject {
-    readonly property var report: ({
+    property var report: ({
       current: { temperature_2m: -11.6, apparent_temperature: -19.4, relative_humidity_2m: 100, wind_speed_10m: 114, weather_code: 56, is_day: 0 },
       daily: { time: ["2026-11-14", "2026-11-16", "2026-11-17", "2026-11-18"], temperature_2m_max: [1, -10.5, 9, 24], temperature_2m_min: [1, -16, 4, 14.5], weather_code: [0, 3, 95, 0] } })
     property var place: ({ name: "Llanfairpwllgwyngyllgogerychwyrndrobwll", latitude: 53.2, longitude: -4.2, country: "GB", set: true })
@@ -217,7 +219,30 @@ ShellRoot {
       panel.edit()
       panel.answer(springfields)
     }, drive: drivePlace },
-    { name: "music", made: media, drive: driveMusic }
+    { name: "music", made: media, drive: driveMusic },
+    { name: "sound-none", made: audio, ready: panel => panel.streams.length === 0, before: panel => { panel.nodes = []; panel.sink = null; panel.source = null }, drive: driveSilence },
+    { name: "displays-one", made: monitor, ready: panel => panel.scales.length > 1, before: panel => {
+      panel.take(JSON.stringify([{ name: "HDMI-A-1", model: "DELL U2723QE", focused: true, width: 3840, height: 2160, scale: 1 }]))
+    }, drive: driveOneDisplay },
+    { name: "weather-offline", made: weather, before: () => forecastGone(true), after: () => forecastGone(false), drive: driveNoWeather }
+  ]
+
+  function forecastGone(gone) {
+    weatherService.offline = gone
+    weatherService.now = gone ? null : Forecasts.now(weatherService.report)
+    weatherService.days = gone ? [] : Forecasts.daysAhead(weatherService.report, "2026-11-14")
+    weatherService.glyph = gone ? "" : Forecasts.glyph(weatherService.now)
+  }
+
+  readonly property string palette: Quickshell.env("TEST_PLUGINS") + "/../../themes/catppuccin-latte/colors.toml"
+  FileView { id: light; path: test.palette; blockLoading: true }
+
+  // How the menus are looked at, one round after another.
+  readonly property var rounds: [
+    { name: "", file: "", size: "12" },
+    { name: " at 200%", file: "-200", size: "24" },
+    { name: " in a light theme", file: "-light", size: "12", light: true },
+    { name: " at 200% in a light theme", file: "-light-200", size: "24", light: true }
   ]
 
   // <host>'s PanelSurface, which a panel keeps among its data, and its card.
@@ -432,6 +457,22 @@ ShellRoot {
     mediaService.activePlayer = mediaService.first
   }
 
+  function driveSilence(panel, keys) {
+    for (let i = 0; i < 3; i++) keys.stepped(0, 1)
+    keys.stepped(1, 0)
+    keys.activated(Qt.Key_Return)
+    keys.struck("m")
+    check("sound: with no sound card the keys have nothing to do", [panel.here().kind, panel.audible], ["", false])
+  }
+
+  function driveOneDisplay(panel, keys) {
+    check("displays: one alone has no switch, and no brightness where there is no light", [panel.dimmable, panel.outputs.length], [false, 1])
+  }
+
+  function driveNoWeather(panel, keys) {
+    check("weather: with none, it is on the bar while its menu is open", panel.visible, true)
+  }
+
   // ------------------------------------------------------------- the looks
 
   function textsUnder(item, found) {
@@ -470,7 +511,7 @@ ShellRoot {
   // ------------------------------------------------------------- one by one
 
   property int at: -1
-  property int size: 12
+  property int round: 0
   property var panel: null
   property var drive: null
   // Goes on to the picture once the keys' checks are done.
@@ -481,19 +522,21 @@ ShellRoot {
       panel.close()
       panel.destroy()
       panel = null
+      if (menus[at].after) menus[at].after()
     }
     if (++at === menus.length) {
-      if (size === 24) {
+      if (++round === rounds.length) {
         console.log("DONE")
         Qt.quit()
         return
       }
       at = 0
-      size = 24
-      Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+      if (rounds[round].light) Commons.Color.loadColors(light.text())
+      Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": rounds[round].size })
     }
     const menu = menus[at]
-    const name = menu.name + (size === 24 ? " at 200%" : "")
+    const look = rounds[round]
+    const name = menu.name + look.name
     panel = menu.made.createObject(stage)
     panel.open()
     if (menu.before) menu.before(panel)
@@ -509,11 +552,11 @@ ShellRoot {
       shoot = () => waiter.stays(() => surface.open, name + " stays open", () => {
         looksRight(name, card)
         card.grabToImage(grabbed => {
-          check(name + ": its picture", grabbed.saveToFile(shots + "/" + menu.name + (size === 24 ? "-200" : "") + ".png"), true)
+          check(name + ": its picture", grabbed.saveToFile(shots + "/" + menu.name + look.file + ".png"), true)
           Qt.callLater(next)
         })
       })
-      const drive = size === 24 ? menu.large : menu.drive
+      const drive = round === 0 ? menu.drive : round === 1 ? menu.large : null
       if (!drive || !drive(panel, surface.keys)) shoot()
     })
   }

@@ -142,7 +142,8 @@ Panel {
     id: button
     anchors.fill: parent
     bar: weather.bar
-    glyph: weather.forecast?.glyph ?? ""
+    // With no weather it is there while the menu is, which hangs from it.
+    glyph: weather.forecast?.glyph || (weather.opened ? Model.PIN : "")
     slot: Style.bar.statusSlot
     onClicked: which => {
       if (which === Qt.MiddleButton) weather.forecast?.refresh()
