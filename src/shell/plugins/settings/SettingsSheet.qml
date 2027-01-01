@@ -75,9 +75,10 @@ FocusScope {
 
     BorderSurface {
       id: card
-      anchors.centerIn: parent
-      width: Math.min(parent.width - Style.space(32), Style.space(420))
-      height: Math.min(parent.height - Style.space(32), form.implicitHeight + inset.top + inset.bottom)
+      x: sharp((parent.width - width) / 2)
+      y: sharp((parent.height - height) / 2)
+      width: sharp(Math.min(parent.width - Style.space(32), Style.space(420)))
+      height: sharp(Math.min(parent.height - Style.space(32), form.implicitHeight + inset.top + inset.bottom))
       padding: Style.space(22)
       color: Commons.Color.background
       frame: Border.flat(Commons.Color.accent, Style.normalBorderWidth)

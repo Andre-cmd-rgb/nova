@@ -46,9 +46,10 @@ Item {
 
   BorderSurface {
     id: card
-    anchors.centerIn: parent
-    width: Math.min(parent.width - 2 * Style.spacing.xl, Style.space(360))
-    height: 2 * padding + words.height + Style.spacing.huge + answers.height
+    x: sharp((parent.width - width) / 2)
+    y: sharp((parent.height - height) / 2)
+    width: sharp(Math.min(parent.width - 2 * Style.spacing.xl, Style.space(360)))
+    height: sharp(2 * padding + words.height + Style.spacing.huge + answers.height)
     padding: Style.spacing.xl
     radius: Style.cornerRadius
     color: Commons.Color.menu.background

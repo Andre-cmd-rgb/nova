@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 
@@ -50,9 +49,7 @@ ControlFace {
   readonly property bool _lit: panelCursor ? hasCursor : clickable && hand.containsMouse
   readonly property bool _ringed: activeFocus && !_byPointer
   property bool _byPointer: false
-  // The screen's pixels to one of ours: what is centred goes on a whole one.
-  readonly property real _ratio: QsWindow.window?.devicePixelRatio || 1
-  function _centred(high) { return Style.onPixel((height - high) / 2, _ratio) }
+  function _centred(high) { return sharp((height - high) / 2) }
   readonly property color _behind: Qt.tint(_grouped ? parent.groupPaper : paper, Style.fill(fillState, ink))
   readonly property real _wordsWant: Math.min(Style.space(220),
     Math.ceil(Math.max(title.implicitWidth, detail !== "" ? note.implicitWidth : 0)))

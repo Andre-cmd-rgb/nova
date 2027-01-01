@@ -12,7 +12,8 @@ import "lib"
 // hold is on a whole pixel of the screen, whatever the heights of the words
 // over it: on half a one it would be drawn over three, smeared. Its hairlines
 // are all as wide as a border, and the two beside a row under the pointer go.
-// A bar panel's card is on whole pixels too, and Settings' tiles at any width.
+// A bar panel's card is on whole pixels too, as are a sheet's and a question's
+// with what they hold, and Settings' tiles at any width.
 ShellRoot {
   id: test
 
@@ -49,6 +50,16 @@ ShellRoot {
         }
       }
     }
+    Sheet {
+      id: sheet
+      title: "Add a calendar"
+      text: "From its address."
+      TextField { width: parent.width; placeholderText: "Address" }
+      TextField { width: parent.width; placeholderText: "Name"; padY: Style.spacing.xl }
+      actions: [Button { text: "Cancel"; bordered: true }, Button { text: "Add"; primary: true }]
+    }
+    Settings.SettingsSheet { id: large; anchors.fill: parent; Text { text: "A password"; font.pixelSize: 13 } }
+    ConfirmDialog { id: dialog; anchors.fill: parent; question: "Delete it?" }
   }
 
   PanelWindow {
@@ -81,17 +92,25 @@ ShellRoot {
 
   Component.onCompleted: waiter.when(() => window.visible && window.devicePixelRatio === 1.5 && cuts().length === 3, "the window is on a screen at 1.5", edges)
 
-  function edges() {
+  function drawn(item) {
     const round = item => item.width === item.height && item.radius === item.height / 2
-    const drawn = all(page).filter(item => item.radius !== undefined && !round(item) && (item.border.width > 0 || item.color.a > 0))
+    return all(item).filter(item => item.radius !== undefined && !round(item) && (item.border.width > 0 || item.color.a > 0))
+  }
+  // The sides of <items> that are between two pixels.
+  function soft(items) {
     const off = []
-    for (const item of drawn) {
+    for (const item of items) {
       const at = item.mapToItem(null, 0, 0)
       const sides = [at.x, at.y, at.x + item.width, at.y + item.height].map(side => side * 1.5)
       if (!sides.every(whole)) off.push(sides.map(side => side.toFixed(2)).join(" "))
     }
-    check(drawn.length >= 31, "all that has an edge is found: " + drawn.length)
-    check(off.length === 0, "every edge is on a whole pixel" + (off.length ? ": " + off.join(", ") : ""))
+    return off.join(", ")
+  }
+
+  function edges() {
+    const found = drawn(page)
+    check(found.length >= 31, "all that has an edge is found: " + found.length)
+    check(soft(found) === "", "every edge is on a whole pixel" + (soft(found) && ": " + soft(found)))
     check(cuts().every(cut => whole(cut.height * 1.5)), "the hairlines are whole pixels: " + cuts()[0].height)
     panel.host.opened = true
     waiter.when(() => panel.visible && panel.devicePixelRatio === 1.5, "a panel opens", card)
@@ -102,7 +121,32 @@ ShellRoot {
     const sides = [at.x, at.y, at.y + panel._cardHeight].map(side => side * 1.5)
     check(at.y > 28 && sides.every(whole), "a panel's card is on whole pixels: " + sides)
     panel.host.opened = false
-    waiter.when(() => !panel.visible, "the panel closes", hover)
+    waiter.when(() => !panel.visible, "the panel closes", over)
+  }
+
+  // A sheet, then a question, over the window, whose own edge is the
+  // compositor's: what has round corners.
+  function over() {
+    const held = item => drawn(item).filter(item => item.radius > 0)
+    const sharp = (item, least) => {
+      const off = soft(held(item))
+      if (off) throw new Error(off)
+      return held(item).length >= least
+    }
+    sheet.opened = true
+    waiter.when(() => sharp(sheet, 5), "a sheet, its fields and its buttons are on whole pixels", () => {
+      sheet.opened = false
+      large.opened = true
+      waiter.when(() => sharp(large, 1), "a sheet of Settings is too", () => {
+        large.opened = false
+        dialog.asking = true
+        waiter.when(() => sharp(dialog, 3), "and so are a question and its answers", () => {
+          check(true, "sheets and a question are on whole pixels, with what they hold")
+          dialog.asking = false
+          waiter.when(() => !sheet.visible && !large.visible, "they go", hover)
+        })
+      })
+    })
   }
 
   function hover() {

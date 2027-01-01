@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import Quickshell
 import qs.Commons
 
 // A Rectangle framed by a Border spec, <frame>: one colour is the Rectangle's
@@ -15,6 +16,10 @@ Rectangle {
 
   readonly property var edge: frame?.widths ?? Border.none().widths
   readonly property var inset: ({ top: edge.top + padY, right: edge.right + padX, bottom: edge.bottom + padY, left: edge.left + padX })
+
+  // <px> on a whole pixel of the screen, for a card that stands by itself: with
+  // an edge between two, it and what it holds are smeared at 125% and 150%.
+  function sharp(px) { return Style.onPixel(px, QsWindow.window?.devicePixelRatio || 1) }
 
   readonly property bool _ring: edge.top > 0 && frame?.gradient?.enabled === true
 

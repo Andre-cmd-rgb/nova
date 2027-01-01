@@ -90,9 +90,10 @@ FocusScope {
 
     BorderSurface {
       id: card
-      anchors.centerIn: parent
-      width: Math.min(parent.width - 2 * Style.spacing.xl, sheet.cardWidth)
-      height: Math.min(parent.height - 2 * Style.spacing.xl, 2 * padding + head.height + body.contentHeight + foot.room)
+      x: sharp((parent.width - width) / 2)
+      y: sharp((parent.height - height) / 2)
+      width: sharp(Math.min(parent.width - 2 * Style.spacing.xl, sheet.cardWidth))
+      height: sharp(Math.min(parent.height - 2 * Style.spacing.xl, 2 * padding + head.height + body.contentHeight + foot.room))
       padding: Style.spacing.sheetPadding
       radius: Style.cornerRadius
       color: Commons.Color.background
@@ -107,6 +108,7 @@ FocusScope {
         x: card.padding
         y: card.padding
         width: card.width - 2 * card.padding
+        height: Style.onGrid(implicitHeight)
         spacing: Style.spacing.md
         bottomPadding: sheet.title !== "" || sheet.text !== "" ? Style.spacing.xl : 0
 

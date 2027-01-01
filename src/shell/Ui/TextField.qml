@@ -17,7 +17,7 @@ TextField {
   rightPadding: padX
   topPadding: padY
   bottomPadding: padY
-  implicitHeight: Math.max(Style.spacing.controlHeight, contentHeight + 2 * padY)
+  implicitHeight: Style.onGrid(Math.max(Style.spacing.controlHeight, contentHeight + 2 * padY))
   verticalAlignment: TextInput.AlignVCenter
 
   font.family: Style.font.family
