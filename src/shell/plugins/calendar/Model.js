@@ -143,7 +143,12 @@ function calendarOf(root) {
   return cal
 }
 
-// An empty file, or one that is not a calendar, reads as no items.
+// Whether a file's text is a calendar's at all.
+function isCalendar(text) {
+  return /^\s*BEGIN:VCALENDAR/im.test(text)
+}
+
+// An empty file reads as no items.
 function parse(text) {
   var root = Ical.parse(text)
   calendarOf(root)
@@ -434,6 +439,15 @@ function ruleStarts(item, from, to, visible, excluded) {
   return out
 }
 
+// Where an occurrence is kept on another zone's clock: that place, and the
+// times its clock shows, as times here that show the same; or null.
+function elsewhere(o) {
+  var zone = o.item.zone
+  if (!zone || !zone.id || o.item.allDay) return null
+  var apart = zone.offsetAt(o.start) + new Date(o.start).getTimezoneOffset() * MINUTE
+  return apart === 0 ? null : { place: zone.id.split("/").pop().replace(/_/g, " "), start: o.start + apart, end: o.end + apart }
+}
+
 function byStart(a, b) {
   if (a.start !== b.start) return a.start - b.start
   if (a.item.allDay !== b.item.allDay) return a.item.allDay ? -1 : 1
@@ -538,6 +552,39 @@ function agenda(occs, day) {
   var allDay = rest.filter(function (o) { return o.item.kind === "event" })
   var tasks = rest.filter(function (o) { return o.item.kind === "task" })
   return allDay.concat(timed, tasks)
+}
+
+// A row of days, each with its items in <lists>, as the lines it shows: an
+// event over several days keeps one line across them, and where there are
+// more than <fits> the last one says how many more. For each day, { more,
+// lines }, a line being null or { occ, span, joined }: how many days from this
+// one it goes on, and whether it came from the day before.
+function rowLines(lists, fits) {
+  var days = []
+  lists.forEach(function (list, d) {
+    var line = d > 0 ? days[d - 1].map(function (o) { return list.indexOf(o) >= 0 ? o : null }) : []
+    list.forEach(function (o) {
+      if (line.indexOf(o) >= 0) return
+      var free = line.indexOf(null)
+      if (free < 0) line.push(o)
+      else line[free] = o
+    })
+    while (line.length && line[line.length - 1] === null) line.pop()
+    days.push(line)
+  })
+  var shown = days.map(function (line) { return line.length > fits ? fits - 1 : line.length })
+  return days.map(function (line, d) {
+    return {
+      more: line.slice(shown[d]).filter(Boolean).length,
+      lines: line.slice(0, shown[d]).map(function (o, i) {
+        if (o === null) return null
+        var has = function (day) { return day >= 0 && day < days.length && i < shown[day] && days[day][i] === o }
+        var span = 1
+        while (has(d + span)) span++
+        return { occ: o, span: span, joined: has(d - 1) }
+      })
+    }
+  })
 }
 
 // The days between <from> and <to> with anything on them, as dayKey()s.

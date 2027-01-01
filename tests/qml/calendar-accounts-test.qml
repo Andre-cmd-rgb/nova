@@ -204,8 +204,8 @@ ShellRoot {
           "an account offline says so, with the changes it has not sent")
       },
       function () {
-        var chip = find(function (i) { return i.lead !== undefined && i.occ && i.occ.uid === "holiday@test" })
-        cal.beginDrag(chip.occ, chip, Qt.point(4, 4), chip.day, 0)
+        var chip = find(function (i) { return i.note !== undefined && i.occ && i.occ.uid === "holiday@test" })
+        cal.beginDrag(chip.occ, chip, Qt.point(4, 4), chip.day)
         check(!cal.dragging, "a read-only event does not move")
         var box = find(function (i) { return i.stretch !== undefined && i.occ.uid === "match@test" })
         var edge = box.children.filter(function (c) { return c.cursorShape === Qt.SizeVerCursor })[0]
@@ -317,6 +317,8 @@ ShellRoot {
         cal.manageAccount(cal.store.accounts[0])
         var remove = find(function (i) { return i.text === "Remove Account" })
         remove.clicked()
+        check(sheet.opened && find(function (i) { return i.text === "Remove this account from this computer? It has 2 changes the server has not got, which will be lost." }) !== null,
+          "removing an account asks first, and says what the server has not got")
         remove.clicked()
         check(!sheet.opened && cal.store.entry("aaaa1111") === null && cal.store.entry("cccc3333") === null && cal.store.accounts.length === 1, "an account removed takes its calendars with it")
         until(function () { return calls().indexOf("nova-calendar-sync remove acc1") >= 0 }, "and nova-calendar-sync removes it")

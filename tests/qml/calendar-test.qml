@@ -45,6 +45,7 @@ ShellRoot {
     check(Ical.parseDuration("-PT10M") === -600000 && Ical.parseDuration("P1DT2H") === 93600000 && Ical.parseDuration("P1W") === 604800000 && Ical.parseDuration("PT") === null, "durations")
     check(Ical.formatDuration(-600000) === "-PT10M" && Ical.formatDuration(32400000) === "PT9H" && Ical.formatDuration(0) === "PT0S", "durations written")
     check(Model.items(Model.parse("")).length === 0 && Model.items(Model.parse("not a calendar")).length === 0, "an empty or broken file has no items")
+    check(Model.isCalendar(text) && !Model.isCalendar("not a calendar") && !Model.isCalendar("<html>BEGIN</html>"), "a file that holds no calendar is told from one that does")
 
     // ---- items
     var list = Model.items(Ical.parse(file(
@@ -99,6 +100,26 @@ ShellRoot {
     check(box["4"].top === 0 && box["4"].bottom === 120, "one from the day before, cut at midnight")
     check(Model.monthWeeks(2026, 9, 1)[0][0] === local(2026, 9, 28) && Model.monthWeeks(2026, 9, 0)[0][0] === local(2026, 9, 27), "a month's grid starts on the week's first day")
     check(Model.weekOf(local(2026, 11, 1, 15), 1) === local(2026, 10, 26), "the week a day is in")
+
+    // A row of days as lines: a, b and c over several days, x and y on one.
+    function rows(lists, fits) {
+      var made = {}
+      var occ = function (name) { return made[name] = made[name] || { uid: name } }
+      return Model.rowLines(lists.map(function (names) { return names.split("").map(occ) }), fits).map(function (day) {
+        return day.lines.map(function (line) { return line === null ? "-" : line.occ.uid + line.span + (line.joined ? "+" : "") }).join(" ") + (day.more ? " …" + day.more : "")
+      }).join(" | ")
+    }
+    check(rows(["a", "ab", "b", "xb"], 3) === "a2 | a1+ b3 | - b2+ | x1 b1+", "an event over several days keeps its line across them, and a free one is taken")
+    check(rows(["abxy", "ab", "a"], 3) === "a3 b2 …2 | a2+ b1+ | a1+", "where there are more than fit, the last line says how many more")
+    check(rows(["abc", "abcx", "c"], 3) === "a2 b2 c1 | a1+ b1+ …2 | - - c1", "an event whose line the next day has no room for is whole again after it")
+
+    var london = Model.occurrences(Model.items(Ical.parse(file(
+      "BEGIN:VTIMEZONE\r\nTZID:Europe/London\r\nBEGIN:STANDARD\r\nDTSTART:19701025T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n" +
+      event("l", ["DTSTART;TZID=Europe/London:20261029T090000", "DTEND;TZID=Europe/London:20261029T100000"]) +
+      event("r", ["DTSTART;TZID=Europe/Rome:20261029T090000", "DTEND;TZID=Europe/Rome:20261029T100000"])))), day, Model.addDays(day, 1))
+    var there = Model.elsewhere(london.filter(function (o) { return o.uid === "l" })[0])
+    check(there && there.place === "London" && there.start === local(2026, 10, 29, 9) && there.end === local(2026, 10, 29, 10)
+      && Model.elsewhere(london.filter(function (o) { return o.uid === "r" })[0]) === null, "an event of another zone says its time there, one of this zone nothing")
 
     // ---- reminders
     var reminded = Model.items(Ical.parse(file(

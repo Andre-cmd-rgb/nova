@@ -6,40 +6,30 @@ import Quickshell.Services.UPower
 import qs.Commons as Commons
 import "Model.js" as Model
 
-// Every calendar: the one on this computer, those of the accounts (iCloud,
-// Google, any CalDAV server) and the subscriptions, each a file of its own
-// (Store.qml), listed in ~/.config/nova/calendars.json with its name, its
-// colour and whether it is shown. nova-calendar-sync writes that list, and
-// syncs the files with the servers: at login, every five minutes (fifteen on
-// battery), when the network comes back, when the window opens, and a moment
-// after an edit. Not while the lock is up or the screens are dark: after the
-// unlock or a wake from sleep, at once if the last sync is that old by then
-// (Commons/Rounds.qml), and at once if the network came back meanwhile.
-// What the window and the clock see is the shown calendars' items.
-//
-// No sync runs before the boot's first unlock (Commons/BootLock.qml): a sync
-// reads the accounts' passwords from the login keyring, which is locked
-// until then, and the keyring would ask for its password on a card behind
-// the lock that stays up after the unlock has opened the keyring. Asked for
-// before it, a sync runs once it is done.
+// Every calendar: this computer's, the accounts' (iCloud, Google, any CalDAV
+// server) and the subscriptions, each a file of its own (Store.qml), listed in
+// ~/.config/nova/calendars.json with its name, its colour and whether it is
+// shown. nova-calendar-sync writes that list and syncs the files: at login,
+// every five minutes (fifteen on battery), when the network comes back, when
+// the window opens and a moment after an edit. Never under the lock, nor
+// before the boot's first unlock, when the keyring that holds the passwords
+// is still locked and would ask for its own behind the lock.
 Item {
   id: calendars
 
-  readonly property string configPath: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/nova/calendars.json"
-  readonly property string statusPath: Commons.Color.stateHome + "/nova/calendar-sync/status.json"
+  readonly property string configHome: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/nova"
   readonly property string folder: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/nova/calendar"
   readonly property var localEntry: ({ id: "local", kind: "local", name: "Calendar", color: "accent", shown: true, file: "calendar.ics",
     events: true, tasks: true, readOnly: false })
 
   property var config: ({ accounts: [], calendars: [] })
-  // Every calendar, the one on this computer first, each with all its fields.
+  // Every calendar, this computer's first, each with all its fields.
   readonly property var list: {
     var out = [localEntry]
     ;(config.calendars || []).forEach(function (c) {
       if (!c || !c.id || !c.file) return
-      var entry = Object.assign({}, c.id === "local" ? localEntry : { kind: "caldav", color: "accent", shown: true, events: true, tasks: false, readOnly: false }, c)
-      if (c.id === "local") out[0] = entry
-      else out.push(entry)
+      if (c.id === "local") out[0] = Object.assign({}, localEntry, c)
+      else out.push(Object.assign({ kind: "caldav", color: "accent", shown: true, events: true, tasks: false, readOnly: false }, c))
     })
     return out
   }
@@ -55,8 +45,8 @@ Item {
 
   property var stores: ({})
   property int version: 0
-  // The ids, changed only when one comes or goes: the stores are made
-  // again for that, not for a calendar shown or hidden.
+  // Changed only when a calendar comes or goes, as the stores are made again
+  // for that.
   property var ids: ["local"]
   onListChanged: {
     var next = list.map(function (c) { return c.id })
@@ -64,15 +54,13 @@ Item {
   }
 
   readonly property var local: stores.local || null
-  // The list read (or found missing), and every calendar on it read from its
-  // file: what the reminders wait for, so that one of a synced calendar due
-  // while the computer was off is said as the computer's own is. A calendar
-  // whose file is not there yet counts as read (an empty one).
+  // The list and every file on it read, or found not to read: what the
+  // reminders wait for.
   property bool configRead: false
-  readonly property bool loaded: configRead && local !== null && ids.every(function (id) { return !!stores[id] && stores[id].loaded })
+  readonly property bool loaded: configRead && ids.every(function (id) { return !!stores[id] && (stores[id].loaded || stores[id].unreadable) })
+  readonly property bool unreadable: loaded && ids.some(function (id) { return !!stores[id] && stores[id].unreadable })
   readonly property var root: local ? local.root : null
   property string zone: ""
-  property bool zoneAskedAgain: false
 
   // The shown calendars' items, for the window, the clock and the reminders.
   readonly property var items: {
@@ -86,8 +74,7 @@ Item {
   }
 
   function entry(id) {
-    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]
-    return null
+    return list.filter(function (c) { return c.id === id })[0] || null
   }
 
   function storeOf(id) {
@@ -99,62 +86,55 @@ Item {
     return Commons.Color.hue(c ? c.color : "accent")
   }
 
-  // An account's or a subscription's state in words, or "" when all is well.
+  // What an account, a subscription or a calendar has to say, or "".
   function stateWords(id) {
+    var store = stores[id]
+    if (store && store.unreadable) return "Its file cannot be read"
     var s = status ? status[id] : null
     if (!s) return ""
-    var waiting = s.pending > 0 ? (s.pending === 1 ? "1 change not sent" : s.pending + " changes not sent") : ""
-    if (s.state === "offline") return waiting ? "Offline, " + waiting : "Offline"
     if (s.state === "signin") return "Sign in again"
     if (s.state === "error") return s.message || "Not synced"
-    return waiting
+    return [s.state === "offline" ? "Offline" : "", unsent(id)].filter(Boolean).join(", ")
+  }
+
+  function unsent(id) {
+    var n = status && status[id] ? status[id].pending || 0 : 0
+    return n > 0 ? n + (n === 1 ? " change not sent" : " changes not sent") : ""
   }
 
   function checkGoogle() {
     googleCheck.running = true
   }
 
-  function writable(id) {
-    var c = entry(id)
-    return c !== null && !c.readOnly
-  }
-
-  // The calendars an item of <kind> can be put in, by their names.
+  // The calendars an item of <kind> can be put in.
   function choices(kind) {
     return list.filter(function (c) { return !c.readOnly && (kind === "task" ? c.tasks : c.events) })
   }
 
-  // For a test, or the window on its own: the file on this computer, as if
-  // it had read <text>.
   function read(text) {
     if (local) local.read(text)
   }
 
   function readZone() {
-    if (zoneReader.running) zoneAskedAgain = true
+    if (zoneReader.running) zoneReader.again = true
     else zoneReader.running = true
   }
 
-  function occurrences(from, to) {
-    return Model.occurrences(items, from, to)
-  }
-
-  // ---- edits, each in its item's calendar (the one on this computer when
-  //      none is said)
+  // ---- edits, each in its item's calendar, this computer's when none is said
 
   function addEvent(fields) {
     var s = storeOf(fields.calendar)
     return s ? s.addEvent(fields) : ""
   }
 
-  function updateEvent(uid, instance, fields, scope, calendarId) {
-    var s = storeOf(calendarId)
-    return s ? s.updateEvent(uid, instance, fields, scope) : false
+  function updateEvent(uid, instance, fields, scope, id) {
+    var s = storeOf(id)
+    return s !== null && s.updateEvent(uid, instance, fields, scope)
   }
 
-  function deleteEvent(uid, instance, scope, calendarId) {
-    var s = storeOf(calendarId)
-    return s ? s.deleteEvent(uid, instance, scope) : false
+  function deleteEvent(uid, instance, scope, id) {
+    var s = storeOf(id)
+    return s !== null && s.deleteEvent(uid, instance, scope)
   }
 
   function addTask(fields) {
@@ -162,34 +142,27 @@ Item {
     return s ? s.addTask(fields) : ""
   }
 
-  function updateTask(uid, fields, calendarId) {
-    var s = storeOf(calendarId)
-    return s ? s.updateTask(uid, fields) : false
+  function updateTask(uid, fields, id) {
+    var s = storeOf(id)
+    return s !== null && s.updateTask(uid, fields)
   }
 
-  function moveTask(uid, day, calendarId) {
-    var s = storeOf(calendarId)
-    return s ? s.moveTask(uid, day) : false
+  function moveTask(uid, day, id) {
+    var s = storeOf(id)
+    return s !== null && s.moveTask(uid, day)
   }
 
-  function deleteTask(uid, calendarId) {
-    var s = storeOf(calendarId)
-    return s ? s.deleteTask(uid) : false
+  function deleteTask(uid, id) {
+    var s = storeOf(id)
+    return s !== null && s.deleteTask(uid)
   }
 
-  // An item, every time of it, into another calendar.
   function moveItem(uid, from, to) {
     var a = storeOf(from), b = storeOf(to)
-    if (!a || !b || !a.writable || !b.writable || from === to) return false
-    var text = a.take(uid)
-    if (!text) return false
-    if (b.put(text)) return true
-    a.put(text)
-    return false
+    return a !== null && b !== null && a !== b && a.moveTo(b, uid)
   }
 
-  // ---- the list: shown or hidden, colour, name; optimistic, the list file
-  //      following as nova-calendar-sync writes it
+  // ---- the list: changed here at once, and in its file by nova-calendar-sync
 
   function setCalendar(id, key, value) {
     var next = JSON.parse(JSON.stringify(config))
@@ -205,21 +178,25 @@ Item {
     setter.ask(["nova-calendar-sync", "set", id, key + "=" + value])
   }
 
+  function remove(id) {
+    config = Object.assign({}, config, {
+      accounts: accounts.filter(function (a) { return a.id !== id }),
+      calendars: (config.calendars || []).filter(function (c) { return c.id !== id && c.account !== id })
+    })
+    setter.ask(["nova-calendar-sync", "remove", id])
+  }
+
   // ---- syncing
 
+  property bool syncAgain: false
+  property bool syncUnlocked: false
   function sync() {
     if (!synced) return
     rounds.ran()
-    if (!Commons.BootLock.unlocked) {
-      syncUnlocked = true
-      return
-    }
-    if (syncer.running) syncAgain = true
+    if (!Commons.BootLock.unlocked) syncUnlocked = true
+    else if (syncer.running) syncAgain = true
     else syncer.running = true
   }
-  property bool syncAgain: false
-  // A sync asked for before the boot's first unlock, to run once it is done.
-  property bool syncUnlocked: false
   Connections {
     target: Commons.BootLock
     function onUnlockedChanged() {
@@ -229,10 +206,9 @@ Item {
     }
   }
 
-  // ---- adding and removing
+  // ---- adding an account or a subscription: the calendars it brought, or
+  //      what went wrong, in words
 
-  // What adding an account or a subscription gave: its calendars, or what
-  // went wrong, in words.
   signal added(var result)
   signal failed(string words)
   readonly property bool adding: adder.running
@@ -247,14 +223,6 @@ Item {
   function cancelAdding() {
     adder.canceled = true
     adder.running = false
-  }
-
-  function remove(id) {
-    var next = JSON.parse(JSON.stringify(config))
-    next.accounts = (next.accounts || []).filter(function (a) { return a.id !== id })
-    next.calendars = (next.calendars || []).filter(function (c) { return c.id !== id && c.account !== id })
-    config = next
-    setter.ask(["nova-calendar-sync", "remove", id])
   }
 
   // ---- the processes and files
@@ -272,48 +240,50 @@ Item {
       zone: calendars.zone
       onItemsChanged: calendars.version++
       onEdited: if (calendar.kind === "caldav") soon.restart()
+      onUnsaved: Quickshell.execDetached(["nova-notification-send", "-u", "critical", "-g", "󰃭", "--app-name", "Calendar", "--",
+        "“" + calendar.name + "” could not be saved", "The change is kept until you log out. Free some room on the disk, then change anything to save it."])
     }
-    onObjectAdded: function (index, object) {
-      var next = Object.assign({}, calendars.stores)
-      next[object.modelData] = object
-      calendars.stores = next
-      calendars.version++
-    }
+    onObjectAdded: function (index, object) { calendars.keep(object.modelData, object) }
     onObjectRemoved: function (index, object) {
-      var next = Object.assign({}, calendars.stores)
-      if (next[object.modelData] === object) delete next[object.modelData]
-      calendars.stores = next
-      calendars.version++
+      if (calendars.stores[object.modelData] === object) calendars.keep(object.modelData, null)
     }
+  }
+
+  function keep(id, store) {
+    var next = Object.assign({}, stores)
+    if (store) next[id] = store
+    else delete next[id]
+    stores = next
+    version++
   }
 
   Process {
     id: zoneReader
+    property bool again: false
     running: true
     command: ["timedatectl", "show", "-p", "Timezone", "--value"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         var name = String(text).trim()
-        // A zone that cannot be read keeps the one read before.
         if (/^[A-Za-z0-9_+\/-]+$/.test(name)) calendars.zone = name
       }
     }
     onExited: {
-      if (!calendars.zoneAskedAgain) return
-      calendars.zoneAskedAgain = false
+      if (!again) return
+      again = false
       running = true
     }
   }
 
   Commons.WatchedFile {
-    path: calendars.configPath
+    path: calendars.configHome + "/calendars.json"
     onLoaded: {
       try {
         var read = JSON.parse(text())
         if (read && Array.isArray(read.calendars)) calendars.config = read
       } catch (e) {
-        // Half written, or broken by hand: what was read before stays.
+        // Broken by hand: what was read before stays.
       }
       calendars.configRead = true
     }
@@ -322,19 +292,17 @@ Item {
 
   Commons.WatchedFile {
     id: statusFile
-    path: calendars.statusPath
+    path: Commons.Color.stateHome + "/nova/calendar-sync/status.json"
     onLoaded: {
       try {
         calendars.status = JSON.parse(text()) || {}
       } catch (e) {
-        // Being written: read again when it is.
+        // What was read before stays.
       }
     }
   }
 
-  // Kept as a property: tests/qml/calendar-unlock-test.qml reads its
-  // running, true as soon as it is set; syncing follows a moment later, once
-  // the process has started.
+  // A property, so that its running can be read the moment it is set.
   property Process syncer: Process {
     command: ["nova-calendar-sync", "sync"]
     onExited: {
@@ -345,16 +313,12 @@ Item {
     }
   }
 
-  // The lock's service (Service.qml sets it), and whether the computer runs
-  // on its battery, as UPower says; properties of their own so that a test
-  // can set them, as UPower cannot be faked.
+  // The lock's service, the battery and the network: properties, as a test
+  // has no others to say them with.
   property var lock: null
   property bool onBattery: UPower.onBattery
+  property var networking: Networking
 
-  // Every five minutes, fifteen on battery, where each sync wakes the Wi-Fi
-  // for every account; none under the lock, where nobody sees them. The
-  // first is the login's (atLogin), so the rounds count from the start. A
-  // property, for tests/qml/calendar-rounds-test.qml.
   property Commons.Rounds rounds: Commons.Rounds {
     period: (calendars.onBattery ? 15 : 5) * 60000
     wanted: calendars.synced
@@ -362,17 +326,6 @@ Item {
     last: Date.now()
     onDue: calendars.sync()
   }
-  // A moment after an edit is in its file (Store's edited), so that a drag
-  // and the change after it go together.
-  Timer {
-    id: soon
-    interval: 1500
-    onTriggered: calendars.sync()
-  }
-  // The network back. Quickshell's NetworkManager state, a property so
-  // that a test can say it instead. Back under the lock, the sync waits for
-  // the unlock.
-  property var networking: Networking
   Connections {
     target: calendars.networking
     function onConnectivityChanged() {
@@ -381,11 +334,15 @@ Item {
       else calendars.sync()
     }
   }
-  // At login, once the list is read. Kept as a property:
-  // tests/qml/calendar-unlock-test.qml sees it fire.
   property Timer atLogin: Timer {
     interval: 3000
     running: true
+    onTriggered: calendars.sync()
+  }
+  // A moment after an edit, so that a drag and the change after it go together.
+  Timer {
+    id: soon
+    interval: 1500
     onTriggered: calendars.sync()
   }
 

@@ -3,124 +3,161 @@ import Quickshell
 import Quickshell.Io
 import "Model.js" as Model
 
-// One calendar's file, read whole and written whole after each edit: the one
-// on this computer, ~/.local/share/nova/calendar/calendar.ics, or one an
-// account or a subscription has beside it, which nova-calendar-sync keeps in
-// step with the server. Read again when another program changes it. An edit
-// asked for before the file has been read is refused: written then, it would
-// replace what the file has with that one edit. So is any edit of a
-// read-only calendar.
+// One calendar's file, read whole and written whole after each edit: this
+// computer's, or an account's or a subscription's beside it, which
+// nova-calendar-sync keeps in step with the server. A file that is there but
+// cannot be read, or holds no calendar, takes no edits: the first would
+// replace everything in it.
 Item {
   id: store
 
-  // The calendar's entry in the list (Calendars.qml): its id, its file,
-  // whether it is read-only, takes tasks, and is a subscription.
+  // The calendar's entry in the list (Calendars.qml).
   property var calendar: ({ id: "local", kind: "local", file: "calendar.ics", readOnly: false, tasks: true })
   readonly property string folder: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/nova/calendar"
-  readonly property string path: folder + "/" + calendar.file
+  // The system's time zone, which new events are written in.
+  property string zone: ""
   property var root: Model.parse("")
   property var items: []
   property bool loaded: false
-  // The system's time zone, which new events are written in (Calendars.qml).
-  property string zone: ""
+  property bool unreadable: false
   readonly property bool writable: loaded && !calendar.readOnly
-  // What Model.items is told of the calendar. A subscription's reminders are
-  // its publisher's, and not said.
+  // A subscription's reminders are its publisher's, and not said.
   readonly property var options: ({ id: calendar.id, readOnly: !!calendar.readOnly, tasks: calendar.tasks !== false,
     reminders: calendar.kind !== "subscription" })
   onOptionsChanged: if (loaded) items = Model.items(root, options)
 
-  // An edit made here, said once it is in the file, which the sync then
-  // reads and sends: the file is written on a thread of its own. One whose
-  // write failed is not said; the sync would find nothing of it.
+  // An edit is in the file, for the sync to send; or it could not be written.
   signal edited()
+  signal unsaved()
+
+  // The edits made, those made when the file was last asked for, and what was
+  // last written: what is read before an edit has landed must not undo it.
+  property int edits: 0
+  property int seen: 0
+  property string wrote: ""
+  property bool writing: false
+  property bool again: false
+  property bool kept: true
+  // What waits to hear whether the file has an edit: now, and next.
+  property var asking: []
+  property var waiting: []
 
   function read(text) {
+    unreadable = text.trim() !== "" && !Model.isCalendar(text)
+    if (unreadable) return
+    wrote = ""
     root = Model.parse(text)
     items = Model.items(root, options)
     loaded = true
   }
 
-  function commit() {
-    file.setText(Model.serialize(root))
+  function look() {
+    seen = edits
+    file.reload()
+  }
+
+  function commit(then) {
+    edits++
     items = Model.items(root, options)
+    if (then) waiting = waiting.concat([then])
+    if (writing) again = true
+    else write()
+  }
+
+  function write() {
+    writing = true
+    again = false
+    asking = waiting
+    waiting = []
+    wrote = Model.serialize(root)
+    file.setText(wrote)
+  }
+
+  function written(saved) {
+    var told = asking
+    asking = []
+    writing = false
+    kept = saved
+    if (saved) edited()
+    else unsaved()
+    told.forEach(function (then) { then(saved) })
+    if (again && !writing) write()
+  }
+
+  // Makes <change> and writes it; what <change> gives, or false for none.
+  function edit(change, then) {
+    var made = writable && change(root)
+    if (made) commit(then)
+    return made
   }
 
   function addEvent(fields) {
-    if (!writable) return ""
-    var uid = Model.addEvent(root, fields, Date.now(), zone)
-    commit()
-    return uid
+    return edit(function (r) { return Model.addEvent(r, fields, Date.now(), zone) }) || ""
   }
 
   function updateEvent(uid, instance, fields, scope) {
-    if (!writable || !Model.updateEvent(root, uid, instance, fields, scope, Date.now(), zone)) return false
-    commit()
-    return true
+    return edit(function (r) { return Model.updateEvent(r, uid, instance, fields, scope, Date.now(), zone) })
   }
 
   function deleteEvent(uid, instance, scope) {
-    if (!writable || !Model.deleteEvent(root, uid, instance, scope, Date.now(), zone)) return false
-    commit()
-    return true
+    return edit(function (r) { return Model.deleteEvent(r, uid, instance, scope, Date.now(), zone) })
   }
 
   function addTask(fields) {
-    if (!writable) return ""
-    var uid = Model.addTask(root, fields, Date.now(), zone)
-    commit()
-    return uid
+    return edit(function (r) { return Model.addTask(r, fields, Date.now(), zone) }) || ""
   }
 
   function updateTask(uid, fields) {
-    if (!writable || !Model.updateTask(root, uid, fields, Date.now(), zone)) return false
-    commit()
-    return true
+    return edit(function (r) { return Model.updateTask(r, uid, fields, Date.now(), zone) })
   }
 
   function moveTask(uid, day) {
-    if (!writable || !Model.moveTask(root, uid, day, Date.now(), zone)) return false
-    commit()
-    return true
+    return edit(function (r) { return Model.moveTask(r, uid, day, Date.now(), zone) })
   }
 
   function deleteTask(uid) {
-    if (!writable || !Model.deleteTask(root, uid)) return false
-    commit()
-    return true
+    return edit(function (r) { return Model.deleteTask(r, uid) })
   }
 
-  // An item taken out, to go into another calendar: its text, with the zones
-  // it names, or "".
-  function take(uid) {
-    if (!writable) return ""
+  // An item into <other>, every time of it. It leaves this file only once it
+  // is in the other's: a crash between the two leaves it in both, not in none.
+  function moveTo(other, uid) {
+    if (!writable || !other.writable) return false
     var text = Model.take(root, uid)
-    if (text) commit()
-    return text
-  }
-
-  function put(text) {
-    if (!writable || !Model.put(root, text)) return false
-    commit()
-    return true
+    items = Model.items(root, options)
+    return text !== "" && other.edit(function (r) { return Model.put(r, text) }, function (saved) {
+      if (saved) {
+        store.edit(function (r) { Model.take(r, uid); return true })
+        return
+      }
+      Model.take(other.root, uid)
+      other.items = Model.items(other.root, other.options)
+      Model.put(store.root, text)
+      store.items = Model.items(store.root, store.options)
+    })
   }
 
   FileView {
     id: file
-    path: store.path
+    path: store.folder + "/" + store.calendar.file
     watchChanges: true
     atomicWrites: true
     printErrors: false
-    onLoaded: store.read(text())
-    onSaved: store.edited()
-    // No file yet: an empty calendar, written at its first edit. A file that
-    // is there and cannot be read (its permissions, another program writing
-    // it) is no empty calendar: taken for one, the first edit would write
-    // over everything in it. The calendar stays unread, and takes no edits,
-    // until the file reads.
-    onLoadFailed: function(error) {
-      if (!store.loaded && error === FileViewError.FileNotFound) store.read("")
+    onFileChanged: store.look()
+    onLoaded: {
+      var text = file.text()
+      // While a change is not in the file, what the calendar has is newer.
+      if (store.writing || !store.kept || (store.loaded && text === store.wrote)) return
+      if (store.seen !== store.edits) store.look()
+      else store.read(text)
     }
-    onFileChanged: reload()
+    // No file yet is an empty calendar, written at its first edit.
+    onLoadFailed: function (error) {
+      if (store.loaded) return
+      if (error === FileViewError.FileNotFound) store.read("")
+      else store.unreadable = true
+    }
+    onSaved: store.written(true)
+    onSaveFailed: store.written(false)
   }
 }

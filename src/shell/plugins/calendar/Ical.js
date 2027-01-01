@@ -362,7 +362,9 @@ function zonesOf(calendar) {
     if (c.name !== "VTIMEZONE") return
     var id = text(c, "TZID")
     var zone = id ? zoneOf(c) : null
-    if (zone) out[id] = zone
+    if (!zone) return
+    zone.id = id
+    out[id] = zone
   })
   return out
 }

@@ -4,12 +4,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// The notes of an item: lines of text, in the kit's text field's frame.
+// The notes of an item: lines of text, on the face of the kit's text field.
 Controls.TextArea {
   id: root
-
-  readonly property bool _hot: hovered
-  readonly property var _borderSpec: Border.controlSpec(activeFocus ? "focus" : (_hot ? "hover-cursor" : "normal"), Commons.Color.foreground, Commons.Color.accent)
 
   font.family: Style.font.family
   font.pixelSize: Style.font.body
@@ -18,15 +15,24 @@ Controls.TextArea {
   selectedTextColor: Commons.Color.foreground
   placeholderTextColor: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.62)
   wrapMode: TextEdit.Wrap
+  leftPadding: face.inset.left
+  rightPadding: face.inset.right
+  topPadding: face.inset.top
+  bottomPadding: face.inset.bottom
 
-  leftPadding: Style.spacing.controlPaddingX + Border.left(_borderSpec)
-  rightPadding: Style.spacing.controlPaddingX + Border.right(_borderSpec)
-  topPadding: Style.spacing.inputPaddingY + Border.top(_borderSpec)
-  bottomPadding: Style.spacing.inputPaddingY + Border.bottom(_borderSpec)
+  Accessible.name: placeholderText
+  // Tab goes on to the next field, as everywhere.
+  Keys.priority: Keys.BeforeItem
+  Keys.onTabPressed: nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+  Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
 
-  background: BorderSurface {
-    color: Style.controlFill(root.activeFocus, root._hot, Commons.Color.foreground, Commons.Color.accent)
-    frame: root._borderSpec
+  background: ControlFace {
+    id: face
+    readonly property string look: root.activeFocus ? "focus" : root.hovered ? "hover-cursor" : "normal"
+    fillState: look
+    edgeState: look
+    padX: Style.spacing.controlPaddingX
+    padY: Style.spacing.inputPaddingY
     radius: Style.cornerRadius
   }
 }
