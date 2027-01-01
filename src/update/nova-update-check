@@ -185,7 +185,8 @@ news() {
     done | sed -n 1,3p >news || true
 }
 
-pacman -Q >installed
+# It warns of a repository whose list was never fetched.
+pacman -Q >installed 2>/dev/null || { echo "nova-update-check: pacman does not say what is installed" >&2; exit 1; }
 packages &
 flatpaks &
 aur &
