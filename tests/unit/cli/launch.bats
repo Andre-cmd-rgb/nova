@@ -102,6 +102,36 @@ setsid nova-launch -- zeditor -- notes.txt' ]
 nano -- notes.txt' ]
 }
 
+# VS Code from Flathub has no command: it went unseen, and a folder's or a
+# text's own "Open With" was the only way to it.
+@test "editor: one from Flathub is offered, chosen and opened like any other, and opens text files too" {
+  command -v gio >/dev/null || needs gio
+  export XDG_DATA_HOME=$SCRATCH/data XDG_DATA_DIRS=$SCRATCH/share
+  write_file "$SCRATCH/share/applications/com.visualstudio.code.desktop" \
+    $'[Desktop Entry]\nType=Application\nName=Visual Studio Code\nExec=/usr/bin/true %F\nMimeType=text/plain;\n'
+  stub nova-home
+  stub nova-notification-send
+  mkdir -p "$XDG_CONFIG_HOME"
+  [[ $'\n'$(nova-default-editor --installed)$'\n' == *$'\ncode\n'* ]]
+  nova-default-editor code
+  [ "$(nova-default-editor)" = code ]
+  grep -qx 'text/plain=com.visualstudio.code.desktop;*' "$XDG_CONFIG_HOME/mimeapps.list"
+  grep -q "^nova-home adopt $XDG_CONFIG_HOME/mimeapps.list" "$CALLS"
+  : >"$CALLS"
+  editor_apart notes.txt
+  [ "$(cat "$CALLS")" = 'setsid nova-launch -- com.visualstudio.code.desktop notes.txt' ]
+}
+
+@test "editor: one that is not installed is not set" {
+  stub nova-notification-send
+  stub kate
+  PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:/usr/bin" nova-default-editor kate
+  run nova-default-editor cursor
+  [ "$status" -eq 1 ]
+  [[ $output == *"Cursor is not installed" ]]
+  [ "$(nova-default-editor)" = kate ]
+}
+
 # The app folders open in, as gio says it.
 folders_open_in() { # entry, or none
   stub gio "echo 'Default application for “inode/directory”: $1'"

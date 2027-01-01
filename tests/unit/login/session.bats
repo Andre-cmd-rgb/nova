@@ -56,6 +56,25 @@ ada	wayland-sessions/plasma	1" ]
   [[ $output != *"Log in here"* ]]
 }
 
+# Its palette's black, as a console that shows between two screens draws it.
+@test "the console has the colour the desktop begins on, and its own black again for a text login" {
+  stub nova-greeter-list 'echo "{\"last\": \"ada\", \"people\": [{\"id\": \"ada\", \"ground\": \"#102030\"}, {\"id\": \"bob\", \"ground\": \"#405060\"}]}"' "$NOVA_LIB"
+  sed -i '2i echo "$NOVA_GREETER_GROUND" >"$SCRATCH/ground"' "$SCRATCH/bin/Hyprland"
+  stub quickshell "${lets_in//ada\\twayland-sessions\/plasma/bob\\twayland-sessions\/nova}"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  # A character too, without which the kernel would not draw the console.
+  [[ $output == *$'\e]P0102030\e[2J\e[30m.'*$'\e]P0405060\e[2J\e[30m.'* ]]
+  [ "$(cat "$SCRATCH/ground")" = '#102030' ]
+  # Another desktop begins on black.
+  stub quickshell "$lets_in"
+  run timeout 20 "$greeter_session"
+  [[ $output == *$'\e]P0102030\e[2J'*$'\e]P0000000\e[2J'* ]]
+  stub Hyprland 'exit 1'
+  run timeout 20 "$greeter_session"
+  [[ $output == *$'\e]P0102030\e[2J'*$'\e]R'*'could not start'* ]]
+}
+
 @test "it starts no portals: Hyprland's would crash as the login screen ends" {
   stub systemctl 'echo "$*" >>"$SCRATCH/systemctl"'
   stub quickshell "$lets_in"

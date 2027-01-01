@@ -12,23 +12,49 @@ TEXT = "pgrep -t tty1 -x 'agreety|agetty|login'"
 GREETER = "ps -eo etimes=,comm= | awk '$1 >= 3 && $2 == \"quickshell\" { up = 1 } END { exit !up }'"
 
 
+def emptiness(picture):
+    """"black" or "one colour" for a screen with nothing on it, "little on one colour" for a pointer or a bar alone on it, and "" for a picture."""
+    size, pixels = re.match(rb"P6\s+(\d+) \d+\s+255\s", picture), memoryview(picture)
+    wide, body = int(size[1]) * 3, pixels[size.end():]
+    rows = [body[at:at + wide] for at in range(0, len(body), wide)]
+    ground = bytes(rows[-1][:3])
+    other = sum(row != ground * (wide // 3) for row in rows)
+    if other > len(rows) * 0.4:
+        return ""
+    return "little on one colour" if other else "black" if max(ground) < 8 else "one colour"
+
+
 def film(vm, name, seconds, until=None):
-    """What the screen shows, frame by frame, each named by its milliseconds; only what differs from the last."""
+    """What the screen shows, frame by frame, each named by its milliseconds; only what differs from the last. Gives what was empty, and for how long."""
     folder = vm.work / "film" / name
     folder.mkdir(parents=True)
     begun, seen, now = time.time(), None, vm.work / "now.ppm"
+    empty, was, since = {}, "", 0
     while time.time() - begun < seconds:
         at = int((time.time() - begun) * 1000)
         vm.command("screendump", filename=str(now))
         picture = now.read_bytes()
         if picture != seen:
             seen = picture
+            if was:
+                empty[was] = empty.get(was, 0) + at - since
+            was, since = emptiness(picture), at
             (folder / f"{at:06}.ppm").write_bytes(picture)
         if until and vm.ok(until):
             until, seconds = None, time.time() - begun + 3
     for frame in sorted(folder.glob("*.ppm")):
         subprocess.run(["convert", frame, "-resize", "960x", "-quality", "85", frame.with_suffix(".jpg")], check=True)
         frame.unlink()
+    if was:
+        empty[was] = empty.get(was, 0) + int((time.time() - begun) * 1000) - since
+    print(f"{name}: " + (", ".join(f"{what} for {spent} ms" for what, spent in empty.items()) or "never empty"), flush=True)
+    return empty
+
+
+def melts(vm, what, empty):
+    """From the login screen into the desktop, or back: a moment of the wallpaper's colour is all there may be between, and a frame or two with a pointer on it."""
+    wrong = {"black": 0, "little on one colour": 200}
+    vm.check(f"{what}: neither black nor something alone on an empty screen", ", ".join(f"{word} for {empty[word]} ms" for word, most in wrong.items() if empty.get(word, 0) > most))
 
 
 def timings(vm, name):
@@ -51,6 +77,9 @@ def text_login(vm, what, breaking, mending, within=25):
     vm.check(f"{what}: a text login within {within} s", "" if came and came <= within else f"after {came} s")
     vm.shot(f"{what}")
     if came:
+        prompt = vm.run(TEXT).split()[0]
+        time.sleep(3)
+        vm.check(f"{what}: the text login stays", "" if prompt in vm.run(TEXT, check=False).split() else "it was taken away again")
         vm.type(USER + "\n")
         time.sleep(1.5)
         vm.type(PASSWORD + "\n")
@@ -98,19 +127,26 @@ def login(vm):
     vm.shot("wrong password")
     vm.type(PASSWORD)
     vm.key("enter")
-    film(vm, "enter", 25, until=f"pgrep -u {USER} -x quickshell")
+    melts(vm, "the first login", film(vm, "enter", 25, until=f"pgrep -u {USER} -x quickshell"))
     vm.shot("desktop")
     vm.me("nova theme set gruvbox; nova input layouts de us", check=False)
     time.sleep(2)
     vm.text("look", vm.run("ls -lR /var/lib/nova; cat /var/lib/nova/login/people/*/keyboard.json", check=False))
     vm.run(f"loginctl terminate-user {USER}", check=False)
-    film(vm, "logout", 20, until=GREETER)
+    melts(vm, "a logout", film(vm, "logout", 20, until=GREETER))
     vm.shot("login screen in gruvbox")
     timings(vm, "logout")
     keys = asked(vm, "getoption input:kb_layout")
     vm.check("the password is typed on the person's own layouts", "" if "de,us" in keys else keys)
     invisible = asked(vm, "getoption cursor:invisible")
     vm.check("the pointer is there", "" if re.search(r"(int|bool): (0|false)", invisible) else invisible)
+    vm.type(PASSWORD)
+    vm.key("enter")
+    melts(vm, "a later login", film(vm, "enter again", 25, until=f"pgrep -u {USER} -x quickshell"))
+    invisible = vm.me("hyprctl getoption cursor:invisible")
+    vm.check("the pointer is on the desktop", "" if re.search(r"(int|bool): (0|false)", invisible) else invisible)
+    vm.run(f"loginctl terminate-user {USER}", check=False)
+    time.sleep(3)
     vm.run("rm /var/lib/nova/login/people/*/keyboard.json")
 
     text_login(vm, "no Hyprland", *aside("/usr/bin/Hyprland", "exit 1"))

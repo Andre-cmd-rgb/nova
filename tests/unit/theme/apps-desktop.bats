@@ -307,6 +307,9 @@ fake_icons() {
   # A group or each key of it: an unlocked one would lose to ~/.config/kdeglobals.
   awk '/^\[/ { locked = /\[\$i\]$/; next } /^[^#]/ && !locked && !/\[\$i\]=/ && !/^Name=/ { print; bad = 1 } END { exit bad }' "$look/etc/kdeglobals"
   grep -qxF 'widgetStyle[$i]=Breeze' "$look/etc/kdeglobals"
+  # Dolphin takes the service before the command, and Plasma may have named one.
+  grep -qxF 'TerminalApplication[$i]=xdg-terminal-exec' "$look/etc/kdeglobals"
+  grep -qxF 'TerminalService[$i]=' "$look/etc/kdeglobals"
   fails grep -qF -e '[$i]' -e widgetStyle "$look/share/color-schemes/Nova.colors"
   grep -qxF 'ColorScheme=Nova' "$look/share/color-schemes/Nova.colors"
   [ ! -e "$HOME/.config/kdeglobals" ]

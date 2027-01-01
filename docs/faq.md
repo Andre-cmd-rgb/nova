@@ -19,7 +19,7 @@ Yes, in `~/.config/nova/hypr`. Nova does not read `~/.config/hypr`, so a Hyprlan
 Press Ctrl+Alt+F3, log in, and move the file out of `~/.config/nova/hypr`. Then press Ctrl+Alt+F1 or F2 to go back.
 
 **Who updates my system?**
-CachyOS does. Nova is one more package in it. Where CachyOS was installed on Btrfs with Limine or GRUB, it keeps a snapshot from before each update, which you can start from the boot menu if an update goes wrong.
+CachyOS does. Nova is one more package in it. Where CachyOS was installed on Btrfs with Limine or GRUB, it keeps a snapshot from before each update, which you can start from the boot menu if an update goes wrong. CachyOS's own update icon and its welcome window stay out of Nova, which has both itself; in KDE they are as they were.
 
 **Does it send anything anywhere?**
 No. There are no statistics and no accounts. The weather, the App Center, the update check and a sum about money ask their servers for what they show, and a calendar account you add syncs with its own. Nothing else leaves your computer.

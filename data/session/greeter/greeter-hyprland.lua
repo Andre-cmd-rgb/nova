@@ -48,13 +48,13 @@ hl.config({
   },
   animations = { enabled = false },
   input = { numlock_by_default = true },
-  -- Not alone on a black screen: the login screen brings it (Greeter.qml).
+  -- Not alone on an empty screen: the login screen brings it (Greeter.qml).
   cursor = { invisible = true },
   misc = {
     disable_hyprland_logo = true,
     disable_splash_rendering = true,
     force_default_wallpaper = 0,
-    background_color = "rgb(000000)",
+    background_color = "rgb(" .. (os.getenv("NOVA_GREETER_GROUND") or "#000000"):sub(2) .. ")",
     -- Hyprland's own notices would lie over the login screen: that nothing
     -- restarts it (nova-greeter-session does), and what a desktop would want.
     disable_watchdog_warning = true,

@@ -60,6 +60,18 @@ says() { # status line...
   [ "$(grep -- '-f / /var' "$COMPUTER/synced" | tail -n 1)" = '-f / /var, apps' ]
 }
 
+# Cachy-Update did it on a CachyOS, which Nova keeps out of its session.
+@test "after an update three versions of each package are kept, and no more; after a failed one all are" {
+  stub paccache 'echo "paccache $*" >>"$COMPUTER/trimmed"'
+  says 1 'error: failed to synchronize all databases (no servers configured for repository)'
+  run update
+  [ ! -e "$COMPUTER/trimmed" ]
+  mv "$BIN/pacman.real" "$BIN/pacman"
+  update
+  [ "$(last .phase)" = "done" ]
+  [ "$(cat "$COMPUTER/trimmed")" = "paccache -rqk3 -c $COMPUTER/cache" ]
+}
+
 @test "nothing to install" {
   pacman -Syu --noconfirm >/dev/null
   update

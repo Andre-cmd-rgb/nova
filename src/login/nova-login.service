@@ -17,8 +17,13 @@ StartLimitBurst=3
 ExecStartPre=-/usr/bin/udevadm settle --timeout=5
 ExecStartPre=-/usr/lib/nova/bin/nova-login prepare
 ExecStart=/usr/bin/greetd --config /usr/share/nova/session/greetd.toml
+# The console's own black, for which nova-greeter-session has the desktop's colour.
+ExecStopPost=-/usr/bin/sh -c 'printf "\\033]R\\033[2J" >/dev/tty1'
 Restart=always
 RestartSec=1
+# The text login comes once it is given up, not between two tries: the next one
+# would take it away from under somebody's hands.
+RestartMode=direct
 IgnoreSIGPIPE=no
 SendSIGHUP=yes
 TimeoutStopSec=30

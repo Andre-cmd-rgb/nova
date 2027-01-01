@@ -89,10 +89,11 @@ def end(vm, name):
     time.sleep(1)
 
 
-def yes(vm, pause=3):
-    """Nova's card starts on Cancel, and takes no answer before it has been seen."""
+def yes(vm, pause=3, down=1):
+    """Nova's card has nothing picked at first, and takes no answer before it has been seen."""
     time.sleep(1.3)
-    vm.key("right", 0.3)
+    for _ in range(down):
+        vm.key("down", 0.3)
     vm.key("enter", pause)
 
 
@@ -154,7 +155,7 @@ def window(vm):
     vm.shot("picker for an app that takes windows", still=False)
     vm.click_on("Timetable")
     vm.shot("a window picked", still=False)
-    yes(vm)
+    yes(vm, down=0)
     vm.shot("a window shared", still=False)
     seen(vm, "window", "a window")
     rates = {"on its workspace": flow(vm, "window")}
@@ -202,9 +203,11 @@ def unplugged(vm):
     vm.me("hyprctl dispatch 'hl.dsp.focus({monitor = \"Virtual-1\"})'", check=False)
     sharer(vm, "second", types=1)
     vm.shot("picker with two screens")
+    time.sleep(1.3)
+    vm.key("down", 0.3)
     vm.key("down", 0.3)
     vm.shot("the second screen picked")
-    yes(vm)
+    yes(vm, down=0)
     vm.shot("the second screen shared", screen=1)
     seen(vm, "second", "the second screen")
     vm.unplug_screen()
@@ -222,7 +225,7 @@ def region(vm):
     clock(vm)
     sharer(vm, "region")
     vm.click_on("Part of the")
-    yes(vm, 1.5)
+    yes(vm, 1.5, down=0)
     vm.shot("drawing an area", still=False)
     vm.drag(300, 200, 900, 600)
     time.sleep(3)
@@ -364,7 +367,7 @@ def present(vm, pick, name):
     if pick == "window":
         vm.click_on("Timetable")
         vm.shot(f"{name}, picked", still=False)
-    yes(vm, 2)
+    yes(vm, 2, down=0 if pick == "window" else 1)
     vm.shot(f"{name}, after the card", still=False)
     if not presents(vm, 3):
         # Chromium's own dialog goes on with its Share, the lowest on the screen.

@@ -1,13 +1,14 @@
 #!/bin/bash
 
 # What the login screen shows, as JSON:
-#   {"people": [{"id", "name", "look", "backdrop", "face", "keyboard", "desktop", "layout", "ended", "blank"}],
+#   {"people": [{"id", "name", "look", "backdrop", "face", "keyboard", "desktop", "layout", "ended", "blank", "ground"}],
 #    "desktops": [{"id", "name", "environment"}],
 #    "last": "<the id of who logged in last>"}
 # `keyboard` is the {"layout", "variant", "options"} the person types on, null for
 # the computer's. `desktop` and `layout` are what they chose last, `ended` whether that
 # desktop stopped as soon as it had started, and `blank` whether they have no
-# password (nova-login prepare). `look` is a folder below <looks>,
+# password (nova-login prepare). `ground` is the colour between the login screen and
+# their desktop. `look` is a folder below <looks>,
 # copied there from what the person's own session left for the login screen
 # (src/login/theme.d/greeter): a copy is whole, a plain file, and cannot change.
 # What is there is the person's to write, so it may be anything: no more of it is
@@ -88,8 +89,14 @@ colours() {
     /^\[/ { ours = /^\[(borders|popups|notifications|polkit|lock|menu|tooltip)\]/ } ours' "$1" >"$1.new" && mv -- "$1.new" "$1"
 }
 
+# The "#rrggbb" their desktop begins on (data/hypr/login.lua).
+ground() { # backdrop colors.toml
+  { head -c 200 -- "$1" | grep -a '^# ground '; grep '^background = ' "$2"; } 2>/dev/null |
+    LC_ALL=C grep -aoi '#[0-9a-f]\{6\}' | sed -n 1p
+}
+
 # "person", their account, name, look, its background, their picture, whether
-# their desktop ended, whether they have no password, and their keyboard.
+# their desktop ended, whether they have no password, their keyboard, and ground.
 people() {
   local id name from to file backdrop face ended open blank keyboard
   open=$'\n'$(cat -- "$state/blank" 2>/dev/null)$'\n'
@@ -113,7 +120,8 @@ people() {
     # Hyprland runs them as Lua (Layouts.qml): nothing but xkb's names.
     [[ ! -f $to/keyboard.json ]] || keyboard=$(jq -c '{layout, variant, options}
       | select(all(.[]; type == "string" and length < 200 and (test("[^A-Za-z0-9_,:()+-]") | not)) and .layout != "")' "$to/keyboard.json" 2>/dev/null)
-    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended" "$blank" "$keyboard"
+    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended" "$blank" "$keyboard" \
+      "$(ground "$to/backdrop.ppm" "$to/colors.toml")"
   done < <(nova-login people)
 }
 
@@ -132,7 +140,7 @@ chosen() { [[ ! -f $state/greeter/last ]] || sed 's/^/last\t/' "$state/greeter/l
     people: [$lines | rows("person")[] | .[1] as $id
       | ([$last[] | select(.[1] == $id)] | last) as $chose
       | { id: $id, name: .[2], look: .[3], backdrop: .[4], face: .[5], ended: (.[6] == "1"), blank: (.[7] == "1"),
-          keyboard: (.[8] | fromjson? // null),
+          keyboard: (.[8] | fromjson? // null), ground: (if .[9] == "" then "#000000" else .[9] end),
           desktop: ($chose[2] // ""), layout: ($chose[3] // "0" | tonumber? // 0) }],
     desktops: [$desktops[] | (.[3] | split(";") | map(select(. != "")) | join(":")) as $current
       | { id: .[1], name: (.[2] | short),

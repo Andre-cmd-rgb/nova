@@ -148,6 +148,9 @@ menuFont[$i]=@font@
 toolBarFont[$i]=@font@
 smallestReadableFont[$i]=@small@
 fixed[$i]=@fixed@
+# What Dolphin opens a folder's terminal in: the one chosen in Settings.
+TerminalApplication[$i]=xdg-terminal-exec
+TerminalService[$i]=
 
 [Icons]
 Theme[$i]=@icons@

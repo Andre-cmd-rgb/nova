@@ -15,8 +15,9 @@
 //!
 //! Which drives: those udisks gives a desktop to mount on its own (HintAuto,
 //! and not HintSystem), and not one marked to be left alone (HintIgnore). An
-//! encrypted one is asked for its passphrase, on the shell's card. Nothing is
-//! said: Files shows the drive.
+//! encrypted one is asked for its passphrase, on the shell's card. One that
+//! came by itself is told, with a way in and one out; those that were there at
+//! the login are not.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -27,12 +28,13 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use nova_sd::json::quote;
 use nova_sd::poll::{poll, PollFd, POLLIN};
 use nova_sd::{Bus, Value};
 
 use crate::common::{
-    write_atomically, Context, FolderWatch, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MOVED_FROM,
-    IN_MOVED_TO,
+    retry_busy, write_atomically, Context, FolderWatch, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE,
+    IN_MOVED_FROM, IN_MOVED_TO,
 };
 use crate::idle::one_line;
 use crate::prompt::{Ask, Dialog, Field, Glyph, Hold, SHELL_STARTS};
@@ -47,6 +49,8 @@ pub const FILESYSTEM: &str = "org.freedesktop.UDisks2.Filesystem";
 pub const ENCRYPTED: &str = "org.freedesktop.UDisks2.Encrypted";
 pub const PARTITION: &str = "org.freedesktop.UDisks2.Partition";
 pub const DRIVE: &str = "org.freedesktop.UDisks2.Drive";
+/// The drive's sign, as on the card that asks for a passphrase.
+const GLYPH: &str = "\u{f02ca}";
 /// The passphrases a card takes before it goes.
 const TRIES: u32 = 3;
 /// How long udisks may take to mount a drive or to open it.
@@ -191,7 +195,8 @@ fn no_interaction() -> Value {
     Value::options(vec![("auth.no_user_interaction", Value::Bool(true))])
 }
 
-fn mount(bus: &Bus, objects: &Objects, path: &str) {
+/// Mounts the drive at <path>, and gives the folder it is in now.
+fn mount(bus: &Bus, objects: &Objects, path: &str) -> Option<String> {
     let name = device(objects, path);
     let mounted = || {
         bus.call_timeout(
@@ -212,11 +217,64 @@ fn mount(bus: &Bus, objects: &Objects, path: &str) {
         mounted()
     });
     match done {
-        Ok(_) => say!(DUTY, "mounted {name}"),
+        Ok(answer) => {
+            say!(DUTY, "mounted {name}");
+            return answer.first().and_then(Value::as_str).map(str::to_owned);
+        }
         // Files was quicker.
         Err(e) if e.name().is_some_and(|n| n.ends_with(".AlreadyMounted")) => {}
         Err(e) => say!(DUTY, "could not mount {name}: {e}"),
     }
+    None
+}
+
+/// The notifications of drives, by the drive's path: one goes with its drive.
+/// Without an ID while it is being sent.
+type Notices = Arc<Mutex<HashMap<String, Option<String>>>>;
+
+/// Says that <label> came and is in <folder>, as nothing on the screen would,
+/// on a thread of its own, so that the duty goes on meanwhile.
+fn tell(ctx: &Context, notices: &Notices, path: &str, label: &str, folder: &str) {
+    notices.lock().unwrap().insert(path.to_owned(), None);
+    let at = quote(folder);
+    let buttons = format!(
+        r#"[{{"says":"Open","argv":["nova-launch-nautilus",{at}],"main":true}},{{"says":"Eject","argv":["nova-automount","eject",{at}]}}]"#
+    );
+    let headline = format!("“{label}” is plugged in");
+    let mut command = ctx.command("nova-notification-send");
+    command.args(["-p", "-u", "normal", "-g", GLYPH, "--"]);
+    command.args([&headline, "Eject it before you pull it out."]);
+    command.args(["--buttons", &buttons]);
+    command.args(["--exec", "nova-launch-nautilus", folder]);
+    let (ctx, notices, path) = (ctx.clone(), notices.clone(), path.to_owned());
+    let started = thread::Builder::new()
+        .name("automount-say".into())
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let id = match retry_busy(|| command.output()) {
+                Ok(said) => String::from_utf8_lossy(&said.stdout).trim().to_owned(),
+                Err(e) => return say!(DUTY, "could not run nova-notification-send: {e}"),
+            };
+            match notices.lock().unwrap().get_mut(&path) {
+                Some(known) => *known = Some(id),
+                // Pulled out meanwhile.
+                None => take_back(&ctx, &id),
+            }
+        });
+    if let Err(e) = started {
+        say!(DUTY, "could not tell of a drive: {e}");
+    }
+}
+
+/// Closes a notification: what it offers is gone.
+fn take_back(ctx: &Context, id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    let server = "org.freedesktop.Notifications";
+    let object = "/org/freedesktop/Notifications";
+    let call = ["busctl", "--user", "call", server, object, server];
+    ctx.spawn(&[&call[..], &["CloseNotification", "u", id]].concat(), true);
 }
 
 /// The cards up, by their drive's path: one goes as the lock comes, or the
@@ -311,6 +369,7 @@ struct Automount<'a> {
     /// Drives that came while it was off, to look at once it is on.
     pending: Vec<String>,
     cards: Cards,
+    notices: Notices,
 }
 
 impl Automount<'_> {
@@ -331,12 +390,17 @@ impl Automount<'_> {
         fs::read_to_string(self.swept_marker()).is_ok_and(|s| s.trim() == self.ctx.session)
     }
 
-    fn act(&self, objects: &Objects, path: &str) {
+    /// Mounts the drive at <path>, or asks for its passphrase. Gives its name
+    /// and its folder if it is mounted by this.
+    fn act(&self, objects: &Objects, path: &str) -> Option<(String, String)> {
         match decide(objects, path) {
-            Action::Mount => mount(self.bus, objects, path),
+            Action::Mount => {
+                return mount(self.bus, objects, path).map(|folder| (label(objects, path), folder))
+            }
             Action::Unlock => unlock(self.ctx, &self.cards, path, label(objects, path)),
             Action::Nothing => {}
         }
+        None
     }
 
     /// The first time on in a session: every drive there is.
@@ -359,7 +423,13 @@ impl Automount<'_> {
             return;
         }
         match managed_objects(self.bus) {
-            Ok(objects) => paths.iter().for_each(|p| self.act(&objects, p)),
+            Ok(objects) => {
+                for path in paths {
+                    if let Some((label, folder)) = self.act(&objects, path) {
+                        tell(self.ctx, &self.notices, path, &label, &folder);
+                    }
+                }
+            }
             Err(e) => say!(DUTY, "{e}"),
         }
     }
@@ -413,6 +483,10 @@ impl Automount<'_> {
                 {
                     self.pending.retain(|p| *p != path);
                     call_off(&self.cards, &path);
+                    let notice = self.notices.lock().unwrap().remove(&path);
+                    if let Some(Some(id)) = notice {
+                        take_back(self.ctx, &id);
+                    }
                 }
             }
         }
@@ -463,6 +537,7 @@ pub fn serve(bus: &Bus, ctx: &Context) -> Result<(), String> {
         on: false,
         pending: Vec::new(),
         cards: Cards::default(),
+        notices: Notices::default(),
     };
     let on = automount.switched_on();
     automount.turn(on);
@@ -502,7 +577,7 @@ pub fn run(ctx: &Context) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::prompt::fake::Card as Shell;
-    use crate::testing::{context, duty, wait_until, Service};
+    use crate::testing::{calls, context, duty, stub, wait_until, Service};
     use nova_sd::testing::{scratch, PrivateBus};
     use nova_sd::{Interface, Message, Slot};
     use std::any::Any;
@@ -819,6 +894,41 @@ mod tests {
         wait_until("the drive that waited", || {
             computer.mounted() == ["sdb1", "sdc1"]
         });
+    }
+
+    #[test]
+    fn a_drive_that_comes_is_told_and_its_notification_goes_with_it() {
+        let dir = scratch("automount");
+        let mut ctx = context(&dir);
+        stub(&dir, "nova-notification-send", "echo 7");
+        stub(&dir, "busctl", "");
+        switch(&ctx, "on");
+        let Some(computer) = Computer::start(&mut ctx, stick()) else {
+            return;
+        };
+        wait_until("the stick", || computer.mounted() == ["sdb1"]);
+        settle();
+        assert!(calls(&dir).is_empty(), "one that was there is not told");
+
+        computer.plug(vec![filesystem("sde1", "auto", "", false)]);
+        wait_until("the notification", || calls(&dir).len() == 1);
+        let told = calls(&dir).remove(0);
+        for words in [
+            "“Back up” is plugged in Eject it",
+            r#""argv":["nova-automount","eject","/run/media/x"]"#,
+            "--exec nova-launch-nautilus /run/media/x",
+        ] {
+            assert!(told.contains(words), "{words} is not in {told}");
+        }
+        settle();
+        computer.with(|bus, _| {
+            let gone = Value::Array("s".into(), vec![Value::str(BLOCK)]);
+            let words = [Value::path(at("sde1")), gone];
+            bus.emit_signal(ROOT, OBJECT_MANAGER, "InterfacesRemoved", &words)
+                .unwrap();
+        });
+        wait_until("its end", || calls(&dir).len() == 2);
+        assert!(calls(&dir)[1].ends_with("CloseNotification u 7"));
     }
 
     #[test]

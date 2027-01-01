@@ -53,6 +53,47 @@ switch() { echo "$XDG_RUNTIME_DIR/nova/automount"; }
   [ ! -e "$(switch)" ]
 }
 
+# A stick with two partitions, the second encrypted and open. udisks does as
+# <body> says.
+a_stick() { # body
+  mkdir -p "$SCRATCH/bin"
+  cat >"$SCRATCH/drives.json" <<'END'
+{"blockdevices": [{"name": "/dev/sdx", "type": "disk", "mountpoints": [null], "children": [
+  {"name": "/dev/sdx1", "type": "part", "mountpoints": ["/run/media/ada/My Photos"]},
+  {"name": "/dev/sdx2", "type": "part", "mountpoints": [null], "children": [
+    {"name": "/dev/mapper/safe", "type": "crypt", "mountpoints": ["/run/media/ada/Safe"]}]}]}]}
+END
+  stand_in findmnt 'echo /dev/sdx1'
+  stand_in lsblk "case \$1 in -J*) cat '$SCRATCH/drives.json' ;; *) printf '/dev/sdx1\n/dev/sdx\n' ;; esac"
+  stand_in nova-notification-send "echo \"said \$*\" >>'$SCRATCH/calls'; echo 5"
+  stand_in udisksctl "echo \"\$*\" >>'$SCRATCH/calls'; $1"
+  export PATH="$SCRATCH/bin:$PATH"
+}
+stand_in() { # name body
+  printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1"
+  chmod +x "$SCRATCH/bin/$1"
+}
+
+@test "eject unmounts all of a drive, locks what was encrypted, and says when it can be pulled out" {
+  a_stick :
+  run "$helper" eject '/run/media/ada/My Photos'
+  [ "$status" -eq 0 ]
+  mapfile -t calls <"$SCRATCH/calls"
+  [[ ${calls[0]} == *'Ejecting “My Photos”…'* ]]
+  [ "${calls[1]}" = 'unmount --no-user-interaction -b /dev/sdx1' ]
+  [ "${calls[2]}" = 'unmount --no-user-interaction -b /dev/mapper/safe' ]
+  [ "${calls[3]}" = 'lock --no-user-interaction -b /dev/sdx2' ]
+  [[ ${calls[4]} == *'-r 5 -- You can pull out “My Photos” now'* ]]
+  [ "${#calls[@]}" -eq 5 ]
+}
+
+@test "a drive in use is not said to be ejected" {
+  a_stick 'exit 1'
+  run "$helper" eject '/run/media/ada/My Photos'
+  [ "$status" -eq 1 ]
+  [[ $(tail -n 1 "$SCRATCH/calls") == *'“My Photos” is still in use'*'nova-automount eject /run/media/ada/My Photos' ]]
+}
+
 @test "anything else is a usage error" {
   run "$helper" maybe
   [ "$status" -eq 2 ]

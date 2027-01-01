@@ -29,9 +29,9 @@ stub() { # name [body]: logs "name args" to $CALLS, then runs body
 }
 
 # An installed browser: its entry, as its package has it, and its program.
-browser() { # entry program
+browser() { # entry program [name]
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s %%U\nMimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;\n' \
-    "$2" "$SCRATCH/bin/$2" >"$SCRATCH/share/applications/$1"
+    "${3:-$2}" "$SCRATCH/bin/$2" >"$SCRATCH/share/applications/$1"
   stub "$2"
   update-desktop-database "$SCRATCH/share/applications"
 }
@@ -55,6 +55,17 @@ calls() { # how-many
   nova-launch-browser https://example.org
   [ "$(calls 2)" = 'nova-hyprland-focus-app ^google-chrome$
 nova-launch -- google-chrome.desktop https://example.org' ]
+}
+
+# Its entry is com.google.Chrome, and its window google-chrome.
+@test "a page brings Flathub's Chrome to the front too" {
+  browser com.google.Chrome.desktop chrome 'Google Chrome'
+  printf 'StartupWMClass=google-chrome\n\n[Desktop Action new-window]\nName=New Window\n' \
+    >>"$SCRATCH/share/applications/com.google.Chrome.desktop"
+  choose com.google.Chrome.desktop
+  nova-launch-browser https://example.org
+  [ "$(calls 2)" = 'nova-hyprland-focus-app ^(com.google.Chrome|google-chrome)$
+nova-launch -- com.google.Chrome.desktop https://example.org' ]
 }
 
 @test "with no page the browser itself opens, and a private window by the entry's own action" {
@@ -105,6 +116,28 @@ $(grep -n '^nova-notification-send .*Firefox is now the default browser' "$CALLS
     grep -qF "$type=firefox.desktop" "$XDG_CONFIG_HOME/mimeapps.list"
   done
   [ "$(nova-default-browser)" = firefox ]
+}
+
+# The App Center gets most browsers from Flathub, whose apps have no command.
+@test "a browser from Flathub, and one Nova has no name for, are offered and set like any other" {
+  browser firefox.desktop firefox
+  browser com.google.Chrome.desktop chrome 'Google Chrome'
+  browser org.example.Browser.desktop example 'Example Browser'
+  choose firefox.desktop
+  [ "$(nova-default-browser --installed)" = $'chrome\nfirefox\norg.example.Browser.desktop Example Browser' ]
+  nova-default-browser chrome
+  [ "$(nova-cmd-default-browser)" = com.google.Chrome.desktop ]
+  [ "$(nova-default-browser)" = chrome ]
+  nova-default-browser org.example.Browser.desktop
+  [ "$(nova-default-browser)" = org.example.Browser.desktop ]
+  grep -q '^nova-notification-send .*Example Browser is now the default browser' "$CALLS"
+  # There twice: the package's by its name, Flathub's by its own.
+  browser google-chrome.desktop google-chrome-stable
+  [ "$(nova-default-browser --installed)" = $'chrome\ncom.google.Chrome.desktop Google Chrome\nfirefox\norg.example.Browser.desktop Example Browser' ]
+  nova-default-browser com.google.Chrome.desktop
+  [ "$(nova-default-browser)" = com.google.Chrome.desktop ]
+  nova-default-browser chrome
+  [ "$(nova-cmd-default-browser)" = google-chrome.desktop ]
 }
 
 @test "a list nova-home says to leave alone is left alone" {
