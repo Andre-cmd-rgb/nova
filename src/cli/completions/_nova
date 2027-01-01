@@ -1,0 +1,11 @@
+#compdef nova
+# What nova itself says can come next, else files.
+local -a next
+next=("${(@f)$(nova --complete "${(@)words[2,CURRENT-1]}" 2>/dev/null)}")
+if [[ -n $next[1] ]]; then
+  next=("${(@)next//:/\\:}")
+  next=("${(@)next/$'\t'/:}")
+  _describe command next
+else
+  _files
+fi

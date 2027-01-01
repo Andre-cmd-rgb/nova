@@ -1,0 +1,110 @@
+#!/usr/bin/env bats
+
+# After packages changed: the count, the end of an update nobody watched, and
+# the shell started anew when its files were replaced.
+
+load ../test_helper
+
+setup() {
+  setup_scratch
+  BIN=$SCRATCH/bin DB=$SCRATCH/db
+  export NOVA_UPDATE_RUN=$SCRATCH/run NOVA_UPDATE_SEEN=0 CALLS=$SCRATCH/calls WINDOWS='[]'
+  mkdir -p "$BIN" "$DB/local/quickshell-0.3.1-2" "$DB/local/hyprland-0.57.2-1" "$NOVA_UPDATE_RUN"
+  touch -d '2 days ago' "$DB/local/quickshell-0.3.1-2/desc" "$DB/local/hyprland-0.57.2-1/desc"
+  : >"$CALLS"
+  export PATH="$BIN:$PATH"
+  stub pacman-conf "echo $DB/"
+  stub systemctl 'exit 3'
+  stub hyprctl 'echo "$WINDOWS"'
+  stub nova-update-restart-needed 'exit 1'
+  stub nova-hyprland-session-locked 'exit 1'
+  # The shell and Hyprland have run for an hour.
+  stub nova-session-pgrep 'echo 77'
+  stub ps 'echo " 3600"'
+  for name in nova-update-check nova-notification-send nova-restart-shell; do
+    stub "$name" "echo \"$name \$*\" >>\"\$CALLS\""
+  done
+}
+
+teardown() { teardown_scratch; }
+
+stub() { # name script
+  printf '#!/bin/bash\n%s\n' "$2" >"$BIN/$1"
+  chmod +x "$BIN/$1"
+}
+
+after() { env "$@" "$REPO_ROOT/src/update/nova-update-after"; }
+
+calls() { grep -c -- "$1" "$CALLS" || true; }
+
+ended() { # phase back
+  printf '{"phase":"%s","percent":100,"text":"2 packages updated.","detail":"","back":"%s"}\n' "$1" "$2" >"$NOVA_UPDATE_RUN/last"
+}
+
+@test "packages changed by something else: the count is made again, and nothing more" {
+  after
+  [ "$(cat "$CALLS")" = "nova-update-check --offline" ]
+}
+
+@test "the end of an update nobody watched is said, once" {
+  ended done ''
+  after
+  [ "$(calls 'nova-notification-send .*-- Updates installed 2 packages updated.$')" -eq 1 ]
+  after
+  [ "$(calls nova-notification-send)" -eq 1 ]
+  touch -d '1 minute ago' "$XDG_RUNTIME_DIR/nova/update-told"
+  ended failed 'Choose number 4.'
+  after
+  [ "$(calls 'nova-notification-send -u critical .*The update did not finish 2 packages updated. Choose number 4.$')" -eq 1 ]
+}
+
+@test "one that was watched is not said again, nor one of long ago" {
+  ended done ''
+  touch -d '1 minute ago' "$NOVA_UPDATE_RUN/last"
+  mkdir -p "$XDG_RUNTIME_DIR/nova"
+  touch "$XDG_RUNTIME_DIR/nova/update-told"
+  after
+  rm "$XDG_RUNTIME_DIR/nova/update-told"
+  touch -d '1 hour ago' "$NOVA_UPDATE_RUN/last"
+  after
+  [ "$(calls nova-notification-send)" -eq 0 ]
+}
+
+@test "a shell whose files were replaced is started anew, once" {
+  touch "$DB/local/quickshell-0.3.1-2/desc"
+  after
+  [ "$(calls nova-restart-shell)" -eq 1 ]
+  sleep 0.1
+  after
+  [ "$(calls nova-restart-shell)" -eq 1 ]
+}
+
+@test "the shell is not restarted under a window of its own, or under the lock: a button does it" {
+  touch "$DB/local/quickshell-0.3.1-2/desc"
+  # The quarter of an hour it waits has passed.
+  after SECONDS=901 WINDOWS='[{"class":"org.quickshell"}]'
+  [ "$(calls '^nova-restart-shell')" -eq 0 ]
+  [ "$(calls 'nova-notification-send .*--button Refresh --exec nova-restart-shell$')" -eq 1 ]
+  rm "$XDG_RUNTIME_DIR/nova/newer-quickshell"
+  stub nova-hyprland-session-locked 'exit 0'
+  after SECONDS=901
+  [ "$(calls '^nova-restart-shell')" -eq 0 ]
+}
+
+@test "the shell is restarted as soon as its window closes" {
+  touch "$DB/local/quickshell-0.3.1-2/desc"
+  stub hyprctl '[[ ! -e $SCRATCH/closed ]] || { echo "[]"; exit; }; touch "$SCRATCH/closed"; echo "[{\"class\":\"org.quickshell\"}]"'
+  stub sleep 'exit 0'
+  after
+  [ "$(calls '^nova-restart-shell')" -eq 1 ]
+}
+
+@test "a new Hyprland asks for a logout, unless the computer has to restart" {
+  touch "$DB/local/hyprland-0.57.2-1/desc"
+  after
+  [ "$(calls 'Log out to finish the update.*--exec nova-system-logout$')" -eq 1 ]
+  rm "$XDG_RUNTIME_DIR/nova/newer-Hyprland"
+  stub nova-update-restart-needed 'exit 0'
+  after
+  [ "$(calls 'Log out to finish the update')" -eq 1 ]
+}

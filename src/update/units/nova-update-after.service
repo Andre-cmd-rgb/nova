@@ -1,0 +1,7 @@
+[Unit]
+Description=Move the session onto the packages just installed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nova/nova-update-after
+TimeoutStartSec=2h

@@ -1,0 +1,77 @@
+#!/bin/bash
+
+# nova:summary=Install every update, saying how far it is
+# nova:args=[--json-progress] [--if-running]
+
+# A full system update, then Flatpak's apps, after one password (polkit's).
+# The work is done by a system unit: ending this, or closing what shows it,
+# stops nothing, and a second run follows the first one's progress.
+#
+# With --json-progress each line is {"phase", "percent", "text"}. The last
+# one's phase is "done", "failed" or "cancelled" (no password), and it has:
+#   restart  whether the computer must restart to run what was installed
+#   pacnew   the new settings files pacman put beside the person's own
+#   detail   what pacman said of a failure
+#   back     how to go back, where a failure left something changed
+# --if-running follows an update that runs, and exits 3 when there is none.
+#
+# Exits 0 when all went in, and 1 when not.
+
+set -euo pipefail
+
+json=false attach=false
+for word; do
+  case $word in
+    --json-progress) json=true ;;
+    --if-running) attach=true ;;
+    *) echo "Usage: nova update run [--json-progress] [--if-running]" >&2; exit 2 ;;
+  esac
+done
+
+progress=${NOVA_UPDATE_RUN:-/run/nova-update}/progress
+last=''
+say() { # line
+  last=$1
+  if $json; then printf '%s\n' "$1"; else jq -r '.text, (.detail, .back | select(. != null and . != ""))' <<<"$1"; fi
+}
+end() { # phase text
+  say "$(jq -cn --arg phase "$1" --arg text "$2" '{$phase, percent: 0, $text, restart: false, pacnew: [], detail: "", back: ""}')"
+  exit 1
+}
+
+running() { systemctl --quiet is-active nova-update.service; }
+
+if ! running; then
+  ! $attach || exit 3
+  battery=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true
+  systemd-ac-power || ((${battery:-100} >= 20)) ||
+    end failed "Plug in the charger first: the battery is at $battery %, and an update must not be cut off."
+  say '{"phase":"password","percent":0,"text":"Waiting for your password"}'
+  status=0
+  pkexec /usr/lib/nova/nova-update-system || status=$?
+  case $status in
+    0) ;;
+    126 | 127) end cancelled "The update was not started." ;;
+    *) end failed "The update could not be started: systemctl status nova-update says why." ;;
+  esac
+fi
+
+# tail ends with the unit's process, a moment after its last line.
+pid=$(systemctl show --property=MainPID --value nova-update.service)
+how=()
+[[ ${pid:-0} == 0 ]] || how=(-f --pid="$pid")
+exec 4< <(exec tail -n +1 "${how[@]}" "$progress")
+tail=$!
+while IFS= read -r line <&4; do
+  say "$line"
+  [[ $line != '{"phase":"done"'* && $line != '{"phase":"failed"'* ]] || break
+done
+kill "$tail" 2>/dev/null || true
+# Seen here: nova-update-after need not tell it.
+if mkdir -p "$XDG_RUNTIME_DIR/nova" 2>/dev/null; then touch "$XDG_RUNTIME_DIR/nova/update-told"; fi
+
+case $last in
+  '{"phase":"done"'*) ;;
+  '{"phase":"failed"'*) exit 1 ;;
+  *) end failed "The update was stopped before it was through. Run it again." ;;
+esac

@@ -2,110 +2,145 @@
 
 # nova: run a Nova command. `nova theme set white` runs the longest helper name
 # its words spell (nova-theme-set-white, nova-theme-set, then nova-theme) with
-# the remaining words as arguments. Helpers live in /usr/lib/nova/bin and
-# describe themselves with `# nova:summary=` lines; `# nova:hidden=true` keeps
-# one out of the help. `nova --version` is `nova version`.
+# the remaining words as arguments. Helpers live in /usr/lib/nova/bin and say
+# what they do in their first lines: `# nova:summary=`, `# nova:args=`, and
+# `# nova:hidden=true` for one that only Nova itself runs.
 
 set -euo pipefail
 
 readonly bin=${NOVA_BIN:-/usr/lib/nova/bin}
 
-# Compiled helpers cannot carry a summary comment, or a hidden one: "" keeps
-# one out of the help. nova-undervolt is nova power undervolt's own half,
-# nova-apps-catalog the App Center's list of apps; nova-keyring-migrate and
-# nova-password-change are the session's and Settings' own, and the second
-# reads passwords on a stdin a terminal would echo; nova-pinentry,
-# nova-share-picker, nova-sim-pin, nova-tray-quit and nova-file-picker are
-# nova-sessiond under the names gpg-agent, the screen-sharing portal,
-# mobile-data, the tray's menu and Settings' Add Pictures… run it
-# by; nova-launch starts every app, from keys, the menu and the
-# helpers, and takes a command, not a verb; nova-calendar-sync is the
-# Calendar's; nova-battery-info is the power panel's and the battery
-# notification's; nova-clipboard-capture the clipboard history's, run at
-# every text copied. A compiled helper missing here is listed with no
-# summary (tests/unit/cli/dispatcher.bats).
-declare -A compiled=(
-  [nova-apps-catalog]=""
-  [nova-battery]="Battery Life: measured runtime, draw and health of this battery"
-  [nova-battery-info]=""
-  [nova-calendar-sync]=""
-  [nova-clipboard-capture]=""
-  [nova-file-picker]=""
-  [nova-keyring-migrate]=""
-  [nova-launch]=""
-  [nova-password-change]=""
-  [nova-pinentry]=""
-  [nova-share-picker]=""
-  [nova-shell]="Send an IPC call to the running Nova shell"
-  [nova-theme]="Switch themes and backgrounds, and read theme colors"
-  [nova-tray-quit]=""
+# What a person would really type, in the order the help shows it: the group,
+# the words, and what it does. The rest is in `nova help --all`.
+readonly everyday=(
+  "|settings|Open Settings"
+  "|theme list|Show the themes; nova theme set <name> picks one"
+  "|theme bg set|Use a picture as the wallpaper"
+  "|capture screenshot|Take a picture of the screen"
+  "|system lock|Lock the screen"
+  "Apps|apps search|Look for an app"
+  "Apps|apps install|Install an app"
+  "Apps|apps remove|Remove an app"
+  "Screen and keys|monitor|Show or change resolution, scale and arrangement"
+  "Screen and keys|shortcuts|Show or change the keyboard shortcuts"
+  "This computer|update|Install all updates"
+  "This computer|doctor|Find what is wrong, and how to fix it"
+  "This computer|report|Write a file for a bug report"
+  "This computer|version|Show the versions"
+  "This computer|remove|Take Nova off this computer"
 )
 
-summary() {
-  local file=$bin/$1 line
-  if [[ -n ${compiled[$1]:-} ]]; then
-    echo "${compiled[$1]}"
-    return
-  fi
-  line=$(grep -m1 -a '^# nova:summary=' "$file" 2>/dev/null || true)
-  echo "${line#\# nova:summary=}"
-}
+# The compiled helpers a person may run, which cannot say what they do.
+declare -A compiled=(
+  [nova-battery]="Show how long the battery lasts and its health|"
+  [nova-shell]="Send a message to the running Nova shell|"
+  [nova-theme]="Change the theme and the wallpaper|set | list | current | pick | bg | refresh"
+)
 
-hidden() {
-  [[ ! -v compiled[$1] || -n ${compiled[$1]} ]] || return 0
-  grep -q -m1 -a '^# nova:hidden=true' "$bin/$1" 2>/dev/null
-}
-
-# Visible helper names, sorted, one per line.
+# Every helper but the hidden ones, a line each: name, summary and arguments,
+# with tabs between.
 helpers() {
-  local path name
-  for path in "$bin"/nova-*; do
-    [[ -x $path && -f $path ]] || continue
-    name=${path##*/}
-    hidden "$name" || echo "$name"
+  local name
+  {
+    LC_ALL=C awk '
+      function said() { if (summary != "" && !hidden) print name "\t" summary "\t" args }
+      FNR == 1 { said(); name = FILENAME; sub(/.*\//, "", name); summary = args = ""; hidden = 0 }
+      FNR > 12 || (FNR == 1 && !/^#!/) { nextfile }
+      sub(/^# nova:summary=/, "") { summary = $0 }
+      sub(/^# nova:args=/, "") { args = $0 }
+      /^# nova:hidden=true/ { hidden = 1 }
+      END { said() }' "$bin"/nova-*
+    for name in "${!compiled[@]}"; do
+      [[ ! -x $bin/$name ]] || printf '%s\t%s\t%s\n' "$name" "${compiled[$name]%%|*}" "${compiled[$name]#*|}"
+    done
+  } | LC_ALL=C sort
+}
+
+# The helpers whose names begin so, with what they do.
+list() { # prefix
+  helpers | awk -F'\t' -v prefix="$1" '
+    index($1 "-", prefix "-") == 1 { found = 1; gsub(/-/, " ", $1); printf "  %-38s %s\n", $1, $2 }
+    END { exit !found }'
+}
+
+help() {
+  local line group='' words what
+  echo "Nova, a desktop for CachyOS"
+  echo
+  for line in "${everyday[@]}"; do
+    IFS='|' read -r line words what <<<"$line"
+    find_helper $words || continue
+    [[ $line == "$group" ]] || { group=$line; printf '\n%s\n' "$group"; }
+    printf '  nova %-20s %s\n' "$words" "$what"
   done
+  echo
+  echo "nova help <command> says more about one, nova help --all lists every command."
 }
 
-list() {
-  local prefix=$1 name words
-  while IFS= read -r name; do
-    [[ $name == "$prefix"* ]] || continue
-    words=${name#nova-}
-    printf '  %-34s %s\n' "${words//-/ }" "$(summary "$name")"
-  done < <(helpers)
+# The helper the words spell, in $found, and how many of them, in $used.
+# nova-launch runs any program, so a mistyped command must not reach it.
+find_helper() { # word...
+  local words=() word
+  for word; do
+    [[ $word =~ ^[a-z0-9][a-z0-9-]*$ ]] || break
+    words+=("$word")
+  done
+  for ((used = ${#words[@]}; used > 0; used--)); do
+    found=nova-$(IFS=-; echo "${words[*]:0:used}")
+    [[ $found != nova-launch && -x $bin/$found && -f $bin/$found ]] && return 0
+  done
+  return 1
 }
 
-usage() {
-  local groups
-  groups=$(helpers | sed -E 's/^nova-([a-z0-9]+).*/\1/' | sort -u | paste -sd' ' -)
-  cat <<USAGE
-Usage: nova <command> [args...]
-       nova help [group]
-       nova --version
-
-Groups: ${groups}
-
-\`nova help\` lists every command; \`nova help <group>\` one group's.
-USAGE
+# A command's own lines from the list, for its help.
+describe() { # helper
+  local name summary args
+  IFS=$'\t' read -r name summary args < <(helpers | awk -F'\t' -v name="$1" '$1 == name') || return 1
+  printf '%s\n\n  %s\n' "$summary" "${name//-/ }${args:+ $args}"
 }
 
-# The flag every command line program answers, as Nova's own command.
-[[ ${1:-} != --version ]] || set -- version "${@:2}"
+# What can come after these words, for the shells' completions: the next word
+# of every command that begins so, then the command's own arguments.
+next_words() { # word...
+  local prefix=nova word
+  for word; do prefix+=-$word; done
+  helpers | awk -F'\t' -v prefix="$prefix-" '
+    index($1, prefix) == 1 {
+      rest = substr($1, length(prefix) + 1); next_word = rest; sub(/-.*/, "", next_word)
+      if (!(next_word in what)) order[++n] = next_word
+      if (rest == next_word) what[next_word] = $2; else if (!(next_word in what)) what[next_word] = ""
+    }
+    END { for (i = 1; i <= n; i++) print order[i] "\t" what[order[i]] }'
+  find_helper "$@" || return 0
+  if [[ $* == 'theme set' ]]; then
+    "$bin/nova-theme" list
+  elif ((used == $#)); then
+    helpers | awk -F'\t' -v name="$found" '
+      $1 == name {
+        gsub(/<[^>]*>|[][|().]/, " ", $3)
+        n = split($3, word, " ")
+        for (i = 1; i <= n; i++) if (word[i] ~ /^(--)?[a-z][a-z0-9-]*$/ && !seen[word[i]]++) print word[i]
+      }'
+  fi
+}
 
 case ${1:-} in
-  "" | -h | --help)
-    usage
-    exit 0
-    ;;
+  '' | -h | --help) help; exit 0 ;;
+  --version) set -- version "${@:2}" ;;
+  --complete) next_words "${@:2}"; exit 0 ;;
   help)
-    if (($# > 1)); then
-      [[ $2 =~ ^[a-z0-9]+$ ]] || { echo "nova: no group '$2'" >&2; exit 2; }
-      out=$(list "nova-$2")
-      [[ -n $out ]] || { echo "nova: no group '$2'" >&2; exit 2; }
-      echo "$out"
-    else
-      list nova-
-    fi
+    shift
+    case ${1:-} in
+      '') help ;;
+      --all) list nova ;;
+      *)
+        if find_helper "$@" && ((used == $#)) && describe "$found"; then
+          list "$found" | sed 1d
+        else
+          list "nova-$(IFS=-; echo "$*")" || { echo "nova: there is no command '$*' (see nova help --all)" >&2; exit 2; }
+        fi
+        ;;
+    esac
     exit 0
     ;;
 esac
@@ -113,27 +148,17 @@ esac
 # Helpers call one another by name, also under sudo, whose PATH lacks $bin.
 export PATH="$bin:$PATH"
 
-# The words that can be part of a helper name, up to the first that cannot.
-words=()
-for arg in "$@"; do
-  [[ $arg =~ ^[a-z0-9][a-z0-9-]*$ ]] || break
-  words+=("$arg")
-done
-
-for ((n = ${#words[@]}; n > 0; n--)); do
-  name=nova-$(IFS=-; echo "${words[*]:0:n}")
-  # nova-launch starts any program, so a typo after "launch" must not reach it.
-  [[ $name != nova-launch ]] || continue
-  if [[ -x $bin/$name && -f $bin/$name ]]; then
-    exec "$bin/$name" "${@:n+1}"
+if find_helper "$@"; then
+  # A helper with a help of its own answers itself.
+  if [[ ${*:used+1} == @(--help|-h) ]] && ! LC_ALL=C grep -qa -e --help "$bin/$found"; then
+    describe "$found"
+    exit 0
   fi
-done
-
-# A group name alone lists the group.
-if (($# == 1)) && out=$(list "nova-$1-") && [[ -n $out ]]; then
-  echo "$out"
-  exit 0
+  exec "$bin/$found" "${@:used+1}"
 fi
+
+# The name of a group lists the group.
+if (($# == 1)) && [[ $1 =~ ^[a-z0-9-]+$ ]] && list "nova-$1"; then exit 0; fi
 
 echo "nova: unknown command '$*' (see nova help)" >&2
 exit 2

@@ -1,0 +1,269 @@
+#!/bin/bash
+
+# nova:summary=Find what makes Nova look or work wrong, and how to fix it
+# nova:args=[--fix | --json]
+
+# Every check is a function that calls `problem` for what it finds, in words a
+# person would use, with the one command that puts it right. They run side by
+# side, each with a few hundred milliseconds of work at most. What is fine is
+# not mentioned.
+#
+# --fix runs the commands that only start, stop or write again something of
+# the session's, then looks once more. --json prints {"problems": [{"id",
+# "title", "detail", "fix": null | [argv]}]}.
+
+set -uo pipefail
+export LC_ALL=C.UTF-8
+
+json=false fix=false
+case $#:${1:-} in
+  0:) ;;
+  1:--json) json=true ;;
+  1:--fix) fix=true ;;
+  *) echo "Usage: nova doctor [--fix | --json]" >&2; exit 2 ;;
+esac
+
+state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
+config=${XDG_CONFIG_HOME:-$HOME/.config}/nova
+share=${NOVA_PATH:-/usr/share/nova}
+usr=${NOVA_USR:-/usr}
+
+# problem [--safe] id title detail [command...]
+problem() {
+  local safe=false
+  [[ $1 != --safe ]] || { safe=true; shift; }
+  jq -cn --argjson safe "$safe" --arg id "$1" --arg title "$2" --arg detail "$3" \
+    '{$id, $title, $detail, fix: (if $ARGS.positional == [] then null else $ARGS.positional end), $safe}' --args -- "${@:4}"
+}
+
+# Only in a Nova session: seen from Plasma or over ssh, its parts are not there.
+in_session() { [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && systemctl --user --quiet is-active nova-session.target; }
+
+unit_of() { ps -o uunit= -p "$1" 2>/dev/null | grep -E '\.service$' || true; }
+
+# What a person misses when a unit of this name fails.
+missed() { # unit
+  case $1 in
+    pipewire* | wireplumber*) echo "There is no sound" ;;
+    xdg-desktop-portal* | xdg-document-portal*) echo "Apps cannot open files or share the screen" ;;
+    gnome-keyring*) echo "Apps cannot keep passwords" ;;
+    NetworkManager*) echo "There is no network" ;;
+    bluetooth*) echo "Bluetooth does not work" ;;
+    upower*) echo "The battery is not shown" ;;
+    power-profiles-daemon* | tuned*) echo "The power mode cannot be changed" ;;
+    polkit*) echo "Nothing can ask for the administrator's password" ;;
+    nova-update*) echo "Updates were not looked for" ;;
+    nova-*) echo "A part of Nova stopped" ;;
+    *) return 1 ;;
+  esac
+}
+
+# ---- the checks
+
+check_shell() {
+  in_session || return 0
+  NOVA_SHELL_IPC_TIMEOUT=1s nova-shell shell ping >/dev/null 2>&1 ||
+    problem --safe shell "The bar and the menus are not running" "The Nova shell does not answer." nova restart shell
+}
+
+check_notifications() {
+  local pid='' comm='' unit='' key value
+  in_session || return 0
+  while IFS='=' read -r key value; do
+    case $key in PID) pid=$value ;; Comm) comm=$value ;; UserUnit) unit=$value ;; esac
+  done < <(timeout 1 busctl --user status org.freedesktop.Notifications 2>/dev/null)
+  [[ -n $pid && $comm != quickshell && $comm != qs ]] || return 0
+  # An app's own scope is not stopped for it: only the program is.
+  if [[ $unit == *.service ]]; then set -- systemctl --user stop "$unit"; else set -- kill "$pid"; fi
+  problem --safe notifications "Notifications are shown by $comm, not by Nova" "Only one program can show them, and $comm was first." "$@"
+}
+
+# Programs that do what Nova does already, started by a habit or another
+# desktop's autostart.
+check_others() {
+  local pid name what unit
+  in_session || return 0
+  while read -r pid name; do
+    name=${name##*/}
+    case $name in
+      *polkit*agent* | lxpolkit | *-polkit | *policykit-agent* | soteria) what="Two windows ask for the same password." ;;
+      waybar | hyprpanel | ags | eww) what="It draws a second bar." ;;
+      hyprpaper | swaybg | swww-daemon | awww-daemon | wpaperd) what="It draws over Nova's wallpaper." ;;
+      hypridle | swayidle) what="It locks the screen or turns it off at times of its own." ;;
+      gammastep | wlsunset | redshift) what="It changes the screen's colour against Nova's night light." ;;
+      *) continue ;;
+    esac
+    unit=$(unit_of "$pid")
+    if [[ -n $unit ]]; then set -- systemctl --user stop "$unit"; else set -- kill "$pid"; fi
+    problem --safe "other-$name" "$name is running beside Nova" "$what" "$@"
+  done < <(nova-session-pgrep -f '(polkit|policykit|soteria|waybar|hyprpanel|/ags|/eww|hyprpaper|swaybg|[as]www-daemon|wpaperd|hypridle|swayidle|gammastep|wlsunset|redshift)' |
+    while read -r pid; do [[ ! -r /proc/$pid/cmdline ]] || printf '%s %s\n' "$pid" "$(tr '\0' ' ' <"/proc/$pid/cmdline" | cut -d ' ' -f 1)"; done)
+}
+
+check_portals() {
+  local name package what
+  for name in $(sed -nE 's/^[^#=]+=//p' "$usr/share/xdg-desktop-portal/nova-portals.conf" 2>/dev/null | tr ';' '\n' | sort -u); do
+    [[ ! -f $usr/share/xdg-desktop-portal/portals/$name.portal ]] || continue
+    package=xdg-desktop-portal-$name
+    case $name in
+      hyprland) what="Apps cannot record or share the screen." ;;
+      gtk) what="Apps do not follow dark and light, and some cannot open files." ;;
+      gnome-keyring) what="Apps cannot keep passwords." package=gnome-keyring ;;
+      *) continue ;;
+    esac
+    problem "portal-$name" "$package is missing" "$what" pkexec pacman -S --needed --noconfirm "$package"
+  done
+}
+
+# Each of the two refuses to start, or warns, when a library it was built with
+# was replaced by another version.
+check_builds() {
+  local said
+  if command -v quickshell >/dev/null && ! said=$(timeout 1 quickshell --private-check-compat 2>&1); then
+    said=$(sed -E 's/\x1b\[[0-9;]*m//g; s/^COMPATIBILITY WARNING: //; s/ without rebuilding.*/./' <<<"$said" | sed -n 1p)
+    problem quickshell "The bar and the menus may crash" "$said An update brings the two together again." nova update run
+  fi
+  if command -v Hyprland >/dev/null && ! said=$(timeout 1 Hyprland --version 2>&1); then
+    problem hyprland "Hyprland will not start the next time" "$(tail -n 1 <<<"$said"). Update before you log out." nova update run
+  fi
+}
+
+# A mistake in a file the person wrote, by its line.
+check_settings() {
+  local said file=$config/shell.json
+  if [[ -s $file ]] && ! said=$(jq empty "$file" 2>&1); then
+    [[ $said =~ line\ ([0-9]+) ]]
+    problem settings-shell "A mistake in shell.json, line ${BASH_REMATCH[1]:-1}" "Nova uses its defaults until it is right: ${said#*error: }." nova launch editor "$file"
+  fi
+  in_session || return 0
+  while IFS= read -r said; do
+    # Lua shortens a long path from its start.
+    if [[ $said =~ nova/(hypr/[^:/]+\.lua):([0-9]+):\ *(.*) && -f $config/${BASH_REMATCH[1]} ]]; then
+      file=$config/${BASH_REMATCH[1]}
+      problem "settings-${file##*/}" "A mistake in ${file##*/}, line ${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" nova launch editor "$file"
+    elif [[ $said == *[![:space:]]* ]]; then
+      problem settings-hyprland "Hyprland did not take all of its settings" "$said"
+    fi
+  done < <(timeout 1 hyprctl -j configerrors 2>/dev/null | jq -r 'map(select(. != "")) | .[:5][]' 2>/dev/null)
+}
+
+check_graphics() {
+  local log=${XDG_RUNTIME_DIR:-}/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-}/hyprland.log
+  # A virtual machine often has no graphics card, and nothing to fix.
+  ! systemd-detect-virt --quiet 2>/dev/null || return 0
+  if ! compgen -G "${NOVA_DEV:-/dev}/dri/renderD*" >/dev/null || grep -qisE 'renderer: .*(llvmpipe|softpipe|swrast)' "$log"; then
+    problem graphics "The graphics card is not used" "The processor draws everything, which is slow and uses the battery. Its driver is missing or did not start."
+  fi
+}
+
+check_restart() {
+  local why
+  why=$(nova-update-restart-needed 2>/dev/null) || return 0
+  problem restart "The computer needs a restart" "$why: until then new devices and some apps may not work." nova system reboot
+}
+
+check_units() {
+  local unit what
+  while read -r unit _; do
+    what=$(missed "$unit") || continue
+    problem --safe "unit-$unit" "$what" "$unit failed: journalctl --user -u $unit says why." systemctl --user restart "$unit"
+  done < <(systemctl --user list-units --failed --plain --no-legend 2>/dev/null)
+  while read -r unit _; do
+    what=$(missed "$unit") || continue
+    problem "unit-$unit" "$what" "$unit failed: journalctl -u $unit says why." systemctl restart "$unit"
+  done < <(systemctl list-units --failed --plain --no-legend 2>/dev/null)
+}
+
+# The theme's folder is swapped in whole: a file that lacks or is empty means
+# that it was cut off, by a full disk mostly.
+check_theme() {
+  local theme=$state/current/theme template file
+  [[ -d $state ]] || return 0
+  for template in colors.toml.tpl "$share"/templates/*.tpl; do
+    file=${template##*/}
+    [[ -e $template || $file == colors.toml.tpl ]] || continue
+    [[ ! -s $theme/${file%.tpl} ]] || continue
+    problem --safe theme "The theme is incomplete" "${file%.tpl} is missing, so some apps have other colours." \
+      nova theme set "$(nova-theme current 2>/dev/null || echo adaptive)"
+    return
+  done
+}
+
+# nova-home changes a file through a folder beside it, which a power cut leaves.
+check_home() {
+  local path rest
+  while read -r _ path; do
+    path=${path/#\~/$HOME}
+    for rest in "$(dirname -- "$path")"/.nova-home.*; do
+      [[ ! -d $rest ]] || problem --safe home "A change to ${path/#$HOME/\~} was cut off" "$rest was left behind." rm -r -- "$rest"
+    done
+  done < <(nova-home list 2>/dev/null)
+}
+
+check_disk() {
+  local free size where cached
+  while read -r free size where; do
+    ((free < 2000000000 && free * 20 < size)) || continue
+    cached=$(du -sb "$(pacman-conf CacheDir | sed -n 1p)" 2>/dev/null | cut -f 1)
+    set -- "disk-$where" "The disk is almost full" "$((free / 1000000)) MB are left on $where. Settings cannot be kept and updates fail when nothing is left."
+    if [[ $where == / ]] && ((${cached:-0} > 1000000000)); then
+      problem "$@" pkexec paccache -rk1
+    else
+      problem "$@"
+    fi
+  done < <(df -B1 --output=avail,size,target / "$HOME" 2>/dev/null | sed 1d | sort -u)
+}
+
+check_lock() {
+  local lock
+  lock=$(pacman-conf DBPath 2>/dev/null)/db.lck
+  [[ -e $lock ]] && ! pgrep -x 'pacman|paru|yay|pamac.*|packagekitd|octopi.*|shelly.*' >/dev/null || return 0
+  problem update "An update was cut off" "Nothing can be installed until it is finished." nova update run
+}
+
+# ---- all of them
+
+look() {
+  local check
+  for check in $(compgen -A function check_); do "$check" >"$work/$check" 2>/dev/null & done
+  wait
+  # In the order they are written above, the most visible first.
+  for check in shell notifications others settings graphics units portals builds restart update lock theme disk home; do
+    cat "$work/check_$check" 2>/dev/null
+  done | jq -cs .
+}
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+found=$(look)
+
+if $json; then
+  jq '{problems: map(del(.safe))}' <<<"$found"
+  exit 0
+fi
+
+if $fix && jq -e 'any(.[]; .safe)' <<<"$found" >/dev/null; then
+  while IFS= read -r one; do
+    mapfile -d '' -t command < <(jq --raw-output0 '.fix[]' <<<"$one")
+    jq -r '"\(.title): \(.fix | join(" "))"' <<<"$one"
+    "${command[@]}"
+  done < <(jq -c '.[] | select(.safe)' <<<"$found")
+  sleep 1
+  found=$(look)
+  echo
+fi
+
+if [[ $found == '[]' ]]; then
+  echo "Nova is fine."
+  exit 0
+fi
+bold='' dim='' off=''
+if [[ -t 1 && -z ${NO_COLOR:-} ]]; then bold=$'\e[1m' dim=$'\e[2m' off=$'\e[0m'; fi
+jq -r --arg bold "$bold" --arg dim "$dim" --arg off "$off" '
+  def quoted: if test("^[A-Za-z0-9_./:@%+=-]+$") then . else @sh end;
+  .[] | "\($bold)\(.title)\($off)", "  \(.detail)",
+    (if .fix then "  \($dim)Fix:\($off) \(.fix | map(quoted) | join(" "))" else empty end), ""' <<<"$found"
+if ! $fix && jq -e 'any(.[]; .safe)' <<<"$found" >/dev/null; then
+  echo "nova doctor --fix does what can be done without a question."
+fi
+exit 1

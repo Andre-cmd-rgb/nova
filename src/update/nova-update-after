@@ -1,0 +1,67 @@
+#!/bin/bash
+
+# Packages changed, by `nova update` or anything else (nova-update-after.path):
+# the bar's count is made again, an update nobody watches any more says how it
+# ended, and a shell whose files were replaced is started anew.
+
+set -uo pipefail
+
+log=${NOVA_UPDATE_RUN:-/run/nova-update}/last
+here=$XDG_RUNTIME_DIR/nova
+packages=$(pacman-conf DBPath)
+packages=${packages%/}
+mkdir -p "$here"
+
+# pacman is still at it. A lock a power cut left is not waited for.
+while [[ -n $(find "$packages/db.lck" -mmin -60 2>/dev/null) ]] || systemctl --quiet is-active nova-update.service; do sleep 2; done
+
+nova-update-check --offline
+
+# What follows an update (nova-update-run) marks its last line as seen.
+sleep "${NOVA_UPDATE_SEEN:-2}"
+if [[ -n $(find "$log" -mmin -10 2>/dev/null) && ! $here/update-told -nt $log ]]; then
+  touch "$here/update-told"
+  IFS=$'\t' read -r phase text < <(jq -r '[.phase, .text + (if .back == "" then "" else " " + .back end)] | @tsv' "$log")
+  if [[ $phase == "done" ]]; then
+    nova-notification-send -g 󰚰 -- "Updates installed" "$text"
+  else
+    nova-notification-send -u critical -g 󰚰 -- "The update did not finish" "$text"
+  fi
+fi
+
+# Whether one of these packages was installed since the program started, and
+# since that was last said.
+newer() { # program package...
+  local pid began package file
+  pid=$(nova-session-pgrep -x "$1") || return 1
+  began=$((EPOCHSECONDS - $(ps -o etimes= -p "${pid%%$'\n'*}")))
+  for package in "${@:2}"; do
+    for file in "$packages/local/$package"-[0-9]*/desc; do
+      [[ $file -nt $here/newer-$1 ]] && (($(stat -c %Y "$file") > began)) || continue
+      touch "$here/newer-$1"
+      return 0
+    done
+  done
+  return 1
+}
+
+if newer quickshell nova quickshell qt6-base qt6-declarative; then
+  # A window of the shell's (Settings, the App Center) would close with it.
+  open() {
+    nova-hyprland-session-locked ||
+      hyprctl clients -j | jq -e 'any(.[]; .class == "org.quickshell")' >/dev/null
+  }
+  until ! open || ((SECONDS > 900)); do sleep 5; done
+  if open; then
+    nova-notification-send -g 󰚰 -- "Nova was updated" "Refresh the desktop to use it. Nothing you have open closes but Nova's own windows." \
+      --button "Refresh" --exec nova-restart-shell
+  else
+    nova-restart-shell
+  fi
+fi
+
+# The compositor cannot be replaced under open windows. Where the computer has
+# to restart, that was said already.
+if newer Hyprland hyprland && ! nova-update-restart-needed >/dev/null 2>&1; then
+  nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log Out" --exec nova-system-logout
+fi
