@@ -15,7 +15,8 @@ import "plugins/menu"
 // being made again at each key; the rows stand in the order the search gives
 // them, the cursor's lit, the list at its top; and the answer to a sum is the
 // same row as the sum changes, with the new answer on it. What is typed is in a
-// real field, whose caret moves; and Return held down does one thing only.
+// real field, whose caret moves; and Return held down does one thing only. A
+// name in another script leaves the lines of its row where they are.
 ShellRoot {
   id: test
 
@@ -36,7 +37,7 @@ ShellRoot {
     apps: Array.from({ length: 180 }, (none, i) => {
       const first = ["Sound", "Photo", "Code", "Mail", "Seti", "Disk", "Word", "Game", "Chat"][i % 9]
       return { id: "app" + i, name: first + " Studio " + i, line: "An app", icon: "", words: ["tool", "editor", "viewer", "settings" + i], run: ["true"] }
-    }),
+    }).concat([{ id: "arabic", name: "محرر الصور", line: "An app", icon: "", words: [], run: ["true"] }]),
     iconSource: icon => "",
     removable: id => true,
     launch: app => {},
@@ -233,7 +234,36 @@ ShellRoot {
     check(menu.here === "system.shutdown" && menu.opened, "Return on Shut Down asks (" + menu.here + ")")
     enter(true)
     check(menu.here === "system.shutdown" && menu.opened, "and held down does not answer")
-    console.log("DONE")
-    Qt.quit()
+    written()
+  }
+
+  // --------------------------------------------------------------- what it looks like
+
+  // Where the base lines of the first row's two texts are, where it is <label>'s.
+  function lines(label) {
+    window.list.forceLayout()
+    const row = window.list.itemAtIndex(0)
+    const found = []
+    const look = item => {
+      if (item.elide !== undefined && (item.text === row.label || item.text === row.line)) found.push(item.mapToItem(row, 0, item.baselineOffset).y)
+      for (const child of item.children) look(child)
+    }
+    if (row && row.label === label) look(row)
+    return found
+  }
+
+  function written() {
+    menu.enter("root")
+    menu.filter("sound studio 0")
+    waiter.when(() => lines("Sound Studio 0").length === 2, "an app has two lines", () => {
+      const usual = lines("Sound Studio 0")
+      menu.filter("محرر")
+      waiter.when(() => lines("محرر الصور").length === 2, "one with an Arabic name too", () => {
+        const arabic = lines("محرر الصور")
+        check(arabic.every((y, i) => Math.abs(y - usual[i]) < 1), "both where any other app's are (" + arabic.join(", ") + "; " + usual.join(", ") + ")")
+        console.log("DONE")
+        Qt.quit()
+      })
+    })
   }
 }
