@@ -52,6 +52,8 @@ done
 qs=$(command -v qs) || { echo "qml tests: needs quickshell (qs)" >&2; exit 1; }
 root=$(cd "$root" && pwd)
 plugins=$root/usr/share/nova/shell/plugins
+plugin_count=$(jq length "$plugins/index.json")
+[[ ! -f $plugins/dictation/manifest.json ]] || ((++plugin_count))
 
 work=$(mktemp -d)
 compositor=''
@@ -219,7 +221,7 @@ for test in "${tests[@]}"; do
       NOVA_TEST_SCALE="${scale:-1}" \
       QS_DISABLE_CRASH_HANDLER=1 DBUS_SYSTEM_BUS_ADDRESS="unix:path=$work/no-bus" DBUS_SESSION_BUS_ADDRESS="unix:path=$work/no-bus" \
       NOVA_TEST_ROOT_UID="$(</proc/sys/kernel/overflowuid)" \
-      NOVA_POWER_SOURCE="$power" NOVA_SANDBOXED="$work/default/nova-sandboxed" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$(jq length "$plugins/index.json")" \
+      NOVA_POWER_SOURCE="$power" NOVA_SANDBOXED="$work/default/nova-sandboxed" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$plugin_count" \
       timeout 60 "${session[@]}" env "${preload[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
   fi
   if [[ -n $scale ]] && ! swaymsg -s "$ipc" output HEADLESS-1 scale 1 >/dev/null 2>&1; then

@@ -178,17 +178,23 @@ QtObject {
 
   // ---------------------------------------------------------- the index
 
+  function parsed(text, what) {
+    try {
+      return text ? JSON.parse(text) : null
+    } catch (e) {
+      console.warn("PluginRegistry: " + what + " is not JSON: " + e)
+      return null
+    }
+  }
+
   // index.json is [{ "dir": "<dir under plugins/>", "manifest": {...} }].
   function load(text) {
-    var entries = []
-    try {
-      entries = JSON.parse(String(text || "[]"))
-    } catch (e) {
-      console.warn("PluginRegistry: the plugin index is not JSON: " + e)
-    }
+    var entries = [].concat(parsed(text, "the plugin index") || [])
+    // Dictation is a package of its own, and has its manifest to itself.
+    entries.push({ dir: "dictation", manifest: parsed(dictation.text(), "dictation's manifest") })
     var found = ({})
     var where = ({})
-    for (var entry of Array.isArray(entries) ? entries : []) {
+    for (var entry of entries) {
       var manifest = entry ? entry.manifest : null
       if (!Util.isPlainObject(manifest) || !manifest.id || !Array.isArray(manifest.kinds)) continue
       found[manifest.id] = manifest
@@ -202,9 +208,13 @@ QtObject {
 
   // Read at once: the bar is drawn from it.
   onPluginsDirChanged: {
+    dictation.path = pluginsDir ? pluginsDir + "/dictation/manifest.json" : ""
+    dictation.waitForJob()
     index.path = pluginsDir ? pluginsDir + "/index.json" : ""
     index.waitForJob()
   }
+
+  property FileView dictation: FileView { printErrors: false }
 
   property FileView index: FileView {
     printErrors: false

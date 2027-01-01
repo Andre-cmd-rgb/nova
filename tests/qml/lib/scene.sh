@@ -83,9 +83,9 @@ scene_home() {
   cp "$repo/src/shell/shell.qml" "$home/Projects/shell.qml"
   cat >"$home/privacy-list" <<'EOF'
 {"store":true,"apps":[
- {"id":"com.discordapp.Discord","flatpak":true,"direct":["camera","microphone"],"permissions":{"notifications":"yes","background":"yes"}},
- {"id":"org.gnome.Maps","flatpak":true,"direct":[],"permissions":{"location":"yes"}},
- {"id":"org.gnome.Snapshot","flatpak":true,"direct":[],"permissions":{"camera":"yes","microphone":"no"}}
+ {"id":"com.discordapp.Discord","flatpak":true,"direct":{"network":true,"files":false,"devices":true,"sound":true},"permissions":{"notifications":"yes","background":"yes"}},
+ {"id":"org.gnome.Maps","flatpak":true,"direct":{"network":true},"permissions":{"location":"yes"}},
+ {"id":"org.gnome.Snapshot","flatpak":true,"direct":{},"permissions":{"camera":"yes","microphone":"no"}}
  ],"location":{"service":false,"weather":"","nightlight":"Rome"}}
 EOF
   jq -nc --arg picture "$home/Pictures/lake.jpg" --argjson now "$(date +%s)" '[

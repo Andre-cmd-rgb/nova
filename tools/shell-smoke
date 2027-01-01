@@ -177,6 +177,7 @@ desktop() {
   printf '     at rest: %s\n     wake-ups in 6 s:%s\n' "$(memory)" \
     "$(awk 'NR == FNR { was[FNR] = $2; next } $2 > was[FNR] { printf " %s %d", $1, $2 - was[FNR]; any = 1 } END { if (!any) printf " none" }' <(echo "$before") <(sleeps))"
   expected=$(jq length "$SHELL_DIR/plugins/index.json")
+  [[ ! -f $SHELL_DIR/plugins/dictation/manifest.json ]] || expected=$((expected + 1))
   if [[ $(ipc shell listPlugins | jq length) == "$expected" ]]; then ok "listPlugins names all $expected plugins"; else fail "listPlugins does not name all $expected plugins"; fi
 
   panel clock nova.clock
@@ -201,9 +202,11 @@ desktop() {
   shot theme-picker 3
   ipc shell hide nova.image-picker >/dev/null || true
   kill "$!" 2>/dev/null || true
-  ipc nova.capture pick smart "$XDG_RUNTIME_DIR/pick" - >/dev/null || true
-  shot capture 1.5
-  ipc nova.capture thaw "$XDG_RUNTIME_DIR/pick" >/dev/null || true
+  ipc nova.capture pick screenshot || fail "nova.capture pick"
+  shot capture 2
+  ipc shell call nova.capture cancel "" >/dev/null || true
+  ipc nova.capture show "$SHOTS/desktop.png" "$SHOTS/desktop.png" || fail "nova.capture show"
+  shot capture-taken 1.2
 
   card file-picker file-picker.sock "$(jq -nc --arg home "$HOME" '{type: "pick", mode: "open", folder: ($home + "/Documents"), title: "Attach a file", accept: "Attach",
     filters: [{name: "All files", globs: ["*"]}], places: [{label: "Home", path: $home, glyph: "home"}, {label: "Documents", path: ($home + "/Documents"), glyph: "documents"}]}')"
@@ -228,6 +231,9 @@ OSD
   notify-send -a "Battery" -u critical "Battery at 5%" "Plug in now, or the computer goes to sleep." || true
   shot notifications 1.2
   ipc notifications dismissAll >/dev/null || true
+  ipc notifications showHistory >/dev/null || fail "notifications showHistory"
+  shot notifications-list 1.2
+  ipc notifications showHistory >/dev/null || true
   sleep 0.5
 
   # A display plugged in and taken away, as a dock's are.

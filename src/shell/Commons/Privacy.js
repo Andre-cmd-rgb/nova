@@ -198,6 +198,23 @@ function tip(using) {
     .join("\n")
 }
 
+// <recent>, rows of { kind, key, name, icon, until }, with who <before> names
+// and <now> no longer does put first, as of <at>: one row for each app and
+// kind, fifty at most.
+function stopped(recent, before, now, at) {
+  var gone = []
+  KINDS.forEach(function (kind) {
+    before[kind].forEach(function (row) {
+      if (now[kind].some(function (one) { return one.key === row.key })) return
+      gone.push({ kind: kind, key: row.key, name: row.name, icon: row.icon, until: at })
+    })
+  })
+  if (gone.length === 0) return recent
+  return gone.concat(recent.filter(function (old) {
+    return !gone.some(function (one) { return one.kind === old.kind && one.key === old.key })
+  })).slice(0, 50)
+}
+
 // Whether a link may be a use by its ends' types alone: such ends are bound, to
 // learn whether data flows and what records.
 function mayRecord(source, target) {

@@ -7,9 +7,6 @@ INSTALL_TARGETS += install-shell
 QML_DIRS        += src/shell
 SHELL_SOURCES   += $(shell find src/shell -name '*.sh' -o -path '*/plugins/*/bin/*' -type f)
 
-# CLI name, then the plugin directory and script it runs
-SHELL_CLI :=
-
 # Dictation is a package of its own (src/dictation/install.mk).
 NOT_DICTATION := ! -path './plugins/dictation/*' ! -name DictationView.qml
 
@@ -24,9 +21,6 @@ install-shell:
 	chmod 644 "$(DESTDIR)$(NOVA_SHARE)/shell/plugins/index.json.new"
 	mv "$(DESTDIR)$(NOVA_SHARE)/shell/plugins/index.json.new" "$(DESTDIR)$(NOVA_SHARE)/shell/plugins/index.json"
 	install -d $(DESTDIR)$(NOVA_BIN)
-	for link in $(SHELL_CLI); do \
-	  ln -sfn "../../../share/nova/shell/plugins/$${link#*:}" "$(DESTDIR)$(NOVA_BIN)/nova-$${link%%:*}"; \
-	done
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.desktop $(DESTDIR)$(PREFIX)/share/applications/nova-calculator.desktop
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova-calculator.svg
 	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/libnova_shell_alloc.so $(DESTDIR)$(NOVA_LIB)/libnova_shell_alloc.so

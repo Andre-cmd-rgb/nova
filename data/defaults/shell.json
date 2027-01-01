@@ -27,6 +27,7 @@
       "right": [
         { "id": "nova.privacy" },
         { "id": "nova.tray" },
+        { "id": "nova.notifications" },
         { "id": "nova.bluetooth" },
         { "id": "nova.network" },
         { "id": "nova.audio" },

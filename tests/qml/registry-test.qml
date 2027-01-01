@@ -19,7 +19,7 @@ ShellRoot {
     },
     plugins: []
   })
-  // The right of data/defaults/shell.json, and a center without the weather.
+  // Like data/defaults/shell.json, with no weather in the center.
   property var defaults: ({
     version: 1,
     bar: {
@@ -65,7 +65,7 @@ ShellRoot {
     ran = true
     var plugins = registry.manifests
     check(Object.keys(plugins).length === Number(Quickshell.env("TEST_PLUGIN_COUNT")),
-      "every plugin in the index is installed")
+      "every plugin in the index is there, and dictation's, which is not in it")
     check(String(registry.entryUrl(plugins["nova.clock"], "barWidget"))
       === "file://" + Quickshell.env("TEST_PLUGINS") + "/panels/clock/BarWidget.qml",
       "an entry point resolves inside its plugin's directory")

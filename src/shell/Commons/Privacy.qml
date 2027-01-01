@@ -15,6 +15,8 @@ import "Privacy.js" as Model
 //
 // using: { camera, microphone, screen }, each a list of { key, name, icon, entry,
 // streams, muted }, one for each app.
+// recent: who stopped while something held this, the latest first, each
+// { kind, key, name, icon, until }, until in seconds.
 QtObject {
   id: privacy
 
@@ -72,6 +74,16 @@ QtObject {
   }
 
   readonly property var using: Model.named(found, entries)
+
+  property var recent: []
+  property var _before: null
+  // Both are named by the entries of now: an app has not stopped because its
+  // entry was read.
+  onFoundChanged: {
+    if (active && _before)
+      recent = Model.stopped(recent, Model.named(_before, entries), Model.named(found, entries), Math.round(Date.now() / 1000))
+    _before = active ? found : null
+  }
 
   readonly property bool cameraInUse: using.camera.length > 0
   readonly property bool microphoneInUse: using.microphone.length > 0

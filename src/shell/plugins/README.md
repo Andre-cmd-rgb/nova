@@ -128,16 +128,16 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | [Battery Life](batterylife/README.md) | `nova.batterylife` | service `batterylife/Service.qml`, widget `batterylife/BarWidget.qml` | how long the battery lasts; its page is `settings/BatteryLifeView.qml` |
 | Calculator | `nova.calculator` | panel `calculator/Panel.qml` | the Calculator's window (`nova calculator`); `calculator/Calculator.js` and `Qalc.qml` work out a sum for it and for the menu |
 | [Calendar](calendar/README.md) | `nova.calendar` | service `calendar/Service.qml`, panel `calendar/Panel.qml` | the calendar's events and tasks, behind its window and the clock's card (`nova calendar`) |
-| Screen picker | `nova.capture` | overlay `capture/Capture.qml` | the still of the screen that screenshots, recordings and text from the screen are picked on (`nova-capture-region`) |
+| Screenshots | `nova.capture` | overlay `capture/Capture.qml` | the still of the screen that a screenshot, a recording or text to copy is picked on, and what was taken, in the corner (below) |
 | Clipboard | `nova.clipboard` | overlay `clipboard/Clipboard.qml` | the clipboard's history |
-| Dictation | `nova.dictation` | panel `dictation/Dictation.qml` | speech to text: the pill (`nova dictation`) |
+| Dictation | `nova.dictation` | panel `dictation/Dictation.qml` | speech to text: the pill (`nova dictation`); there only with its own package |
 | Emojis | `nova.emojis` | overlay `emojis/Emojis.qml` | the emoji picker |
 | File picker | `nova.file-picker` | service `file-picker/FilePicker.qml` | the window apps get when they ask for a file to open, a name to save under or a folder to choose, through the desktop portal (`nova.portal`) |
 | Image picker | `nova.image-picker` | overlay `image-picker/ImagePicker.qml` | images to choose from, for `nova theme` (below) |
 | Lock Screen | `nova.lock` | service `lock/Service.qml` | the lock screen (below) |
 | Quick Look | `nova.preview` | panel `preview/Preview.qml` | the preview Files opens with Space (`src/preview`) |
 | Nova menu | `nova.menu` | menu `menu/Menu.qml`, widget `menu/BarWidget.qml` | the menu and its button (below) |
-| [Notifications](notifications/README.md) | `nova.notifications` | service `notifications/Service.qml` | the notification server and its toasts, and do not disturb's hours; its page is `settings/NotificationsView.qml` |
+| [Notifications](notifications/README.md) | `nova.notifications` | service `notifications/Service.qml`, widget `notifications/Bell.qml` | the notification server, its toasts, the list of those that went by, and Do Not Disturb; its page is `settings/NotificationsView.qml` |
 | On-screen display | `nova.osd` | panel `osd/Osd.qml` | the pill for volume, brightness and messages; it and the dictation's share one place, one at a time (`Commons/Bottom.qml`) |
 | Audio | `nova.audio` | widget `panels/audio/Panel.qml` | the volume, and its panel |
 | Bluetooth | `nova.bluetooth` | widget `panels/bluetooth/Panel.qml` | Bluetooth, and its panel |
@@ -161,12 +161,14 @@ Paths are under `plugins/`. A linked name has a README of its own.
 
 ## Notes on some plugins
 
-### Screen picker
+### Screenshots
 
-`nova-capture-region` asks with `nova-shell nova.capture pick <mode> <fifo>
-<token>` and reads the answer from the FIFO it made: the region as slurp
-writes one, or a blank line. The still stays for grim until `thaw <fifo>`, ten
-seconds at most; `waiting <fifo>` says whether a pick is still under way.
+`PRINT`, or `nova-shell nova.capture pick "<purpose> [sound] [microphone]"`,
+freezes every screen: grim writes a still of each to a folder of the pick's own,
+and the picture is cut out of them. The purpose is `screenshot`, `record` or
+`text`. Its command (`nova-capture-screenshot`, `-text`) is handed the folder and
+what was picked, and takes the folder away; `nova.capture show <still> <file>`
+puts what was saved in the corner. A recording starts once the stills are gone.
 
 ### Image picker
 

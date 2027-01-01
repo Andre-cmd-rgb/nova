@@ -23,7 +23,7 @@ function networkRow(network) {
 
 function sortRows(rows) {
   const rank = row => (row.connected ? 0 : 2) + (row.known ? 0 : 1)
-  return rows.slice().sort((a, b) => rank(a) - rank(b) || b.signal - a.signal)
+  return rows.slice().sort((a, b) => rank(a) - rank(b) || b.signal - a.signal || a.ssid.localeCompare(b.ssid))
 }
 
 // A hidden network has no name to join it by.
@@ -57,7 +57,7 @@ function failureText(reason, asks, reasons) {
     [reasons.WifiClientFailed, "Connection failed"]
   ])
   if (asks) {
-    words.set(reasons.NoSecrets, "Passphrase required")
+    words.set(reasons.NoSecrets, "Password needed")
     words.set(reasons.WifiAuthTimeout, "Wrong password")
   }
   return words.get(reason) || "Failed to connect"

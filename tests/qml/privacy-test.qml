@@ -87,6 +87,8 @@ ShellRoot {
 
     Privacy.groups = [link(mic, firefox, PwLinkState.Paused)]
     check("a link that carries nothing is no use", Privacy.microphoneInUse, false)
+    check("who stopped is kept, by its entry", Privacy.recent.map(row => [row.kind, row.key, row.name, row.icon]), [["microphone", "entry:firefox", "Firefox", "firefox"]])
+    check("  with when, in seconds", Math.abs(Privacy.recent[0].until - Date.now() / 1000) < 30, true)
     Privacy.groups = [link(mic, meter), link(mic, filter)]
     check("nor a level meter, nor a filter's input", Privacy.microphoneInUse, false)
     Privacy.groups = [link(speakers, firefox)]
@@ -125,7 +127,11 @@ ShellRoot {
     check("a screen shared through the portal, by the Flatpak's id", [names("screen"), Privacy.status("screen")], [["Discord"], "In use now by Discord"])
     Privacy.groups = [link(screen, discord), link(camera, obs), link(mic, firefox)]
     check("each kind on a line of the tip, in order", Privacy.tip, "Camera: OBS Studio\nMicrophone: Firefox\nScreen Sharing: Discord")
+    Privacy.entries = []
+    Privacy.entries = apps
     Privacy.groups = []
+    check("the last to stop come first, each once, though its entry was read late", Privacy.recent.map(row => row.kind + " " + row.name),
+      ["camera OBS Studio", "microphone Firefox", "screen Discord", "microphone Audacity", "microphone X", "microphone Y", "microphone ALSA plug-in [arecord]"])
 
     // nova-sessiond's word on who holds a camera's device.
     // A Flatpak with no entry of its own, whose program names itself as
@@ -162,8 +168,10 @@ ShellRoot {
   }
 
   function released() {
+    const recent = Privacy.recent
     Privacy.release(test)
     check("released, it forgets the camera's holders", [Privacy.active, Privacy.holders], [false, []])
+    check("  and says of none that it stopped", Privacy.recent === recent, true)
     // The runtime folder is the next test's too: no camera is left in use.
     cleared = false
     cameraFile.setText("[]\n")

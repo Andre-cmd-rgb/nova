@@ -176,7 +176,7 @@ Scope {
     { name: "the keyboard light's", plugin: "osd", show: { icon: "keyboard", value: "2", max: "3" }, width: "same", ink: "most" },
     { name: "a short notice", plugin: "osd", show: { icon: "microphone-muted", message: "Microphone muted" }, width: "same", ink: "most" },
     { name: "a player's long notice", plugin: "osd", show: { icon: "media-play", message: "A song with a very long name, by a band with a longer one" }, width: "words", ink: "most" },
-    { name: "the wave at the loudest", plugin: "dictation", phase: "listening", peak: 0.4, loud: 1, width: "same", ink: "same" },
+    { name: "the wave at the loudest", plugin: "dictation", phase: "listening", loud: 1, width: "same", ink: "same" },
     { name: "the wave while it works the words out", plugin: "dictation", phase: "transcribing", width: "same", ink: "most" },
     { name: "getting a headset ready", plugin: "dictation", phase: "readying", width: "words", ink: "most" },
     { name: "the check", plugin: "dictation", phase: "done", width: "same", ink: "most" },
@@ -198,20 +198,14 @@ Scope {
     // The wave held still, its first bar at its top.
     dictation.waving = false
     dictation.wave = Math.PI / 2
-    dictation.peak = pill.peak || 0
     dictation.loud = pill.loud || 0
-    dictation.sounded = true
-    dictation.microphone = null
+    dictation.waiting = pill.phase === "readying" ? "WH-1000XM5" : ""
     dictation.pressedAt = Date.now()
     if (pill.phase === "readying") {
-      // A Bluetooth headset's microphone, silent until its call is up.
-      dictation.pipewireNodes = [{ name: "bluez_input.AC_80_0A_11_22_33", description: "WH-1000XM5" }]
-      dictation.sounded = false
       dictation.phase = "listening"
-      dictation.microphone = "bluez_input.AC_80_0A_11_22_33"
     } else if (pill.phase === "message" || pill.phase === "offer") {
       dictation.messageIcon = pill.phase === "message" ? "󰍭" : "󰇚"
-      dictation.message = pill.phase === "message" ? "The microphone stopped" : "Dictation needs a 669 MB speech model"
+      dictation.message = pill.phase === "message" ? "The microphone stopped" : "Dictation needs a 660 MB speech model"
       dictation.hint = pill.phase === "message" ? "" : "Super+D downloads it"
       dictation.phase = pill.phase
     } else if (pill.phase === "downloading" || pill.phase === "verifying") {

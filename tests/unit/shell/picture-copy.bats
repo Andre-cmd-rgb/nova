@@ -208,7 +208,7 @@ png_size() {
   [ "$(cut -d' ' -f3 "$SCRATCH/sandboxed.log")" = vipsthumbnail ]
 }
 
-@test "a picture for a room is kept by its pixels, as a thumbnail is: a file's, an app's icon's, one copied as files.sh copies" {
+@test "a picture for a room is kept by its pixels, as a thumbnail is: a file's, an app's icon's, one copied by a script that sources this" {
   local s=$SCRATCH/sent o=$SCRATCH/out i=$SCRATCH/icons
   # 600 by 400, 720 KB: past twice a room of 64 px a side, and under the 5
   # MiB a file job reads. And a bomb of a few hundred bytes.
@@ -234,7 +234,7 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
   [ "$output" = "$(printf '%s\n' ok ok)" ]
   [ "$(png_size "$o/10")" = "64 43" ]
   cmp "$o/11" "$s/photo.png"
-  # Sourced, as files.sh copies a notification's picture.
+  # Sourced, as the clipboard's scripts do.
   run bash -c 'source "$1"; copy "$2" "$3" 64 && copy "$4" "$5" 64' _ "$script" "$s/photo.png" "$o/12" "$s/bomb.png" "$o/13"
   [ "$status" -eq 1 ]
   [ "$(png_size "$o/12")" = "64 43" ]
@@ -419,7 +419,7 @@ for turn in (1, 3, 6, 8):
   run bash -c 'umask 022; bash "$@"' _ "$script" clear "$o" file "$s/real.png" "$o/1" file "$s/key.png" "$o/2" file "$s/naming.svg" "$o/3"
   [ "$output" = "$(printf '%s\n' ok ok ok)" ]
   [ "$(stat -c %a "$o" "$o/1" "$o/2" "$o/3" | paste -sd ' ')" = "700 600 600 600" ]
-  # Sourced, as files.sh does, under the caller's umask.
+  # Sourced, under the caller's umask.
   run bash -c 'umask 022; source "$1"; copy "$2" "$3"' _ "$script" "$s/real.png" "$o/4"
   [ "$status" -eq 0 ]
   [ "$(stat -c %a "$o/4")" = 600 ]
@@ -451,42 +451,6 @@ for turn in (1, 3, 6, 8):
   [ "$output" = ok ]
   run ls -A "$o"
   [ "$output" = "" ]
-}
-
-@test "files.sh copies a notification's pictures with it" {
-  run grep -c 'Commons/picture-copy.sh' "$REPO_ROOT/src/shell/plugins/notifications/files.sh"
-  [ "$output" -ge 1 ]
-  run bash -c 'source "$1"; declare -F copy picture_type' _ "$script"
-  [ "$status" -eq 0 ]
-}
-
-@test "files.sh keeps a notification's picture by its pixels, for a toast's room of 256 px" {
-  local n=$SCRATCH/notifications s=$SCRATCH/sent
-  # 1200 by 800, 2.9 MB: past twice the room a side, and under 5 MiB.
-  noise "$s/photo.png" 1200 800
-  run bash "$REPO_ROOT/src/shell/plugins/notifications/files.sh" show "$n" "$n/images" 1-2.json '{}' \
-    "$s/photo.png" "$n/images/1-2-image" "$s/real.png" "$n/images/1-2-appIcon"
-  [ "$output" = "$(printf '%s\n' "ok $n/images/1-2-image" "ok $n/images/1-2-appIcon")" ]
-  [ "$(png_size "$n/images/1-2-image")" = "256 171" ]
-  cmp "$n/images/1-2-appIcon" "$s/real.png"
-}
-
-@test "files.sh's sweep leaves a notification's copies the user's alone, each a picture that names no file" {
-  local n=$SCRATCH/notifications
-  local i=$n/images
-  mkdir -p "$n/history" "$i/.copy.left"
-  chmod 755 "$i"
-  cp "$SCRATCH/sent/real.png" "$i/1-2-image"
-  chmod 644 "$i/1-2-image"
-  # Kept by a Nova before: an SVG as it was sent, and a copy cut short.
-  cp "$SCRATCH/sent/naming.svg" "$i/1-2-appIcon"
-  printf 'x' >"$i/.copy.left/read"
-  printf 'x' >"$i/1-2-image.tmp"
-  printf '{}\n' >"$n/1-2.json"
-  run bash "$REPO_ROOT/src/shell/plugins/notifications/files.sh" sweep "$n" "$n/history" "$i" ""
-  [ "$status" -eq 0 ]
-  [ "$(ls -A "$i")" = 1-2-image ]
-  [ "$(stat -c %a "$i" "$i/1-2-image" | paste -sd ' ')" = "700 600" ]
 }
 
 @test "only an address on the internet is fetched from: not this computer's, a private network's, nor one inside another" {
