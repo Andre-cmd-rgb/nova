@@ -624,6 +624,19 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
   [[ $output == *vrr=3* ]]
 }
 
+# One without the tag is given Ctrl + V by SUPER + V, the clipboard and the emojis.
+@test "every terminal is known as one, and no other app" {
+  class=$(rules | sed -n 's/^window_rule {match={class=\(.*\)},tag=+terminal}$/\1/p')
+  [ -n "$class" ]
+  for terminal in Alacritty kitty com.mitchellh.ghostty foot org.wezfurlong.wezterm org.nova.terminal org.kde.konsole org.gnome.Console \
+    org.gnome.Terminal org.gnome.Ptyxis com.system76.CosmicTerm xfce4-terminal mate-terminal deepin-terminal lxterminal qterminal terminator; do
+    grep -qxE -- "$class" <<<"$terminal" || { echo "$terminal"; false; }
+  done
+  for other in org.kde.dolphin org.gnome.TextEditor footage; do
+    fails grep -qxE -- "$class" <<<"$other"
+  done
+}
+
 @test "blur is for terminals alone, and a shadow for what floats" {
   rules=$(rules)
   [ "$(grep -o '{match={[^}]*},no_blur=[a-z]*}' <<<"$rules")" = '{match={class=.*},no_blur=true}
