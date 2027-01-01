@@ -40,6 +40,7 @@ Button {
   }
 
   Text {
+    visible: !glyph.active
     anchors.fill: parent
     anchors.margins: Style.space(4)
     horizontalAlignment: Text.AlignHCenter
@@ -51,5 +52,17 @@ Button {
     fontSizeMode: Text.Fit
     minimumPixelSize: Style.font.caption
     textFormat: Text.PlainText
+  }
+
+  // An icon (Delete's), which the font draws to the right of its cell's middle.
+  Loader {
+    id: glyph
+    anchors.fill: parent
+    active: key.label.codePointAt(0) > 0xffff
+    sourceComponent: CentredGlyph {
+      text: key.label
+      color: key.tint
+      fontSize: key.fontSize
+    }
   }
 }
