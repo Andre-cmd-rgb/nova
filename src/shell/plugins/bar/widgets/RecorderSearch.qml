@@ -13,7 +13,7 @@ BarWidgetService {
   property bool found: false
   property bool looked: false
   // Prints the recorder's process ids; a test has its own.
-  property var finder: ["nova-session-pgrep", "-f", "^gpu-screen-recorder"]
+  property var finder: ["nova-session-pgrep", "-f", "^gpu-screen-recorder .*/nova/recordings/"]
 
   // Asked while a look runs, it looks once more after.
   function look() {

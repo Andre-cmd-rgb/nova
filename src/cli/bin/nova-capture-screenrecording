@@ -22,17 +22,19 @@ say() { # headline description
   nova-notification-send -u critical -- "$1" "$2" || true
 }
 
-# As the menu and the bar look for it.
-recording() { nova-session-pgrep -f '^gpu-screen-recorder' >/dev/null; }
+# As the menu and the bar look for it, by where it writes: a recorder the
+# user runs themselves is not Nova's.
+ours='^gpu-screen-recorder .*/nova/recordings/'
+recording() { nova-session-pgrep -f "$ours" >/dev/null; }
 
 stop() {
-  nova-session-pgrep --signal INT -f '^gpu-screen-recorder' >/dev/null || return 1
+  nova-session-pgrep --signal INT -f "$ours" >/dev/null || return 1
   local tenths
   for ((tenths = 0; tenths < 100; tenths++)); do
     recording || return 0
     sleep 0.1
   done
-  nova-session-pgrep --signal KILL -f '^gpu-screen-recorder' >/dev/null || true
+  nova-session-pgrep --signal KILL -f "$ours" >/dev/null || true
 }
 
 # ---- in the service ----------------------------------------------------------

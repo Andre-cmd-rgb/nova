@@ -183,7 +183,7 @@ Item {
 
   Process {
     id: toolSearch
-    command: ["sh", "-c", "command -v gpu-screen-recorder tesseract; nova-session-pgrep -f '^gpu-screen-recorder' >/dev/null && echo recording"]
+    command: ["sh", "-c", "command -v gpu-screen-recorder tesseract; nova-session-pgrep -f '^gpu-screen-recorder .*/nova/recordings/' >/dev/null && echo recording"]
     stdout: StdioCollector {
       onStreamFinished: capture.can = {
         record: text.includes("gpu-screen-recorder"), text: text.includes("tesseract"), recording: text.includes("recording")
