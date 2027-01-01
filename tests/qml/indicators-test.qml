@@ -2,15 +2,19 @@ import QtQuick
 import Quickshell
 import "plugins/bar/widgets"
 
-// The bar's indicators widget, with its real indicator files, on a fake bar
-// whose services are plain objects: a click on a dark one turns it on and
-// lights it, a click on a lit one turns it off, and a state changed from
-// elsewhere (a key, the terminal) lights or darkens it too.
+// The four switches beside the clock, on a fake bar whose services are plain
+// objects: a click turns one on and lights it, another turns it off, and one
+// changed from elsewhere (a key, the terminal) lights too. Those that are on
+// stand together by the clock.
 ShellRoot {
   id: test
 
-  property QtObject idle: QtObject { property bool caffeine: false }
-  property QtObject nightlight: QtObject {
+  property QtObject recorder: QtObject {
+    property bool found: false
+    function hold(copy) {}
+    function release(copy) {}
+  }
+  property QtObject nightLight: QtObject {
     property bool enabled: false
     function setNightlight(on) { enabled = on }
   }
@@ -18,6 +22,10 @@ ShellRoot {
     property bool doNotDisturb: false
     function setDoNotDisturb(on) { doNotDisturb = on }
   }
+  property QtObject idle: QtObject { property bool caffeine: false }
+  readonly property var services: ({
+    "nova.indicators": recorder, "nova.nightlight": nightLight, "nova.notifications": notifications, "nova.idle": idle
+  })
 
   property QtObject fakeBar: QtObject {
     readonly property int thickness: 30
@@ -25,84 +33,71 @@ ShellRoot {
     readonly property color textColour: "white"
     readonly property color urgent: "red"
     readonly property bool textFades: false
-    readonly property bool peek: false
-    property var ran: []
     property QtObject tip: QtObject {
       function ask(button, text) {}
       function withdraw(button) {}
     }
-    property QtObject shell: QtObject {
-      function serviceFor(id) {
-        return ({ "nova.idle": test.idle, "nova.nightlight": test.nightlight, "nova.notifications": test.notifications })[id] ?? null
-      }
-    }
+    property var shell: ({ serviceFor: id => test.services[id] ?? null })
     function listButton(button, on) {}
-    // What nova-caffeine toggle does, as the idle service then hears it.
-    function run(command) {
-      ran = ran.concat([command])
-      if (command === "nova-caffeine toggle") test.idle.caffeine = !test.idle.caffeine
-    }
+    property bool pointed: false
+    property var ran: []
+    function peeks(widget) { return pointed }
+    function run(command) { ran = ran.concat([command]) }
   }
 
   property Item widget: Indicators {
     bar: test.fakeBar
-    settings: ({ items: ["NightLight", "Dnd", "Caffeine"] })
+    width: implicitWidth
   }
 
-  function check(name, got, want) {
-    const same = JSON.stringify(got) === JSON.stringify(want)
-    console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+  function same(got, want, what) {
+    const ok = JSON.stringify(got) === JSON.stringify(want)
+    console.log((ok ? "ok   " : "FAIL ") + what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
-  // The indicator in <row> ("active" or "inactive") whose dark tip is <tip>,
-  // or null.
-  function find(item, tip, row) {
-    for (const child of item.children) {
-      if (child.tipDark === tip && child.row === row) return child
-      const below = find(child, tip, row)
-      if (below) return below
-    }
-    return null
+  function finish() {
+    console.log("DONE")
+    Qt.quit()
   }
 
-  function lit(tip) {
-    const shown = find(widget, tip, "active")
-    return !!shown && shown.visible && shown.pressable
+  function light(name) {
+    return widget.children.find(child => child.name === name)
+  }
+
+  // The lit ones, from the left; and those that can be seen or clicked.
+  function lit() {
+    return widget.children.filter(child => child.on === true).sort((a, b) => b.behind - a.behind).map(child => child.name)
+  }
+
+  function there() {
+    return widget.children.filter(child => child.pressable === true).length
   }
 
   // A turn later: Quickshell takes Qt.quit() only once the shell is up.
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    check("nothing lit at first", widget.order, [])
-    check("a dark one is there to click", find(widget, "Caffeine", "inactive")?.pressable, true)
-
-    find(widget, "Caffeine", "inactive").click(Qt.LeftButton)
-    check("Caffeine clicked: toggled", fakeBar.ran, ["nova-caffeine toggle"])
-    check("Caffeine on: lit", widget.order, ["Caffeine"])
-    check("Caffeine on: its lit copy shows", lit("Caffeine"), true)
-    check("Caffeine on: its dark copy hides", find(widget, "Caffeine", "inactive").visible, false)
-
-    find(widget, "Night Light", "inactive").click(Qt.LeftButton)
-    check("Night Light clicked: on", nightlight.enabled, true)
-    check("Night Light on: lit, nearest the centre", widget.order, ["NightLight", "Caffeine"])
-    check("Night Light on: its lit copy shows", lit("Night Light"), true)
-
-    find(widget, "Night Light", "active").click(Qt.LeftButton)
-    check("lit Night Light clicked: off", nightlight.enabled, false)
-    check("Night Light off: dark again", widget.order, ["Caffeine"])
-    check("Night Light off: its dark copy is back", find(widget, "Night Light", "inactive").visible, true)
-
-    idle.caffeine = false
-    check("Caffeine off from elsewhere: dark", widget.order, [])
-
-    notifications.doNotDisturb = true
-    check("do not disturb on from elsewhere: lit", widget.order, ["Dnd"])
-    find(widget, "Silence Notifications", "active").click(Qt.LeftButton)
-    check("lit do not disturb clicked: off", notifications.doNotDisturb, false)
-    check("do not disturb off: dark", widget.order, [])
-
-    console.log("DONE")
-    Qt.quit()
+    const slot = widget.slot
+    same([lit(), there(), widget.implicitWidth, widget.leastWidth], [[], 0, 4 * slot, 0], "all off: nothing to see, and only their room kept")
+    fakeBar.pointed = true
+    same([lit(), there()], [[], 4], "the pointer on the bar's centre shows them")
+    light("Caffeine").click(Qt.LeftButton)
+    light("Night light").click(Qt.LeftButton)
+    light("Do not disturb").click(Qt.LeftButton)
+    light("Screen recording").click(Qt.LeftButton)
+    same([fakeBar.ran, nightLight.enabled, notifications.doNotDisturb], [["nova-caffeine toggle", "nova-menu toggle capture.screenrecord"], true, true],
+      "a click turns each on")
+    notifications.setDoNotDisturb(false)
+    idle.caffeine = true
+    recorder.found = true
+    fakeBar.pointed = false
+    same([lit(), there(), widget.leastWidth], [["Screen recording", "Night light", "Caffeine"], 3, 3 * slot], "those that are on stay lit, and keep their room")
+    same([light("Caffeine").behind, light("Night light").behind, light("Screen recording").behind, light("Do not disturb").behind], [0, 1, 2, 3],
+      "side by side by the clock")
+    same(light("Caffeine").Accessible.checked, true, "and say so to a screen reader")
+    light("Night light").click(Qt.LeftButton)
+    light("Screen recording").click(Qt.LeftButton)
+    same([nightLight.enabled, fakeBar.ran[2]], [false, "nova-capture-screenrecording --stop-recording"], "a click on a lit one turns it off")
+    finish()
   }
 }

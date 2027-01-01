@@ -1,231 +1,91 @@
 import QtQuick
 import qs.Commons
 import qs.Ui
-import "../BarModel.js" as BarModel
-import "IndicatorList.js" as IndicatorList
 
-// Small switches: a screen recording, the night light, do not disturb,
-// Caffeine. Those that are on are lit, nearest the centre; those that are off
-// keep their room beside them, and show while the pointer is on the widget or
-// on the bar's centre. Each is a file in ../indicators, named in the widget's
-// `items` (or `indicators`, its older name), all of them when it names none.
+// Four switches: a screen recording, the night light, do not disturb and
+// Caffeine. Those that are on are lit, nearest the clock. The others keep
+// their room, so that nothing moves, and show faint while the pointer is on
+// the bar's centre; they are the first to give way where room is short.
 BarWidget {
-  id: host
+  id: widget
   widgetId: "nova.indicators"
+  sharedId: "nova.indicators"
 
-  readonly property var entries: IndicatorList.entries(settings)
-
-  // The ids of those on, and the order they are lit in. The lit row is
-  // built from <litRow>, whose items are moved rather than made again, so a
-  // lit indicator keeps its copy while another comes or goes.
-  property var states: ({})
-  property var order: []
-  ListModel { id: litRow }
-
-  // What the indicators read: whether to show those that are off. They show
-  // while the pointer is on the widget, or on one of them and 120 ms after,
-  // so it can cross to the next without it fading; on the bar's centre,
-  // unless the bar says not; or always, with `alwaysShow`.
-  property bool pointerOnWidget: false
-  property bool pointerOnButton: false
-  readonly property bool centreHeld: bar?.peek === true
-  readonly property bool showsDark: setting("alwaysShow", false) === true || pointerOnWidget || pointerOnButton || centreHeld
-
-  // To the indicators that look for their state themselves (the recording):
-  // look now. nova-shell nova.indicators refresh.
-  signal refreshRequested()
-
-  function refresh() {
-    refreshRequested()
+  function service(id) {
+    return bar?.shell?.serviceFor(id) ?? null
   }
 
-  Component.onCompleted: refreshRequested()
+  readonly property var nightLight: service("nova.nightlight")
+  readonly property var notifications: service("nova.notifications")
+  readonly property var idle: service("nova.idle")
 
-  // An indicator saying it is on or off.
-  function said(entry, on) {
-    const id = BarModel.entryId(entry)
-    if (id === "") return
-    states = IndicatorList.turned(states, id, on)
-    order = IndicatorList.lit(order, states, listedIds(), on ? id : "")
-    relight()
-  }
+  readonly property var lit: [shared?.found === true, nightLight?.enabled === true, notifications?.doNotDisturb === true, idle?.caffeine === true]
+  readonly property bool peeks: pointer.hovered || bar?.peeks(widget) === true
+  readonly property int slot: Style.bar.statusSlot
+  readonly property real leastWidth: lit.filter(on => on).length * slot
 
-  onEntriesChanged: {
-    order = IndicatorList.lit(order, states, listedIds(), "")
-    relight()
-  }
-
-  function listedIds() {
-    return entries.map(entry => BarModel.entryId(entry))
-  }
-
-  // <litRow> put in <order>: those gone taken out, the rest moved into
-  // place, the new put in.
-  function relight() {
-    for (let i = litRow.count - 1; i >= 0; i--) {
-      if (!order.includes(litRow.get(i).key)) litRow.remove(i)
-    }
-    order.forEach((key, place) => {
-      let at = place
-      while (at < litRow.count && litRow.get(at).key !== key) at++
-      if (at === litRow.count) litRow.insert(place, { key: key })
-      else if (at !== place) litRow.move(at, place, 1)
-    })
-  }
-
-  function pointerOnArea(on) {
-    pointerOnWidget = on
-    if (on) letGo.stop()
-    else letGo.restart()
-  }
-
-  // From BarIndicator: the pointer came onto a dark indicator, or left it.
-  function pointerOnDark(on) {
-    if (on) {
-      pointerOnButton = true
-      letGo.stop()
-    } else {
-      letGo.restart()
-    }
-  }
-
-  Timer {
-    id: letGo
-    interval: 120
-    onTriggered: if (!host.pointerOnWidget) host.pointerOnButton = false
-  }
-
-  implicitWidth: rows.implicitWidth
-  implicitHeight: rows.implicitHeight
+  implicitWidth: lit.length * slot
+  implicitHeight: thickness
 
   HoverHandler {
-    onHoveredChanged: host.pointerOnArea(hovered)
+    id: pointer
   }
 
-  // The off ones, then the lit ones, along the bar. The off ones keep their
-  // room and only fade: room made on a hover would move the clock and all
-  // beside it each time the pointer crossed the bar.
-  Line {
-    id: rows
+  component Switch: BarIcon {
+    id: light
 
-    Item {
-      implicitWidth: unlit.implicitWidth
-      implicitHeight: Math.max(unlit.implicitHeight, host.thickness)
-      width: implicitWidth
-      height: implicitHeight
+    required property int index
+    required property string name
+    readonly property bool on: widget.lit[index]
+    // How many of them stand between this one and the clock.
+    readonly property int behind: widget.lit.filter((lit, i) => on ? lit && i > index : lit || i > index).length
 
-      HoverHandler {
-        onHoveredChanged: host.pointerOnArea(hovered)
-      }
+    bar: widget.bar
+    slot: widget.slot
+    fontSize: Style.font.caption
+    x: widget.width - (behind + 1) * slot
+    veiled: !on && !(widget.peeks && x >= 0)
+    pressable: !veiled
+    opacity: veiled ? 0 : on ? 1 : 0.45
 
-      Line {
-        id: unlit
-        anchors.verticalCenter: parent.verticalCenter
-        opacity: host.showsDark ? 1 : 0
-        enabled: host.showsDark
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: name
+    Accessible.checked: on
 
-        Behavior on opacity {
-          NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
-        }
-
-        Repeater {
-          model: host.entries
-
-          Indicator {
-            required property var modelData
-            entry: modelData
-            block: "inactive"
-          }
-        }
-      }
-    }
-
-    Line {
-      Repeater {
-        model: litRow
-
-        Indicator {
-          required property string key
-          entry: host.entries.find(entry => BarModel.entryId(entry) === key) ?? { id: key }
-          block: "active"
-        }
-      }
+    Behavior on x {
+      NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
     }
   }
 
-  // Indicators in a row along the bar.
-  component Line: Row {}
-
-  // One indicator, made from its file. Every one listed has a copy in the
-  // off row, which hides itself while it is on, and one that is on has a
-  // second copy in the lit row. Both say when they change, which is how the
-  // lit row learns what to show.
-  component Indicator: Item {
-    id: indicator
-
-    required property var entry
-    required property string block
-    readonly property string name: BarModel.entryId(entry)
-    // A lit copy is made for an indicator that is on, and only once it has
-    // said so does its going off count: before, it is still loading.
-    property bool seenOn: false
-
-    implicitWidth: file.item?.visible ? file.item.implicitWidth : 0
-    implicitHeight: file.item?.visible ? file.item.implicitHeight : 0
-    width: implicitWidth
-    height: implicitHeight
-
-    function report() {
-      const on = file.item?.lit === true
-      if (block === "active" && on) seenOn = true
-      else if (block === "active" && !seenOn) return
-      host.said(entry, on)
-    }
-
-    onEntryChanged: {
-      seenOn = false
-      report()
-    }
-
-    // Which of the properties below the file has, looked up once it is
-    // made: asked in a binding, `in` reads the property, and the binding
-    // would hang on what it writes.
-    property var takes: ({ item: null })
-
-    Loader {
-      id: file
-      anchors.fill: parent
-      source: indicator.name ? Qt.resolvedUrl("../indicators/" + indicator.name + ".qml") : ""
-      onItemChanged: {
-        const has = { item: item }
-        if (item) ["bar", "row", "host", "forced"].forEach(name => has[name] = name in item)
-        indicator.takes = has
-      }
-      onLoaded: indicator.report()
-      onStatusChanged: if (status === Loader.Error) console.warn("Indicator loader error", indicator.name, source)
-    }
-
-    // What the file is handed, as the bar hands a widget its own.
-    Hand { takes: indicator.takes; property: "bar"; value: host.bar }
-    Hand { takes: indicator.takes; property: "row"; value: indicator.block }
-    Hand { takes: indicator.takes; property: "host"; value: host }
-    Hand { takes: indicator.takes; property: "forced"; value: indicator.block === "active" ? true : null }
-
-    Connections {
-      target: file.item
-      ignoreUnknownSignals: true
-      function onLitChanged() { indicator.report() }
-    }
+  Switch {
+    index: 0
+    name: "Screen recording"
+    glyph: "\u{F0EC2}"
+    tip: on ? "Stop recording" : "Record the screen"
+    onClicked: widget.bar.run(on ? "nova-capture-screenrecording --stop-recording" : "nova-menu toggle capture.screenrecord")
   }
 
-  // A property of an indicator's file, set while the file has it: <takes>
-  // is the file and what it has.
-  component Hand: Binding {
-    id: hand
+  Switch {
+    index: 1
+    name: "Night light"
+    glyph: "\u{F050E}"
+    tip: on ? "Night light on" : "Night light"
+    onClicked: widget.nightLight?.setNightlight(!on)
+  }
 
-    property var takes: ({ item: null })
+  Switch {
+    index: 2
+    name: "Do not disturb"
+    glyph: "\u{F009B}"
+    tip: on ? "Do not disturb on" : "Do not disturb"
+    onClicked: widget.notifications?.setDoNotDisturb(!on)
+  }
 
-    target: takes.item
-    when: !!hand.takes.item && hand.takes[hand.property] === true
+  Switch {
+    index: 3
+    name: "Caffeine"
+    glyph: "\u{F0176}"
+    tip: on ? "Caffeine on: the screen stays on" : "Caffeine: keep the screen on"
+    onClicked: widget.bar.run("nova-caffeine toggle")
   }
 }

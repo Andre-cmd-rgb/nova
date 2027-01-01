@@ -2,58 +2,46 @@ import QtQuick
 import Quickshell.Io
 import qs.Ui
 
-// Whether a screen recording runs (gpu-screen-recorder, which
-// nova-capture-screenrecording starts), looked for once for every copy of
-// the screen recording indicator (../indicators/ScreenRecording.qml), each
-// screen's and each row's, which hold it: as the first comes, whenever the
-// recorder asks the indicators to (nova-shell nova.indicators refresh), and
-// every few seconds while one is found, as a recorder that ends by itself
-// (killed, out of memory, the disk full) asks nothing.
+// Whether a screen recording runs (gpu-screen-recorder), for the indicators
+// and the menu: looked for at the start and when the recorder's script says
+// so (nova-shell nova.indicators refresh). One that runs is waited on, so
+// that the light goes out with it however it ends.
 BarWidgetService {
   id: recorder
 
-  // What the search found when it last looked, and whether it has looked
-  // since it was wanted: while not, what it found is not known (the
-  // menu's Stop Recording asks bash then, MenuSource.shellFacts).
+  // Whether one runs, and whether that is known yet.
   property bool found: false
   property bool looked: false
-  // Asked while it looked: it looks once more after, as the recorder may
-  // have started or stopped after it did.
-  property bool askedAgain: false
+  // Prints the recorder's process ids; a test has its own.
+  property var finder: ["nova-session-pgrep", "-f", "^gpu-screen-recorder"]
 
-  // Asked by several in a turn (a copy in each row, on each screen), it
-  // looks once.
+  // Asked while a look runs, it looks once more after.
   function look() {
-    Qt.callLater(recorder.lookNow)
+    if (wanted) search.running = true
   }
 
-  function lookNow() {
-    if (!wanted) return
-    if (search.running) askedAgain = true
-    else search.running = true
+  function heard(running) {
+    found = running
+    looked = true
   }
 
   onWantedChanged: {
-    if (wanted) look()
-    else looked = false
+    looked = false
+    search.running = wanted
   }
 
-  // The look; tests/qml/screen-recording-test.qml sees it end.
-  property Process search: Process {
-    command: ["nova-session-pgrep", "-f", "^gpu-screen-recorder"]
-    onExited: function(exitCode) {
-      recorder.found = exitCode === 0
-      recorder.looked = recorder.wanted
-      if (!recorder.askedAgain) return
-      recorder.askedAgain = false
-      running = true
+  Process {
+    id: search
+    command: ["bash", "-c", 'pids=$("$@") || exit 1; echo running; waitpid -e $pids 2>/dev/null || sleep 4', "bash"].concat(recorder.finder)
+    stdout: SplitParser { onRead: recorder.heard(true) }
+    onExited: code => {
+      if (code === 0) recorder.look()
+      else if (recorder.wanted) recorder.heard(false)
     }
   }
 
-  Timer {
-    interval: 4000
-    repeat: true
-    running: recorder.wanted && recorder.found
-    onTriggered: recorder.look()
+  IpcHandler {
+    target: "nova.indicators"
+    function refresh(): void { recorder.look() }
   }
 }

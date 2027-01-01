@@ -1,43 +1,45 @@
-// stub: bin/nova-update-check nova-update-check
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "plugins/settings" as Settings
+import "lib"
 import "plugins/bar/widgets" as Widgets
 
-// Settings → Software Update and the bar's update badge give one answer:
-// what the page's check hears, the badge's service (the real
-// SystemUpdateCheck.qml) is told at once, rather than at its own next check,
-// six hours on, and so is where a click on it goes: Settings while Nova has
-// an update, the App Center's Updates for the apps' alone. The page says
-// Nova's update alone, and that the apps' are in the App Center, with the
-// way there. An answer that says nothing leaves the badge as it was.
+// The bar's count of updates, the real widget and its service on a fake bar,
+// with `nova update check`'s answer written as it writes it, beside and then
+// moved into place: the count is there only while updates wait, and follows
+// the file with nobody telling.
 ShellRoot {
   id: test
 
   property Item stage: Item {}
   property Widgets.SystemUpdateCheck service: Widgets.SystemUpdateCheck {}
-  property var summoned: []
-  property QtObject fakeShell: QtObject {
-    function serviceFor(id) { return id === "nova.system-update" ? test.service : null }
-    function summon(id, payload) { test.summoned = [id, payload] }
-  }
+  readonly property var services: ({ "nova.system-update": service })
+  property var copies: []
 
-  // The page's shown button with these words, or null.
-  function button(text) {
-    let found = null
-    function walk(item) {
-      if (!item || found || !item.visible) return
-      if (item.text === text && item.clicked !== undefined) found = item
-      for (let i = 0; i < item.children.length; i++) walk(item.children[i])
+  property QtObject fakeBar: QtObject {
+    readonly property int thickness: 30
+    readonly property string fontFamily: "monospace"
+    readonly property color textColour: "white"
+    readonly property color urgent: "red"
+    readonly property bool textFades: false
+    property QtObject tip: QtObject {
+      function ask(button, text) {}
+      function withdraw(button) {}
     }
-    walk(test.page)
-    return found
+    property var shell: ({ serviceFor: id => test.services[id] ?? null })
+    function listButton(button, on) {}
+    property string ran: ""
+    function run(command) { ran = command }
   }
 
-  function check(name, got, want) {
-    const same = JSON.stringify(got) === JSON.stringify(want)
-    console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+  Waiter {
+    id: waiter
+    seconds: 8
+  }
+
+  function same(got, want, what) {
+    const ok = JSON.stringify(got) === JSON.stringify(want)
+    console.log((ok ? "ok   " : "FAIL ") + what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
   function finish() {
@@ -45,84 +47,56 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
+  Process {
+    id: writer
+    command: ["sh", "-c", 'mkdir -p "$HOME/.local/state/nova" && cd "$HOME/.local/state/nova" && printf %s "$1" >updates.json.new && mv updates.json.new updates.json', "sh", ""]
   }
 
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
+  function update(kind) {
+    return { name: kind, old: "1", new: "2", size: 1, repo: "extra", kind: kind }
   }
 
-  FileView {
-    id: answer
-    path: Quickshell.env("HOME") + "/update-answer"
-    printErrors: false
-  }
-
-  Component {
-    id: pageMaker
-    Settings.UpdatesView { width: 600; shell: test.fakeShell }
-  }
-
-  property var page: null
-
-  // Each answer the stub is given, once saved, is asked for by the page.
+  // [the answer, the count, the tooltip, what is checked]
   readonly property var steps: [
-    { answer: "available 2.0.0", then: () => test.check("a release the page finds, the badge shows, with no check of its own, and a click opens Settings",
-        [test.page.available, test.service.waiting, test.service.wanted, test.service.opens, test.button("Open App Center")], ["2.0.0", "Nova 2.0.0 is available", false, "settings", null]) },
-    { answer: "available 2.0.0 apps google-chrome", then: () => {
-        test.check("a release and an app's: the badge says both, and a click opens Settings, which says Nova's",
-          [test.service.waiting, test.service.opens, test.page.summary.detail], ["Nova 2.0.0 and app updates are available", "settings", "Nova 2.0.0 is available."])
-        test.button("Open App Center").clicked()
-        test.check("  and points to the App Center for the app", test.summoned, ["nova.store", '{"page":"updates"}'])
-      } },
-    { answer: "current", then: () => test.check("found up to date, the badge goes", [test.service.waiting, test.button("Open App Center")], ["", null]) },
-    { answer: "apps google-chrome", then: () => test.check("an app's update alone: the badge shows, and a click opens the App Center",
-        [test.service.waiting, test.service.opens, test.page.summary.detail], ["App updates are available", "store", "Nova is up to date."]) },
-    { answer: "", then: () => test.check("no answer, the badge is left as it was", [test.page.check, test.service.waiting], ["error", "App updates are available"]) }
+    [{ updates: [update("system")], restart: false }, 1, "1 update", "an update: a one"],
+    [{ updates: [update("nova"), update("app"), update("flatpak")], restart: true }, 3, "A new Nova and 2 updates, with a restart", "a new Nova and more"],
+    [{ updates: [update("nova")], restart: false }, 1, "A new Nova", "a new Nova alone"],
+    [{ updates: [], restart: false }, 0, "", "up to date: nothing on the bar"],
+    [{ updates: [update("aur"), update("system")], restart: false, error: "No network." }, 2, "2 updates", "no answer now, and what was known before"]
   ]
   property int step: 0
 
-  Component.onCompleted: answer.setText(steps[0].answer + "\n")
+  Component { id: badge; Widgets.SystemUpdate {} }
 
-  Connections {
-    target: answer
-    function onSaved() {
-      if (!test.page) test.page = pageMaker.createObject(test.stage)
-      else {
-        // What the page last heard goes, so that only the new answer counts.
-        test.page.check = ""
-        test.page.act("check")
-      }
-      test.when(() => test.page.check !== "", "the page's check answered", test.answered)
-    }
+  Component.onCompleted: Qt.callLater(begin)
+
+  // The folder first: a file is followed in one that is there.
+  function begin() {
+    copies = [badge.createObject(stage, { bar: fakeBar }), badge.createObject(stage, { bar: fakeBar })]
+    same([service.count, copies.map(copy => copy.visible)], [0, [false, false]], "never looked: nothing on the bar")
+    for (const copy of copies) copy.destroy()
+    copies = []
+    writer.exited.connect(written)
+    write()
   }
 
-  function answered() {
-    steps[step].then()
-    step++
-    if (step === steps.length) finish()
-    else answer.setText(steps[step].answer + "\n")
+  function write() {
+    writer.command = writer.command.slice(0, 4).concat([JSON.stringify(steps[step][0])])
+    writer.running = true
+  }
+
+  function written() {
+    if (copies.length === 0) copies = [badge.createObject(stage, { bar: fakeBar }), badge.createObject(stage, { bar: fakeBar })]
+    const [answer, count, words, what] = steps[step]
+    waiter.when(() => service.words === words && service.count === count, what, () => {
+      same(copies.map(copy => copy.visible), [count > 0, count > 0], what)
+      if (++step < steps.length) return Qt.callLater(write)
+      const button = copies[0].children.find(child => child.click !== undefined)
+      button.click(Qt.LeftButton)
+      same([button.tip, button.Accessible.name, fakeBar.ran], ["2 updates", "2 updates", "nova-settings updates"], "a click opens Settings' Software Update")
+      service.read("{ half an ans")
+      same(service.count, 0, "a file that is no answer counts none")
+      finish()
+    })
   }
 }

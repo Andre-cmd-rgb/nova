@@ -3,173 +3,63 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Ui
-import "KeyboardLayoutModel.js" as Keyboards
 
-// The keyboard's layout, as the keyboard layout widget (KeyboardLayout.qml)
-// shows it, read once for every screen's copy of it, while a copy holds it.
-// It reads the seat, `hyprctl -j devices`, when Hyprland says a layout
-// changed or its config was reloaded, after a switch, when an input device
-// comes or goes, and every ten seconds only until it has a keymap to show.
-// Nothing runs while the seat sits still.
+// The layout of the keyboard typed on, for every screen's KeyboardLayout:
+// read from Hyprland as it starts, and when Hyprland says that a keyboard
+// changed its layout (one plugged in does) or that its config was reloaded.
 BarWidgetService {
-  id: seatLayout
+  id: seat
 
-  // xkb's codes by layout description, read once: they change only with
-  // xkb.
-  property var codes: ({})
-  // The keyboard spoken for: its name, its keymap as Hyprland describes it
-  // ("English (US)"), and whether it has another layout to go to.
-  property string device: ""
-  property string keymap: ""
-  property bool several: true
-  // Whether the last reading left it unsure which to speak for; the
-  // keyboard the last switch named.
-  property bool unsure: false
-  property string lastNamed: ""
+  // As `hyprctl -j devices` has it, null while there is none.
+  property var keyboard: null
+  readonly property var layouts: keyboard ? String(keyboard.layout).split(",") : []
+  readonly property int at: keyboard?.active_layout_index ?? 0
+  readonly property bool several: layouts.length > 1
+  readonly property string code: (layouts[at] ?? "").trim().slice(0, 3).toUpperCase()
+  // Hyprland's own words for it, "English (US)".
+  readonly property string keymap: keyboard?.active_keymap ?? ""
 
-  readonly property string code: Keyboards.label(keymap, codes)
+  // The keyboard the last switch named.
+  property string named: ""
 
-  // A reading of the seat. With no keyboard typed on left, nothing shows
-  // or switches; one with no keymap yet leaves it as it was, and the
-  // readings go on.
+  // Hyprland's list has buttons and the input method's keyboard in it too.
+  // The one typed on is the one that switched last, or before any switch the
+  // one furthest along its layouts: a button stays at the first.
   function take(answer) {
-    const found = Keyboards.seat(answer, lastNamed)
-    if (!found) return
-    unsure = found.keyboard === null
-    if (found.keyboard) {
-      device = String(found.keyboard.name || "")
-      several = String(found.keyboard.layout).indexOf(",") !== -1
-      keymap = found.keyboard.active_keymap
-    } else if (found.count === 0) {
-      keymap = ""
-      device = ""
+    let all
+    try {
+      all = JSON.parse(answer).keyboards.filter(one => one.active_keymap && !one.name.startsWith("hl-virtual-keyboard"))
+    } catch (e) {
+      return
     }
+    keyboard = all.find(one => one.name === named)
+      ?? all.reduce((best, one) => !best || one.active_layout_index > best.active_layout_index ? one : best, null)
   }
 
-  // switchxkblayout is a hyprctl command, not a dispatcher. It moves the
-  // one keyboard: the whole seat would move the buttons too, and a button
-  // left a layout ahead of a keyboard gone round to the first would read
-  // as the one furthest along.
+  // Every keyboard at once, so that they stay together.
   function next() {
-    if (!device) return
-    Quickshell.execDetached(["hyprctl", "switchxkblayout", device, "next"])
-    switched.restart()
+    Quickshell.execDetached(["hyprctl", "switchxkblayout", "all", String((at + 1) % layouts.length)])
   }
 
   Connections {
     target: Hyprland
-    enabled: seatLayout.wanted
+    enabled: seat.wanted
 
-    // A reload can add a layout, which decides whether the widget shows,
-    // and raises no activelayout.
     function onRawEvent(event) {
-      const name = String(event.name)
-      if (name === "activelayout") seatLayout.lastNamed = Keyboards.named(event) || seatLayout.lastNamed
-      if (name.indexOf("activelayout") !== -1 || name === "configreloaded") seat.ask()
+      if (event.name !== "activelayout" && event.name !== "configreloaded") return
+      if (event.name === "activelayout") seat.named = event.parse(2)[0]
+      devices.running = true
     }
   }
 
-  // The seat, read now, or while a reading runs, once more after it: that
-  // one may have started before the change asked about. Kept as a property,
-  // as are xkb and switched: tests/qml/keyboard-layout-seat-test.qml sees
-  // them run and end.
-  property Process seat: Process {
+  onWantedChanged: if (wanted) devices.running = true
 
-    property bool owed: false
-
-    // Only while a widget wants it: a timer left over from before does
-    // nothing then.
-    function ask() {
-      if (!seatLayout.wanted) return
-      owed = running
-      running = true
-    }
-
+  // Asked for while it runs, it runs once more after.
+  Process {
+    id: devices
     command: ["hyprctl", "-j", "devices"]
     stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: seatLayout.take(text)
+      onStreamFinished: seat.take(text)
     }
-    onRunningChanged: {
-      if (running) {
-        hung.restart()
-      } else {
-        hung.stop()
-        if (owed) ask()
-      }
-    }
-  }
-
-  // A reading that never ends would hold the code where it is, as a
-  // running Process does not start again: after 5 s it is stopped, and
-  // another follows, as it may have been the only one coming.
-  Timer {
-    id: hung
-    interval: 5000
-    onTriggered: {
-      seat.running = false
-      switched.restart()
-    }
-  }
-
-  // Hyprland has switched by 600 ms after a click.
-  property Timer switched: Timer {
-    interval: 600
-    onTriggered: seat.ask()
-  }
-
-  // A keyboard plugged in or out raises no event of Hyprland's, but its
-  // node comes and goes in /dev/input, and a watch on that folder (and on
-  // /dev, which FileView watches with it) costs nothing while nothing is
-  // plugged. Hyprland has the device from udev a moment after the node, so
-  // the reading waits a second and a half, once for a burst of nodes.
-  FileView {
-    path: seatLayout.wanted ? "/dev/input" : ""
-    preload: false
-    watchChanges: true
-    printErrors: false
-    onFileChanged: plugged.restart()
-  }
-
-  Timer {
-    id: plugged
-    interval: 1500
-    onTriggered: seat.ask()
-  }
-
-  // Until its first reading, and while a keyboard has no keymap yet, it
-  // looks every 10 s. Read, it is left alone.
-  Timer {
-    interval: 10000
-    repeat: true
-    running: seatLayout.wanted && (!seatLayout.device || seatLayout.unsure)
-    onTriggered: seat.ask()
-  }
-
-  // --load-exotic for layouts such as trans (IPA), which come in the same
-  // package.
-  property Process xkb: Process {
-    command: ["xkbcli", "list", "--load-exotic"]
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: seatLayout.codes = Keyboards.codes(text)
-    }
-  }
-
-  // Held again after a rest, the seat is read afresh: it may have changed
-  // meanwhile, unheard.
-  onWantedChanged: {
-    if (!wanted) {
-      hung.stop()
-      switched.stop()
-      plugged.stop()
-      seat.owed = false
-      // A reading still running (hung, maybe) ends: held again, the next
-      // starts afresh, with its watchdog.
-      seat.running = false
-      return
-    }
-    if (Object.keys(codes).length === 0 && !xkb.running) xkb.running = true
-    seat.ask()
   }
 }

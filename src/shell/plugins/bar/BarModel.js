@@ -1,218 +1,123 @@
 .pragma library
 
-// The bar's rules, kept apart from its windows: what a layout entry says,
-// which copy of a widget a key reaches, where a dragged widget lands, and
-// where a tooltip goes.
+// The bar's rules, kept apart from its windows.
 
-var SECTIONS = ["left", "center", "right"]
+const SECTIONS = ["left", "center", "right"]
 
-// A number held between min and max; min for one that is not a number.
-function clamp(value, min, max) {
-  const n = Number(value)
-  return isFinite(n) ? Math.max(min, Math.min(max, n)) : min
+// The layout's sections as lists of { key, entry }. An entry's key is its
+// alone: by it the bar keeps a widget where others come, go or move.
+function keyed(layout) {
+  const seen = {}
+  const sections = {}
+  for (const name of SECTIONS) {
+    sections[name] = layout[name].map(entry => {
+      seen[entry.id] = (seen[entry.id] || 0) + 1
+      return { key: entry.id + "#" + seen[entry.id], entry: entry }
+    })
+  }
+  return sections
 }
 
-// An object read from JSON, as it reaches a Repeater's delegate too: not
-// null, not a list.
-function isObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
+function items(layout) {
+  return [].concat(layout.left, layout.center, layout.right)
 }
 
-// A layout entry is a bare id or an object carrying one.
-function entryId(entry) {
-  if (typeof entry === "string") return entry
-  const id = isObject(entry) ? entry.id : undefined
-  return id === undefined || id === null ? "" : String(id)
+function byKey(layout) {
+  const entries = {}
+  for (const item of items(layout)) entries[item.key] = item.entry
+  return entries
 }
 
-// The entry's settings: everything in it but its id.
-function entrySettings(entry) {
-  const settings = Object.assign({}, isObject(entry) ? entry : null)
+// The users' commands to run, each as JSON: [key, command, seconds between
+// runs, or 0 for one that runs on].
+function commands(layout) {
+  return items(layout).filter(item => item.entry.exec)
+    .map(item => JSON.stringify([item.key, String(item.entry.exec), Math.max(0, Number(item.entry.interval) || 0)]))
+}
+
+// An entry's settings: everything in it but its id.
+function settingsOf(entry) {
+  const settings = Object.assign({}, entry)
   delete settings.id
   return settings
 }
 
-function indexOfId(entries, id) {
-  return Array.isArray(entries) ? entries.findIndex(entry => entryId(entry) === id) : -1
+// The id of the widget the centre is centred on: the one shell.json names,
+// else the clock; "" centres the whole section.
+function anchorOf(asked, center) {
+  const there = id => center.some(entry => entry.id === id)
+  if (!asked || there(asked)) return asked || ""
+  return there("nova.clock") ? "nova.clock" : ""
 }
 
-function before(entries, id) {
-  const at = indexOfId(entries, id)
-  return at > 0 ? entries.slice(0, at) : []
+// The file of a user's own QML widget, ~/ expanded.
+function userFile(source, home) {
+  return String(source).replace(/^(~|\$HOME)(?=\/)/, home)
 }
 
-function after(entries, id) {
-  const at = indexOfId(entries, id)
-  return at === -1 ? [] : entries.slice(at + 1)
+// Of a widget's copies, one on each screen's bar, the one a key or a call
+// reaches: an open one wherever it is, else one that is drawn on the focused
+// screen, else one that is drawn.
+function reached(slots, focusedScreen) {
+  const rank = slot => (slot.widget.opened === true ? 4 : 0) + (slot.screenName === focusedScreen ? 2 : 0) + (slot.drawn ? 1 : 0)
+  return slots.reduce((best, slot) => !best || rank(slot) > rank(best) ? slot : best, null)
 }
 
-// A section of <layout>: its list of entries, empty for none.
-function section(layout, name) {
-  const entries = isObject(layout) ? layout[name] : null
-  return Array.isArray(entries) ? entries : []
-}
-
-// The bar's part of a shell.json being written, made when it has none.
-function barOf(config) {
-  if (!isObject(config.bar)) config.bar = {}
-  return config.bar
-}
-
-// The widget the centre is centred on, the rest hanging off its sides. One
-// shell.json names that is not in the centre, an id from before a rename, is
-// the clock when the clock is there: with no anchor the centre is centred as
-// one block, and every widget in it that changes width moves all the others.
-// No anchor named at all is no anchor.
-function centerAnchor(configured, center) {
-  const anchor = String(configured || "")
-  if (anchor === "" || indexOfId(center, anchor) !== -1) return anchor
-  return indexOfId(center, "nova.clock") === -1 ? anchor : "nova.clock"
-}
-
-// A user's own widget: "command" (a program's output), "qml" (a file), or
-// "" for one of Nova's. An entry naming no type is a command when it has
-// one to run, and QML when it names a file.
-function customType(entry) {
-  const asked = isObject(entry) ? entry : {}
-  return String(asked.type || "") || (asked.exec ? "command" : asked.source ? "qml" : "")
-}
-
-// The file a QML widget is loaded from: its source, with ~ and $HOME
-// expanded, or <config>/bar/modules/<id>.qml for an id that stays in there.
-function customSource(entry, home, configDir) {
-  const source = String(entrySettings(entry).source || "")
-  for (const prefix of ["~/", "$HOME/"]) {
-    if (source.startsWith(prefix)) return home + "/" + source.slice(prefix.length)
+// Takes <over> px from <items>, in their order, each down to its <least> at
+// most. What is left to take; below 0, the room there is to spare.
+function squeeze(items, over) {
+  for (const item of items) {
+    const given = Math.max(0, Math.min(over, item.width - item.least))
+    item.width -= given
+    over -= given
   }
-  if (source) return source
-  const name = entryId(entry)
-  const leaves = name === "" || name.includes("..") || name.startsWith("/")
-  return leaves ? "" : String(configDir || "") + "/bar/modules/" + name + ".qml"
+  return over
 }
 
-// What a shell.json write changed, when it only changed settings: the same
-// ids in the same order in every section, each changed entry as
-// { region, index, entry }. Null for any other change, and for a change to
-// a user's widget (which reads its entry, not settings pushed to it) or to
-// an id the layout holds twice (which a push could not tell apart). The bar
-// pushes settings in place rather than rebuild every widget on every screen.
-function settingsOnlyChanges(current, next) {
-  if (!isObject(current) || !isObject(next)) return null
-  if (SECTIONS.some(name => section(current, name).length !== section(next, name).length)) return null
-  // Every entry of the new layout with its place and the entry it replaces.
-  let places = []
-  for (const region of SECTIONS) {
-    const old = section(current, region)
-    places = places.concat(section(next, region).map((entry, index) => ({ region, index, entry, old: old[index] })))
+// Fits the three sections, lists of { key, width, least }, into a bar
+// <length> long, <edge> in from each end, with the centre's <anchor>-th item
+// (or for -1 the centre as a whole) in the middle. What does not fit takes,
+// in turn: the room that widgets can spare, the centre's own first; the
+// middle, moved over to where there is room; and whole widgets, the centre's
+// first and then those beside it. { x: where the centre starts, widths:
+// { key: px } }, 0 for a widget left out.
+function fit(length, edge, left, center, right, anchor) {
+  const sum = items => items.reduce((all, item) => all + item.width, 0)
+  const core = anchor < 0 ? center : [center[anchor]]
+  const before = anchor < 0 ? [] : center.slice(0, anchor)
+  const after = anchor < 0 ? [] : center.slice(anchor + 1).reverse()
+  // With nothing in the centre, the left section ends where the right begins.
+  const middle = sum(center) > 0 ? length / 2 : length - edge - sum(right)
+  const sides = [[before.concat(left.slice().reverse()), middle], [after.concat(right), length - middle]]
+    .map(([items, half]) => ({ items: items, over: squeeze(items, sum(items) - (half - sum(core) / 2 - edge)) }))
+  let shift = 0
+  const tight = sides.findIndex(side => side.over > 0)
+  if (tight !== -1 && sides[1 - tight].over <= 0) {
+    const short = Math.max(0, squeeze(sides[1 - tight].items, sides[1 - tight].over + sides[tight].over))
+    shift = (sides[tight].over - short) * (tight === 0 ? 1 : -1)
+    sides[tight].over = short
   }
-  if (places.some(place => entryId(place.old) !== entryId(place.entry))) return null
-  const twice = id => places.filter(place => entryId(place.entry) === id).length > 1
-  const changed = places.filter(place => JSON.stringify(place.old) !== JSON.stringify(place.entry))
-  if (changed.some(place => customType(place.old) || customType(place.entry) || twice(entryId(place.entry)))) return null
-  return changed.map(place => ({ region: place.region, index: place.index, entry: place.entry }))
-}
-
-// Moves a widget in a shell.json being written: from its section to before
-// `beforeId` in `toRegion`, or to that section's end. False when nothing
-// moved. Sections the file lacks are made.
-function moveEntry(config, fromRegion, id, toRegion, beforeId) {
-  const bar = barOf(config)
-  if (!isObject(bar.layout)) bar.layout = {}
-  const layout = bar.layout
-  for (const region of [fromRegion, toRegion]) {
-    if (!Array.isArray(layout[region])) layout[region] = []
+  for (const side of sides) {
+    for (const item of side.items) {
+      if (side.over <= 0) break
+      side.over -= item.width
+      item.width = 0
+    }
   }
-  const from = layout[fromRegion]
-  const to = layout[toRegion]
-  const at = indexOfId(from, id)
-  if (at === -1) return false
-  let target = beforeId ? indexOfId(to, beforeId) : -1
-  if (target === -1) target = to.length
-  if (fromRegion === toRegion) {
-    // Taken out first, a widget moving right lands one place earlier.
-    if (at < target) target--
-    if (at === target) return false
-  }
-  to.splice(target, 0, from.splice(at, 1)[0])
-  return true
+  const widths = {}
+  for (const item of left.concat(center, right)) widths[item.key] = item.width
+  return { x: Math.round(middle - sum(core) / 2 + shift - sum(before)), widths: widths }
 }
 
-// Of a widget's live copies, one per screen's bar, the one a key or a call
-// reaches. Copies are { slot, screen, open }. An open copy comes first, so
-// hide and toggle reach the panel on screen wherever it was opened; then
-// the copies on the focused screen, or with none there those on the first
-// copy's screen. Of these, a copy that is drawn: a widget that hides itself
-// (the keyboard layout with one layout) keeps its slot at no size, which
-// cannot anchor a popup. Its slot, or null.
-function reached(copies, focusedScreen) {
-  let pool = (Array.isArray(copies) ? copies : []).filter(copy => copy && copy.slot)
-  if (pool.some(copy => copy.open === true)) pool = pool.filter(copy => copy.open === true)
-  const focused = String(focusedScreen || "")
-  const screen = focused !== "" && pool.some(copy => copy.screen === focused) ? focused : pool.length > 0 ? pool[0].screen : null
-  pool = pool.filter(copy => copy.screen === screen)
-  const pick = pool.find(copy => isDrawn(copy.slot)) || pool[0]
-  return pick ? pick.slot : null
-}
-
-function isDrawn(slot) {
-  return slot.visible === true && slot.width > 0 && slot.height > 0
-}
-
-// Whether two screens are one: the same, or of the same name, as a screen
-// can be handed out anew while its output stays.
-function sameScreen(one, other) {
-  return !!one && !!other && (one === other || (!!one.name && one.name === other.name))
-}
-
-// <list> with <item> at its end, or without it when not <on>: the same list
-// when that changes nothing, so that what reads it is not told of a change.
-function listed(list, item, on) {
-  if (!item || on === list.includes(item)) return list
-  return on ? list.concat([item]) : list.filter(other => other !== item)
-}
-
-// How far the pointer went from <from> to <to>, along and across together.
-function travelled(from, to) {
-  return Math.abs(to.x - from.x) + Math.abs(to.y - from.y)
-}
-
-// Where a dragged widget drops: before or after the widget whose near edge
-// is closest along the bar, so the empty bar around a centred group takes a
-// drop too. Candidates are { slot, x, y, width, height } in the window;
-// returns { slot, after }, or null.
-function dropPlace(candidates, point) {
-  const along = Number(point && point.x)
-  if (!isFinite(along)) return null
+// Where a widget dropped at <x> goes: beside the widget whose edge is the
+// nearest, of <places>, { slot, x, width }. { slot, after }, or null.
+function dropPlace(places, x) {
   let nearest = null
-  for (const place of Array.isArray(candidates) ? candidates : []) {
-    if (!place || !place.slot) continue
-    const start = Number(place.x)
-    const length = Number(place.width)
-    if (!isFinite(start) || !isFinite(length) || length <= 0) continue
-    const toStart = Math.abs(along - start)
-    const toEnd = Math.abs(along - (start + length))
-    const off = Math.min(toStart, toEnd)
-    if (nearest === null || off < nearest.off) nearest = { slot: place.slot, after: toEnd < toStart, off: off }
+  for (const place of places) {
+    for (const after of [false, true]) {
+      const off = Math.abs(x - place.x - (after ? place.width : 0))
+      if (!nearest || off < nearest.off) nearest = { slot: place.slot, after: after, off: off }
+    }
   }
   return nearest && { slot: nearest.slot, after: nearest.after }
-}
-
-// The line drawn where a dragged widget would land: across the bar, at the
-// start or the end of the widget at `point` with `width` and `height`.
-function dropMarker(point, width, height, after, thickness) {
-  return { x: point.x + (after ? width : 0) - thickness / 2, y: point.y, width: thickness, height: height }
-}
-
-// Where a tooltip <width> wide goes below a widget <widgetWidth> by
-// <widgetHeight>, in the widget's coordinates: <gap> under it, centred on it.
-function tipCorner(widgetWidth, widgetHeight, width, gap) {
-  return { x: widgetWidth / 2 - width / 2, y: widgetHeight + gap }
-}
-
-// "#rrggbb" for channels from 0 to 1.
-function hex(red, green, blue) {
-  return "#" + [red, green, blue].map(function(channel) {
-    const byte = Math.round(clamp(channel, 0, 1) * 255)
-    return (byte < 16 ? "0" : "") + byte.toString(16)
-  }).join("")
 }

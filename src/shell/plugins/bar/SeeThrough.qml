@@ -1,56 +1,44 @@
 import QtQuick
 import Quickshell.Io
 import qs.Commons as Commons
-import "BarModel.js" as BarModel
 
-// What a see-through bar is read by. `nova-theme bar` looks at the
-// background where the bar is, and picks the ink (of the theme's text colour
-// and its background colour, the one that reads there) and the shade behind
-// it: the other colour, as strong as that part of the background needs, and
-// not at all over one the ink reads on as it is (src/theme/src/bar.rs).
-// Until it answers, the bar keeps the theme's solid look; it is asked again
-// when the bar's depth, the screen, the theme or the background changes. Its answer
-// is drawn at once, as is the way back to the theme's colour: <fades> is off
-// until the change has been drawn.
+// What a see-through bar is read by: `nova-theme bar` looks at the background
+// where the bar is and picks the text's colour, the theme's text or its
+// background, and the shade it needs behind it (src/theme/src/bar.rs). Until
+// it answers, the bar keeps the theme's solid look.
 Item {
   id: seeThrough
 
-  // What the bar asks with.
   property bool wanted: false
   property int thickness: 0
-  // The size of the screen the background is measured on, in the units of
-  // <thickness>.
   property int screenWidth: 0
   property int screenHeight: 0
   property color text
   property color backdrop
 
-  // What the bar draws: whether it is see-through, the colour of its text
-  // then, the shade behind it (its colour, and its opacity at the screen's
-  // edge, 0 for none), and whether a change of colour may fade.
+  // What the bar draws: whether it is see-through, its text's colour, the
+  // shade's and its opacity at the screen's edge, and whether a change of
+  // these fades.
   property bool shown: false
   property color colour: text
   property color shade: backdrop
   property real strength: 0
   property bool fades: true
 
-  // What picks them; tests/qml/see-through-test.qml sets its own.
+  // A test has its own.
   property var pickCommand: ["nova-theme", "bar"]
-  // Asked again while the picker runs: what it is measuring may be gone by
-  // the time it answers, so that answer is dropped and it is asked again
-  // once it ends.
+  // Something changed while the picker ran: its answer is dropped, and it is
+  // asked again.
   property bool stale: false
 
   visible: false
 
-  // The bar's config says whether it is see-through: wanted, the colour is
-  // asked for again; not, the bar is solid at once.
   function want(on) {
     wanted = on
-    if (on) {
-      ask()
-      return
-    }
+  }
+
+  onWantedChanged: {
+    if (wanted) return ask()
     fades = false
     shown = false
     colour = text
@@ -76,14 +64,13 @@ Item {
     fadeAgainSoon()
   }
 
-  // Two turns on, once the change has been drawn.
+  // Once the change has been drawn.
   function fadeAgainSoon() {
     Qt.callLater(function() {
       Qt.callLater(function() { seeThrough.fades = true })
     })
   }
 
-  onWantedChanged: ask()
   onThicknessChanged: ask()
   onScreenWidthChanged: ask()
   onScreenHeightChanged: ask()
@@ -93,17 +80,16 @@ Item {
   // One ask for a burst of changes.
   Timer {
     id: soon
-    interval: 120
+    interval: seeThrough.shown ? 120 : 0
     onTriggered: {
       if (!seeThrough.wanted) return
       if (picker.running) {
         seeThrough.stale = true
         return
       }
+      const opaque = color => String(Qt.rgba(color.r, color.g, color.b, 1))
       picker.command = seeThrough.pickCommand.concat(["top", String(seeThrough.thickness),
-        seeThrough.screenWidth + "x" + seeThrough.screenHeight,
-        BarModel.hex(seeThrough.text.r, seeThrough.text.g, seeThrough.text.b),
-        BarModel.hex(seeThrough.backdrop.r, seeThrough.backdrop.g, seeThrough.backdrop.b)])
+        seeThrough.screenWidth + "x" + seeThrough.screenHeight, opaque(seeThrough.text), opaque(seeThrough.backdrop)])
       picker.running = true
     }
   }

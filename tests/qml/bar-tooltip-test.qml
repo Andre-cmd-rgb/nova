@@ -1,17 +1,15 @@
 // platform: wayland
+// warns: HYPRLAND_INSTANCE_SIGNATURE
 import QtQuick
 import Quickshell
 import qs.Commons
 import qs.Ui
 import "lib"
-import "plugins/bar" as Bar
+import "plugins/bar" as Parts
 
-// The bar's tooltip is a panel's tooltip's card (Ui/ToolTipFace.qml), alone
-// in a window of its own: the real ScreenBar, on a stub bar with no
-// widgets, shows a tooltip for a widget, and its window holds a
-// ToolTipFace, of the size, corner, padding, frame and fill of a panel's
-// tooltip's card with the same words, in the bar's font, its lines centred;
-// the window is as big as the card, and goes when the pointer leaves.
+// The real bar's tooltip: a card as a panel's tooltip has, in the bar's
+// font, in a window as big as it, which goes as the pointer leaves, and a
+// long line cut with an ellipsis.
 ShellRoot {
   id: test
 
@@ -21,53 +19,26 @@ ShellRoot {
 
   Waiter { id: waiter }
 
-  // What ScreenBar reads of its bar, with no widgets on it.
-  Item {
-    id: stubBar
-
-    readonly property int thickness: Style.bar.sizeHorizontal
-    readonly property bool tucked: false
-    readonly property bool transparent: false
-    readonly property color background: "#202020"
-    readonly property color textColour: "#ffffff"
-    readonly property color shadeColour: "#000000"
-    readonly property real shadeStrength: 0
-    readonly property string fontFamily: Style.font.family
-    readonly property var layout: ({ left: [], center: [], right: [] })
-    readonly property string anchor: ""
-    property alias tip: tipItem
-    property alias widgetDrag: drag
-
-    function inWindow(item, window) { return item !== null }
-    function pointerOnBar(on) {}
-    function pointerOnCentre(on) {}
-
-    Bar.Tip { id: tipItem }
-    Bar.WidgetDrag { id: drag; bar: stubBar }
+  Component {
+    id: pointedKind
+    BarWidget {
+      property bool pointedAt: true
+      implicitWidth: 40
+      implicitHeight: thickness
+    }
   }
 
-  Bar.ScreenBar {
-    id: screenBar
-    modelData: Quickshell.screens[0]
-    bar: stubBar
-  }
-
-  // The widget the tooltip is for: an item in the bar's window, with the
-  // pointer on it.
-  Item {
-    id: widget
-    property bool pointedAt: true
-    width: 40
-    height: 20
+  Parts.Bar {
+    id: real
+    focusedScreen: ""
+    widgets: ({ pointed: { component: pointedKind } })
+    config: ({ layout: { left: [{ id: "pointed" }], center: [], right: [] } })
   }
 
   // A panel's tooltip with the same words, in the bar's font.
   PanelToolTip { id: panelTip; text: "Volume 40%\nHeadphones" }
 
-  function bubbleWindow() { return screenBar.tipWindow }
-  function bubble() { return screenBar.tipCard }
-  function strip() { return screenBar.tipWindow.anchor.window }
-
+  // What a card looks like.
   function face(card) {
     return JSON.stringify({
       width: card.implicitWidth, height: card.implicitHeight, radius: card.radius,
@@ -77,31 +48,39 @@ ShellRoot {
     })
   }
 
-  // A turn later: Quickshell takes Qt.quit() only once the shell is up.
-  Component.onCompleted: Qt.callLater(start)
+  Parts.ScreenBar {
+    id: screenBar
+    modelData: Quickshell.screens[0]
+    bar: real
+  }
 
+  Component.onCompleted: waiter.when(() => real.copiesOf("pointed").length === 2, "the bar is up", start)
+
+  // The copy on the test's own ScreenBar, whose tooltip it can look into.
   function start() {
-    // As after the boot's lock: the bar is held back until then.
-    BootLock.pending = false
-    waiter.when(() => strip().visible, "the bar's window is up", () => {
-      widget.parent = strip().contentItem
-      tipItem.ask(widget, "Volume 40%\nHeadphones")
-      waiter.when(() => bubbleWindow().visible, "the tooltip shows, in a window of its own", () => {
-        check(true, "the tooltip shows, in a window of its own")
-        const card = bubble()
-        check(card.text === "Volume 40%\nHeadphones" && card.fontFamily === stubBar.fontFamily
-          && card.horizontalAlignment === Text.AlignHCenter, "its card has the words, in the bar's font, the lines centred")
-        panelTip.contentItem.fontFamily = stubBar.fontFamily
-        const same = face(card) === face(panelTip.contentItem)
-        check(same, "and is a panel's tooltip's card" + (same ? "" : ": " + face(card) + ", not " + face(panelTip.contentItem)))
-        check(bubbleWindow().implicitWidth === Math.ceil(card.implicitWidth)
-          && bubbleWindow().implicitHeight === Math.ceil(card.implicitHeight), "the window is as big as the card")
-        widget.pointedAt = false
-        tipItem.withdraw(widget)
-        waiter.when(() => !bubbleWindow().visible, "it goes once the pointer leaves", () => {
-          check(true, "it goes once the pointer leaves")
-          console.log("DONE")
-          Qt.quit()
+    const widget = real.copiesOf("pointed").find(widget => real.inWindow(widget, screenBar.tipWindow.anchor.window))
+    const window = screenBar.tipWindow, card = screenBar.tipCard
+    real.tip.ask(widget, "Volume 40%\nHeadphones")
+    check(!window.visible, "the tooltip waits for the pointer to rest")
+    waiter.when(() => window.visible, "the tooltip shows", () => {
+      check(card.text === "Volume 40%\nHeadphones" && card.fontFamily === real.fontFamily && card.horizontalAlignment === Text.AlignHCenter,
+        "its card has the words, in the bar's font, the lines centred")
+      panelTip.contentItem.fontFamily = real.fontFamily
+      const same = face(card) === face(panelTip.contentItem)
+      check(same, "and is a panel's tooltip's card" + (same ? "" : ": " + face(card) + ", not " + face(panelTip.contentItem)))
+      check(window.implicitWidth === Math.ceil(card.implicitWidth) && window.implicitHeight === Math.ceil(card.implicitHeight), "the window is as big as the card")
+      widget.pointedAt = false
+      waiter.when(() => !window.visible && real.tip.target === null, "it goes once the pointer leaves", () => {
+        widget.pointedAt = true
+        real.tip.ask(widget, "A very long title ".repeat(40))
+        waiter.when(() => window.visible, "a long one shows", () => {
+          check(card.text.endsWith("…") && window.implicitWidth < 700, "a long line is cut with an ellipsis")
+          real.claimPopup(widget, true)
+          waiter.when(() => !window.visible, "a tooltip gives way to an open card", () => {
+            check(true, "and gives way to an open card")
+            console.log("DONE")
+            Qt.quit()
+          })
         })
       })
     })

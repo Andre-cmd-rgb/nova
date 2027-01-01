@@ -4,52 +4,31 @@
 # nova:args=[--hours | <seconds since 1970>]
 # nova:hidden=true
 
-# For a command that shows a time of day: on the hours every time of day in
-# the shell takes from the bar clock (Commons/ClockFormat.js), "14:05", or
-# "2:05 PM" on a 12-hour clock. The time now, or the one given in seconds
-# since 1970; --hours prints 24 or 12 alone. Super+Ctrl+Alt+T's
-# notification (nova-notification-time) and the mobile data's messages take
-# theirs from here.
-#
-#   nova-clock-time              the time now
-#   nova-clock-time 1767225900   that time
-#   nova-clock-time --hours      24 or 12
+# For a command that shows a time of day: "14:05", or "2:05 PM" when the bar's
+# clock is a 12-hour one, as every time of day in the shell is
+# (Commons/ClockFormat.js). The time now, or the one given; --hours prints 24
+# or 12 alone.
 
 set -euo pipefail
 
-# Its help, by the nova-cmd-help beside it (on PATH or not), beside the
-# file itself, whatever link or relative path ran it: how it is run, from
-# its nova:args line, and the comment under its nova: lines.
-help() {
-  local self
-  self=$(readlink -f -- "${BASH_SOURCE[0]}")
-  "${self%/*}/nova-cmd-help" "$self"
-}
-
-case ${1:-} in
-  -h | --help)
-    help
-    exit 0
-    ;;
-esac
-
 source nova-shell-config
 
-(($# <= 1)) || fail_usage "nova-clock-time [--hours | <seconds since 1970>]"
+usage="nova-clock-time [--hours | <seconds since 1970>]"
+(($# <= 1)) || fail_usage "$usage"
 case ${1:-} in
+  -h | --help)
+    echo "Usage: $usage"
+    exit 0
+    ;;
   --hours)
     clock_hours
     exit 0
     ;;
-  '') at=$(date +%s) ;;
-  *)
-    [[ $1 =~ ^-?[0-9]+$ ]] || fail_usage "nova-clock-time [--hours | <seconds since 1970>]"
-    at=$1
-    ;;
 esac
+at=${1:-$(date +%s)}
+[[ $at =~ ^-?[0-9]+$ ]] || fail_usage "$usage"
 
-# As Qt writes "h:mm AP": the mark in English, whatever the locale's is (an
-# Italian one has none).
+# The mark in English whatever the locale's, as Qt writes "h:mm AP".
 if [[ $(clock_hours) == 12 ]]; then
   LC_ALL=C date -d "@$at" '+%-I:%M %p'
 else

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQml.Models
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -6,21 +7,16 @@ import qs.Commons
 import qs.Commons as Commons
 import "BarModel.js" as BarModel
 
-// Nova's bar: one on every screen, along its top, with the widgets of its
-// layout in three sections. The shell hands it that part (config) and the
-// widgets the plugins made; a widget dragged to another place on the bar is
-// saved through the shell, which hands the bar its new config. See-through
-// or solid is only a setting (nova bar transparent, Settings → Menu Bar).
+// Nova's bar: one along the top of every screen, with the widgets of
+// shell.json's layout in three sections. Every widget is handed this item as
+// its `bar`; README.md lists what it may use of it.
 //
-// The widgets are handed this item as `bar`, and what they use of it is
-// listed in README.md. It is made of:
-//   ScreenBar   one screen's bar window, its tooltip and its overlays
-//   Sections    the three sections in that window
-//   WidgetSlot  one widget's place: it loads the widget and drags it
+//   ScreenBar   one screen's bar: its window, its tooltip and its shade
+//   Sections    the three sections, fitted to the screen, and moving a widget
+//   WidgetSlot  one widget's place
 //   SeeThrough  the text colour of a see-through bar, and its shade
-//   Tip         the one tooltip
-//   WidgetDrag  a widget being dragged
-//   BarIpc      the IPC targets of the widgets
+//   Tip         the tooltip
+//   BarIpc      what a command can ask of the widgets
 Item {
   id: root
 
@@ -28,39 +24,29 @@ Item {
 
   // { id: { component } }, a widget for each bar-widget plugin that is on.
   property var widgets: ({})
+  // The bar's part of shell.json.
   property var config: ({})
   property var shell: null
 
   // ----------------------------------------------------------- the look
 
   readonly property int thickness: Style.bar.sizeHorizontal
-  // "monospace" until fontconfig resolves it as it draws, so that a new
-  // system font (nova-font-set) reaches the bar without a reload.
   property string fontFamily: Style.font.family
   property color foreground: Commons.Color.bar.text
   property color background: Commons.Color.bar.background
   property color urgent: Commons.Color.bar.active
-  // The text colour as drawn: the theme's, or the one picked to read on the
-  // background while the bar is see-through. Then the background behind the
-  // bar is shaded as much as that text needs (ScreenBar draws it).
+  // The text as drawn: in the theme's colour, or on a see-through bar in the
+  // one that reads on the background there, over as much shade as it needs.
   property color textColour: seeThrough.shown ? seeThrough.colour : foreground
   readonly property bool textFades: seeThrough.fades
   readonly property bool transparent: seeThrough.shown
   property color shadeColour: seeThrough.shade
   property real shadeStrength: seeThrough.shown ? seeThrough.strength : 0
-  // Moved past its screen's edge by nova-toggle-bar.
-  property bool tucked: false
 
   component Fade: ColorAnimation { duration: Style.motion.fade; easing.type: Easing.InOutCubic }
 
-  Behavior on textColour {
-    enabled: root.textFades
-    Fade {}
-  }
-  Behavior on shadeColour {
-    enabled: root.textFades
-    Fade {}
-  }
+  Behavior on textColour { enabled: root.textFades; Fade {} }
+  Behavior on shadeColour { enabled: root.textFades; Fade {} }
   Behavior on shadeStrength {
     enabled: root.textFades
     NumberAnimation { duration: Style.motion.fade; easing.type: Easing.InOutCubic }
@@ -68,120 +54,70 @@ Item {
   Behavior on background { Fade {} }
   Behavior on urgent { Fade {} }
 
-  // The background is measured where the first screen's bar is: every
-  // screen shows the same one, cut to its own shape.
-  readonly property var firstScreen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
-
+  // Measured on the first screen: every one shows the same background, cut
+  // to its own shape.
   readonly property SeeThrough seeThrough: SeeThrough {
+    readonly property var on: Quickshell.screens[0] ?? null
+
+    wanted: root.config?.transparent === true
     thickness: root.thickness
-    screenWidth: root.firstScreen ? root.firstScreen.width : 0
-    screenHeight: root.firstScreen ? root.firstScreen.height : 0
+    screenWidth: on ? on.width : 0
+    screenHeight: on ? on.height : 0
     text: root.foreground
     backdrop: Commons.Color.background
   }
 
   // --------------------------------------------------------- the layout
 
-  // The sections as built, each a list of entries: replaced when the
-  // widgets have to be built again, changed in place when only their
-  // settings change. The centre's anchor is the id of the widget it hangs
-  // off, or "" for none.
-  property var layout: ({ left: [], center: [], right: [] })
-  property string anchor: ""
-
-  onConfigChanged: settle()
-
-  // shell.qml hands the bar its shell. Without one the bar still draws, but
-  // a change made on it is not saved, which the checks on `saves` below
-  // would hide; it is said once, where the smoke tests see it.
-  Component.onCompleted: {
-    if (!shell) console.warn("Bar: started without its shell; layout changes cannot be saved")
-    settle()
-  }
-
-  function settle() {
-    const part = Util.isPlainObject(config) ? config : {}
-    seeThrough.want(part.transparent === true)
-
-    const next = Util.normalizeLayout(part.layout)
-    anchor = BarModel.centerAnchor(part.centerAnchor, next.center)
-
-    // A Repeater cannot tell two lists of entries apart, so a new layout
-    // builds every widget on every screen again. A change of settings alone
-    // (the battery's percentage, the clock's format) is handed to the
-    // widgets in place instead.
-    const changes = BarModel.settingsOnlyChanges(layout, next)
-    if (changes === null) {
-      layout = next
-      return
-    }
-    for (const change of changes) {
-      layout[change.region][change.index] = change.entry
-      const id = BarModel.entryId(change.entry)
-      for (const slot of slots) {
-        if (slot.section !== change.region || slot.widgetId !== id || !slot.widget) continue
-        if ("settings" in slot.widget) slot.widget.settings = BarModel.entrySettings(change.entry)
-      }
-    }
-  }
-
-  // A widget dragged on the bar is saved into shell.json through the shell,
-  // which hands it back; with no shell, nothing can be dragged.
-  readonly property bool saves: !!shell && typeof shell.mutateShellConfig === "function"
+  // { left, center, right }, each a list of { key, entry }; the entries by
+  // their keys; and the widget the centre is centred on.
+  readonly property var layout: BarModel.keyed(Util.normalizeLayout(config?.layout))
+  readonly property var entries: BarModel.byKey(layout)
+  readonly property string anchor: BarModel.anchorOf(config?.centerAnchor, layout.center)
 
   // Runs <command> with bash, and does not wait for it.
   function run(command) {
     if (command) Util.execDetached(command)
   }
 
+  // What the users' own commands last printed, by their widgets' keys: each
+  // runs once, whatever the number of screens.
+  property var printed: ({})
+
+  Instantiator {
+    model: ScriptModel { values: BarModel.commands(root.layout) }
+
+    CommandRun {
+      required property string modelData
+      job: modelData
+      onPrinted: (key, line) => root.printed = Object.assign({}, root.printed, { [key]: line })
+    }
+  }
+
   // ------------------------------------------------------------- tucked
 
-  // nova-toggle-bar tucks the bar away with a flag file, bar-off, read by
-  // its being there. A tucked bar is not unmapped but moved past its
-  // screen's edge (ScreenBar): a mapped surface keeps its glyphs and
-  // textures, so it is back with a change of margin (about 20 ms) rather
-  // than as a new surface (about 150 ms).
-  readonly property string togglesDir: Commons.Color.stateHome + "/nova/toggles"
+  // nova-toggle-bar sets the flag bar-off and says so here. A tucked bar is
+  // moved past the screen's edge rather than unmapped: it is back at once,
+  // not as a new surface.
+  property bool tucked: false
 
-  // Asked while it looks, it looks once more after: the flag may have
-  // flipped back after it looked (the bar off and on again in a moment).
-  Process {
-    id: flagLook
-
-    property bool again: false
-
-    function ask() {
-      again = running
-      if (!running) running = true
-    }
-
-    command: ["test", "-f", root.togglesDir + "/bar-off"]
-    running: true
-    onExited: code => {
-      root.tucked = code === 0
-      if (again) {
-        again = false
-        running = true
-      }
-    }
-  }
-
-  // A file that is not there cannot be watched, so its folder is.
   FileView {
-    path: root.togglesDir
-    watchChanges: true
+    id: tuckedFlag
+    path: Commons.Color.stateHome + "/nova/toggles/bar-off"
     printErrors: false
-    onFileChanged: flagLook.ask()
+    onLoaded: root.tucked = true
+    onLoadFailed: root.tucked = false
+    // Known before the first frame.
+    Component.onCompleted: waitForJob()
   }
 
-  // That watch can stop for good after quick changes, which would leave the
-  // bar tucked away until the shell restarts, so nova-toggle-bar asks as
-  // well.
   IpcHandler {
     target: "nova.bar"
 
+    // A reading under way may have begun before the flag was set.
     function syncHidden(): void {
-      flagLook.ask()
+      tuckedFlag.waitForJob()
+      tuckedFlag.reload()
     }
   }
 
@@ -191,97 +127,72 @@ Item {
 
   // ---------------------------------------------------- slots and buttons
 
-  // The slot of every widget on every screen's bar, in the order they came;
-  // and every button that takes a click (BarButton lists itself), for a
-  // click on the slot or on the bar under an open panel.
+  // Every widget's slot on every screen's bar; and every button that takes a
+  // click (BarButton lists itself), for a click on the bar under an open
+  // panel's surface.
   property var slots: []
   property var buttons: []
 
-  function listSlot(slot, on) {
-    slots = BarModel.listed(slots, slot, on)
+  function _listed(list, item, on) {
+    const others = list.filter(other => other !== item)
+    return on ? others.concat([item]) : others
   }
 
-  function listButton(button, on) {
-    buttons = BarModel.listed(buttons, button, on)
-  }
-
-  function windowOf(item) {
-    return item && item.QsWindow ? item.QsWindow.window : null
-  }
+  function listSlot(slot, on) { slots = _listed(slots, slot, on) }
+  function listButton(button, on) { buttons = _listed(buttons, button, on) }
 
   function inWindow(item, window) {
-    return !!item && !!window && windowOf(item) === window
+    return !!item && !!window && item.QsWindow.window === window
   }
 
-  // Two windows on one screen are one bar's: a window can be made anew
-  // while its screen stays.
-  function sameBar(one, other) {
-    return !!one && !!other && (one === other || BarModel.sameScreen(one.screen, other.screen))
-  }
+  // The screen whose copy of a widget a key or a command reaches.
+  property string focusedScreen: Hyprland.focusedMonitor?.name ?? ""
 
-  // The name of the screen <slot>'s bar is on.
-  function screenOf(slot) {
-    const screen = windowOf(slot)?.screen
-    return screen ? String(screen.name || "") : ""
-  }
-
-  // The output Hyprland has focused, where a panel opened by a key goes;
-  // "" until it names one, which leaves the choice to BarModel.reached.
-  readonly property string focusedOutput: Hyprland.focusedMonitor?.name ?? ""
-
-  // The slots of the live copies of widget <id>, one on each screen's bar.
   function slotsOf(id) {
-    return id ? slots.filter(slot => slot.widgetId === id && !!slot.widget) : []
+    return slots.filter(slot => slot.widgetId === id && slot.widget)
   }
 
-  // Every live copy of a widget.
+  // Every live copy of a widget, and the one a call reaches.
   function copiesOf(id) {
-    return slotsOf(String(id || "")).map(slot => slot.widget)
+    return slotsOf(id).map(slot => slot.widget)
+  }
+
+  function reached(id) {
+    return BarModel.reached(slotsOf(id), focusedScreen)?.widget ?? null
   }
 
   // ------------------------------------------------------------- panels
 
   function isPanel(widget) {
-    return !!widget && typeof widget.open === "function" && typeof widget.close === "function" && widget.opened !== undefined
+    return typeof widget?.open === "function" && typeof widget.close === "function" && widget.opened !== undefined
   }
 
-  // The panels a section shows on one bar, or on any with no window, in the
-  // order of the layout: of each entry, the first copy that is drawn and is
-  // a panel. Widgets without a panel, and hidden ones, are passed over.
-  function panelsIn(section, window) {
-    const shows = slot => slot.section === section && (!window || sameBar(windowOf(slot), window))
-      && BarModel.isDrawn(slot) && slot.widget.visible === true && isPanel(slot.widget)
-    return (layout[section] || []).map(entry => slotsOf(BarModel.entryId(entry)).find(shows))
-      .filter(slot => !!slot)
+  // The slots of the panels a section shows, in its order: on one screen's
+  // bar, <sections>, or on any.
+  function panelsIn(section, sections) {
+    return (layout[section] || []).map(item => slots.find(slot => slot.key === item.key && slot.drawn
+      && isPanel(slot.widget) && (!sections || slot.sections === sections))).filter(slot => !!slot)
   }
 
-  // The id of a section's <n>th panel, from one, as the keys count them; ""
-  // past the last. Every bar has the same layout, so any can be counted; the
-  // panel opens on the focused screen.
+  // The id of a section's <n>th panel, from one, as the keys count them.
   function panelAt(section, n) {
-    const slot = panelsIn(String(section || ""), null)[Math.round(Number(n)) - 1]
-    return slot ? slot.widgetId : ""
+    return panelsIn(section, null)[Math.round(Number(n)) - 1]?.widgetId ?? ""
   }
 
-  // Opens the panel before (<step> below 0) or after <owner>'s, on the same
-  // bar, from the last round to the first. Whether one opened.
+  // Opens the panel before (<step> below 0) or after <owner>'s on its bar,
+  // from the last round to the first. Whether one opened.
   function nextPanel(owner, step) {
-    const from = owner ? slots.find(slot => slot.widget === owner) : null
-    if (!from) return false
-    const panels = panelsIn(from.section, windowOf(from))
+    const from = slots.find(slot => slot.widget === owner)
+    const panels = from ? panelsIn(from.section, from.sections) : []
     const at = panels.indexOf(from)
     if (at === -1 || panels.length < 2) return false
-    const to = panels[(at + panels.length + (step < 0 ? -1 : 1)) % panels.length].widget
-    if (!to || to === owner) return false
-    to.open()
+    panels[(at + panels.length + (step < 0 ? -1 : 1)) % panels.length].widget.open()
     return true
   }
 
-  // The copy of a widget with a panel that a key acts on.
   function panelOf(id) {
-    const copies = slotsOf(String(id || "")).filter(slot => isPanel(slot.widget))
-      .map(slot => ({ slot: slot, screen: screenOf(slot), open: slot.widget.opened === true }))
-    return BarModel.reached(copies, focusedOutput)?.widget ?? null
+    const widget = reached(id)
+    return isPanel(widget) ? widget : null
   }
 
   // The shell's summon, hide and toggle, for the panels that are the bar's.
@@ -301,9 +212,8 @@ Item {
     return panelOf(id)?.opened === true
   }
 
-  // One card or panel open at a time, <popup>: one that opens takes the
-  // place, and the one there closes (handing its place over when it can, so
-  // that it goes at once); one that closes gives the place back.
+  // The one card or panel open: one that opens takes the place, and the one
+  // there closes.
   property var popup: null
 
   function claimPopup(key, open) {
@@ -318,57 +228,17 @@ Item {
     else if ("close" in before) before.close()
   }
 
-  // ------------------------------------------------------------ tooltip
+  // --------------------------------------------------------- the pointer
 
-  // Asked for with tip.ask(widget, text), taken back with tip.withdraw().
   readonly property Tip tip: Tip {}
 
-  // ----------------------------------------------------------- the peek
+  // The centre section the pointer is on. Widgets there show what they
+  // otherwise hide (the indicators that are off), but not under a card that
+  // opens over it (its widget says so with `hidesPeek`).
+  property Item pointedCentre: null
 
-  // The indicators' hidden icons show while the pointer is on the centre,
-  // and stay until it leaves the bar: showing them widens the centre, which
-  // can slide a neighbour under a pointer that has not moved, and hiding
-  // them then would slide it back and show them once more. A card open over
-  // the centre (the clock's, the weather's: their widgets say so with
-  // `hidesPeek`) keeps them hidden.
-  readonly property bool peek: peekHeld && !(popup && popup.hidesPeek === true)
-  property bool peekHeld: false
-  property bool centreUnderPointer: false
-  // Each screen's bar counts itself in and out, so that a pointer going
-  // from one bar to another is counted whichever of the two comes first.
-  property int barsUnderPointer: 0
-
-  function pointerOnCentre(on) {
-    centreUnderPointer = on
-    if (on) {
-      peekEnd.stop()
-      peekHeld = true
-    } else {
-      peekEnd.restart()
-    }
-  }
-
-  function pointerOnBar(on) {
-    barsUnderPointer = Math.max(0, barsUnderPointer + (on ? 1 : -1))
-    if (barsUnderPointer === 0) peekEnd.restart()
-  }
-
-  // It only ends the peek: a pointer that left the bar and came back has
-  // not been on the centre again.
-  Timer {
-    id: peekEnd
-    interval: 120
-    onTriggered: if (!root.centreUnderPointer && root.barsUnderPointer === 0) root.peekHeld = false
-  }
-
-  // The users' command widgets' commands, each run once for all the
-  // screens.
-  readonly property CommandRuns commands: CommandRuns {}
-
-  // --------------------------------------------------------------- drag
-
-  readonly property WidgetDrag widgetDrag: WidgetDrag {
-    bar: root
+  function peeks(widget) {
+    return !!pointedCentre && popup?.hidesPeek !== true && inWindow(pointedCentre, widget.QsWindow.window)
   }
 
   // ------------------------------------------------------------ screens

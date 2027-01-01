@@ -1,52 +1,44 @@
 // stub: bin/hyprctl hyprctl
-// stub: bin/xkbcli xkbcli
 // warns: HYPRLAND_INSTANCE_SIGNATURE
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "lib"
 import "plugins/bar/widgets" as Widgets
 
-// The keyboard layout widget, the real KeyboardLayout.qml on a fake bar, and
-// its plugin's service, the real KeyboardLayoutSeat.qml, with hyprctl and
-// xkbcli stubs. The service reads nothing while no copy holds it; two copies,
-// as on two screens, have it read the seat and xkb's codes once, and both
-// show the code; a click on either switches the one keyboard once; with the
-// copies gone it rests. A read starts only while a copy holds the service,
-// as it is asked, and one asked during another starts as that one ends:
-// "nothing" is read from the hold, "once" once the reads are over, and the
-// click's once its 600 ms (switched) and the read after it are.
+// The keyboard's layout, the real widget and its service on a fake bar, with
+// Hyprland's answer a file: which keyboard counts among the buttons and the
+// virtual ones Hyprland lists, the code shown, and a click that switches
+// them all.
 ShellRoot {
   id: test
 
   property Item stage: Item {}
   property Widgets.KeyboardLayoutSeat service: Widgets.KeyboardLayoutSeat {}
-  property var copies: []
+  readonly property var services: ({ "nova.keyboard-layout": service })
 
   property QtObject fakeBar: QtObject {
     readonly property int thickness: 30
     readonly property string fontFamily: "monospace"
-    readonly property color foreground: "white"
-    readonly property color background: "black"
     readonly property color textColour: "white"
     readonly property color urgent: "red"
     readonly property bool textFades: false
-    readonly property bool peek: false
-    property var popup: null
     property QtObject tip: QtObject {
       function ask(button, text) {}
       function withdraw(button) {}
     }
-    property QtObject shell: QtObject {
-      function serviceFor(id) { return id === "nova.keyboard-layout" ? test.service : null }
-    }
+    property var shell: ({ serviceFor: id => test.services[id] ?? null })
     function listButton(button, on) {}
-    function claimPopup(key, open) { popup = open ? key : null }
-    function run(command) {}
   }
 
-  function check(name, got, want) {
-    const same = JSON.stringify(got) === JSON.stringify(want)
-    console.log((same ? "ok   " : "FAIL ") + name + (same ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+  Waiter {
+    id: waiter
+    seconds: 8
+  }
+
+  function same(got, want, what) {
+    const ok = JSON.stringify(got) === JSON.stringify(want)
+    console.log((ok ? "ok   " : "FAIL ") + what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
   }
 
   function finish() {
@@ -54,95 +46,68 @@ ShellRoot {
     Qt.quit()
   }
 
-  // <then> once <ready> holds, looked at every 50 ms; <what> fails after 5 s.
-  function when(ready, what, then) {
-    waiter.ready = ready
-    waiter.what = what
-    waiter.then = then
-    waiter.left = 100
-    waiter.restart()
+  function keyboard(name, layout, index, keymap) {
+    return { name: name, layout: layout, active_layout_index: index, active_keymap: keymap }
   }
 
-  Timer {
-    id: waiter
-    property var ready: null
-    property var then: null
-    property string what: ""
-    property int left: 0
-    interval: 50
-    repeat: true
-    onTriggered: {
-      if (ready()) {
-        stop()
-        then()
-      } else if (--left <= 0) {
-        stop()
-        test.check(what, false, true)
-        test.finish()
-      }
-    }
+  // What the service makes of these keyboards.
+  function of(keyboards, named) {
+    service.named = named || ""
+    service.take(JSON.stringify({ keyboards: keyboards }))
+    return [service.several, service.code, service.keymap]
   }
 
-  readonly property string home: Quickshell.env("HOME")
-
-  // The calls the stubs saw, a line each, but Style's reads of Hyprland's
-  // look (getoption), which are the shell's, not the widget's.
+  // The calls the stub saw, but Style's reads of Hyprland's look.
   function calls() {
     callsFile.reload()
-    return callsFile.text().split("\n").filter(line => line !== "" && line.indexOf(" getoption ") < 0)
+    return callsFile.text().split("\n").filter(line => line !== "" && !line.includes(" getoption "))
   }
 
   FileView {
     id: callsFile
-    path: test.home + "/stub-calls"
+    path: Quickshell.env("HOME") + "/stub-calls"
     blockAllReads: true
     printErrors: false
   }
 
   FileView {
     id: devices
-    path: test.home + "/devices.json"
+    path: Quickshell.env("HOME") + "/devices.json"
+    blockWrites: true
     printErrors: false
-    onSaved: test.rest()
   }
 
-  Component {
-    id: layout
-    Widgets.KeyboardLayout {}
+  Component { id: layout; Widgets.KeyboardLayout {} }
+
+  Component.onCompleted: {
+    devices.setText(JSON.stringify({ keyboards: [keyboard("power-button", "us,de", 0, "English (US)"), keyboard("laptop", "us,de", 1, "German")] }))
+    Qt.callLater(begin)
   }
 
-  Component.onCompleted: devices.setText(JSON.stringify({ keyboards: [
-    { name: "at-translated-set-2-keyboard", layout: "us,de", active_layout_index: 1, active_keymap: "German" }
-  ] }))
-
-  // Whether no read of the seat or of xkb runs, or is owed.
-  function quiet() {
-    return !service.seat.running && !service.seat.owed && !service.xkb.running
-  }
-
-  function rest() {
-    check("unheld, the service reads nothing", [service.wanted, service.seat.running, service.xkb.running, calls()], [false, false, false, []])
-    copies = [layout.createObject(stage, { bar: fakeBar }), layout.createObject(stage, { bar: fakeBar })]
-    when(() => copies.every(copy => copy.code === "DE") && calls().length >= 2 && quiet(), "held, both copies show the code", held)
-  }
-
-  function held() {
-    check("two copies hold the one service", service.holders.length, 2)
-    check("which read the seat and xkb once", calls().slice().sort(), ["hyprctl -j devices", "xkbcli list --load-exotic"])
-    check("both copies show, with the keymap as their tip", copies.map(copy => [copy.visible, copy.keymap]),
-      [[true, "German"], [true, "German"]])
-    copies[1].next()
-    when(() => calls().length >= 4 && !service.switched.running && quiet(), "a click switches the keyboard, and the seat is read again", clicked)
-  }
-
-  function clicked() {
-    check("the one keyboard moved on, once", calls().slice(2).sort(),
-      ["hyprctl -j devices", "hyprctl switchxkblayout at-translated-set-2-keyboard next"])
-    for (const copy of copies) copy.destroy()
-    copies = []
-    when(() => service.holders.length === 0, "with the copies gone, the service rests", () => {
-      check("with the copies gone, the service rests", [service.holders.length, service.wanted, quiet()], [0, false, true])
-      finish()
+  function begin() {
+    same(calls(), [], "with no bar to show it, nothing is asked")
+    const copies = [layout.createObject(stage, { bar: fakeBar }), layout.createObject(stage, { bar: fakeBar })]
+    waiter.when(() => service.keyboard !== null, "Hyprland is asked", () => {
+      same([copies.map(copy => copy.visible), service.code, service.keymap, calls()], [[true, true], "DE", "German", ["hyprctl -j devices"]],
+        "two screens show the layout of the keyboard typed on, asked for once")
+      service.next()
+      waiter.when(() => calls().length === 2, "a click switches", () => {
+        same(calls()[1], "hyprctl switchxkblayout all 0", "a click goes on to the next layout, after the last the first, on every keyboard")
+        rules()
+      })
     })
+  }
+
+  function rules() {
+    const button = keyboard("power-button", "us,de", 0, "English (US)")
+    same(of([button, keyboard("laptop", "us,de", 0, "English (US)")]), [true, "US", "English (US)"], "none switched yet")
+    same(of([button, keyboard("usb", "us,de", 1, "German"), keyboard("laptop", "us,de", 0, "English (US)")], "laptop"), [true, "US", "English (US)"],
+      "the one that switched last counts")
+    same(of([keyboard("hl-virtual-keyboard-fcitx", "us,de", 1, "German"), button], "gone"), [true, "US", "English (US)"], "a virtual keyboard never, and one unplugged no more")
+    same(of([keyboard("laptop", "us", 0, "English (US)")]), [false, "US", "English (US)"], "a keyboard with one layout shows nothing")
+    same(of([]), [false, "", ""], "nor does a computer with no keyboard")
+    service.take("couldn't connect")
+    same(service.keyboard, null, "an answer that is none changes nothing")
+    finish()
   }
 }

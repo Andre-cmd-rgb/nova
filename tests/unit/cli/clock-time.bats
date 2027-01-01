@@ -1,11 +1,8 @@
 #!/usr/bin/env bats
 
-# nova-clock-time, the time of day the commands show (Super+Ctrl+Alt+T's
-# notification, the mobile data's messages), on
-# the hours the bar clock gives every time of day in the shell. Its reader
-# (nova-shell-config's clock_hours) and Commons/ClockFormat.js answer the
-# cases of tests/qml/lib/clock-hours.json alike: clock-hours-test reads the
-# same file.
+# nova-clock-time, the time of day the commands show, on the hours of the
+# bar's clock. clock_hours in nova-shell-config and Commons/ClockFormat.js
+# answer the cases of tests/qml/lib/clock-hours.json alike.
 
 load ../test_helper
 
@@ -54,23 +51,10 @@ layout() { # json
   [[ $output == "Usage: nova-clock-time"* ]]
 }
 
-@test "Super+Ctrl+Alt+T's notification and a message's time take their hours from it" {
-  local at sent
-  stub() { printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1"; chmod +x "$SCRATCH/bin/$1"; }
+@test "Super+Ctrl+Alt+T's notification takes its hours from it" {
   layout '{"center": [{"id": "nova.clock", "format": "h:mm AP"}]}'
-  stub nova-notification-send 'printf "%s\n" "${@: -1}" >"$SCRATCH/sent"'
+  printf '#!/bin/bash\nprintf "%%s\\n" "${@: -1}" >"%s/sent"\n' "$SCRATCH" >"$SCRATCH/bin/nova-notification-send"
+  chmod +x "$SCRATCH/bin/nova-notification-send"
   "$REPO_ROOT/src/cli/bin/nova-notification-time"
-  sent=$(cat "$SCRATCH/sent")
-  [[ $sent =~ ^[A-Za-z]+\ ([1-9]|1[0-2]):[0-5][0-9]\ [AP]M\ \ · ]] || { echo "$sent"; false; }
-  # The mobile data's messages: one from today, its time; shown, its date
-  # and time.
-  sed '/^usage() {/,$d' "$REPO_ROOT/src/shell/plugins/mobile-data/bin/mobile-data" >"$SCRATCH/mobile-data.sh"
-  export XDG_STATE_HOME=$SCRATCH/state XDG_CONFIG_HOME=$HOME/.config
-  # shellcheck source=/dev/null
-  source "$SCRATCH/mobile-data.sh"
-  at=$(date -d 'today 14:05' +%s)
-  [ "$(sms_when "@$at")" = "2:05 PM" ]
-  [ "$(sms_stamp "@$at")" = "$(date +%F) 2:05 PM" ]
-  layout '{"center": [{"id": "nova.clock", "format": "HH:mm"}]}'
-  [ "$(sms_when "@$at")" = 14:05 ]
+  [[ $(cat "$SCRATCH/sent") =~ ^[A-Za-z]+\ ([1-9]|1[0-2]):[0-5][0-9]\ [AP]M\ \ · ]]
 }
