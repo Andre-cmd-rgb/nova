@@ -34,8 +34,15 @@ ListView {
     width: list.width - 2 * (list.margin - list.inset)
     inset: list.inset
     title: "Installed"
-    note: list.count > 0 ? ""
-      : list.store.installed ? "None of the apps the App Center knows is installed yet. Discover has a few to start with." : "Loading…"
+    note: list.count > 0 || list.store.installed ? "" : "Loading…"
+  }
+
+  EmptyState {
+    parent: list
+    visible: list.count === 0 && list.store.installed !== null
+    glyph: "\u{F003B}"
+    title: "No apps installed yet"
+    hint: "Discover has a few to start with."
   }
 
   delegate: AppRow {

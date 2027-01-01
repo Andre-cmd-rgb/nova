@@ -154,12 +154,13 @@ PageScroll {
     }
   }
 
-  Toggle {
-    width: parent.width
+  Section {
     visible: page.store.installed !== null && page.store.missing.indexOf("flatpak") < 0
-    label: "Update Flathub's apps automatically"
-    detail: "Once a day, on mains power and never on a metered connection. CachyOS's apps are updated with the system."
-    checked: page.store.autoUpdate
-    onClicked: page.store.setAutoUpdate(!checked)
+    Toggle {
+      label: "Update Flathub's apps automatically"
+      detail: "Once a day, on mains power and never on a metered connection. CachyOS's apps are updated with the system."
+      checked: page.store.autoUpdate
+      onClicked: page.store.setAutoUpdate(!checked)
+    }
   }
 }
