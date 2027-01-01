@@ -11,6 +11,10 @@ use nova_dictation::mic::{self, Microphone};
 use nova_dictation::paste;
 use nova_dictation::session::Session;
 
+extern "C" {
+    fn prctl(option: i32, ...) -> i32;
+}
+
 /// A folder of the user's: <variable>, or <under> the home.
 fn folder(variable: &str, under: &str) -> PathBuf {
     let set = std::env::var_os(variable).filter(|v| !v.is_empty());
@@ -28,9 +32,6 @@ fn record(microphone: &Microphone) -> Command {
         .args(["--target", &microphone.node, "-P"])
         .arg("{ application.name = \"Dictation\" node.dont-reconnect = true node.dont-fallback = true }")
         .arg("-");
-    extern "C" {
-        fn prctl(option: i32, ...) -> i32;
-    }
     // SAFETY: PR_SET_PDEATHSIG, a system call alone: however this ends, the
     // microphone does not stay open.
     unsafe {
@@ -71,6 +72,10 @@ fn dictate() -> Result<(), String> {
     }
     // The first to go where memory runs out, as the largest by far.
     let _ = std::fs::write("/proc/self/oom_score_adj", "500");
+    // What is said is in memory alone: a crash does not have it written to
+    // the disk (systemd-coredump). Last, as /proc/self is root's from here on.
+    // SAFETY: PR_SET_DUMPABLE, a system call alone.
+    unsafe { prctl(4, 0usize) };
     let session = Session {
         recorder: record(&microphone),
         wakes: microphone.wakes.then_some(microphone.label),
