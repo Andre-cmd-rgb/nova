@@ -7,7 +7,7 @@
 //! matched by their fields, followed as they come). Both give a descriptor
 //! to poll, so that a watcher sleeps until there is something for it. And
 //! the little JSON the daemons read and write (`json`): Hyprland's answers,
-//! the shell's, PipeWire's graph. And desktop entries, read as GLib reads
+//! the shell's, PipeWire's graph. And base64. And desktop entries, read as GLib reads
 //! them (`keyfile`), for nova-launch and the daemon alike. And a folder of
 //! Nova's that another program of the account's can write to, the cache
 //! (`Folder`): files written whole and read where they are files, no link
@@ -22,6 +22,7 @@
 //! # Ok::<(), nova_sd::Error>(())
 //! ```
 
+pub mod base64;
 mod bus;
 mod error;
 mod ffi;
