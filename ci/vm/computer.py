@@ -122,6 +122,8 @@ class Computer(VM):
         """Nova's key for something, by what Super+K calls it."""
         if what not in self.keys:
             for bind in json.loads(self.me("hyprctl -j binds")):
+                if bind["key"].startswith("XF86"):  # a laptop's own, which this keyboard has not
+                    continue
                 mods = [name for bit, name in ((64, "super"), (4, "ctrl"), (8, "alt"), (1, "shift")) if bind["modmask"] & bit]
                 self.keys.setdefault(bind["description"], "+".join(mods + [bind["key"].lower()]))
         if what not in self.keys:
