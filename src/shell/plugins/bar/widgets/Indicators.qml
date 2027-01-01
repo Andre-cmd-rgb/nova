@@ -89,7 +89,8 @@ BarWidget {
     index: 3
     name: "Caffeine"
     glyph: "\u{F0176}"
-    tip: on ? "Caffeine on: the screen stays on" : "Caffeine: keep the screen on"
+    tip: !on ? "Caffeine: keep the screen on"
+      : Charge.present ? "Caffeine on: the screen stays on, and a closed lid locks it" : "Caffeine on: the screen stays on"
     onClicked: widget.bar.run("nova-caffeine toggle")
   }
 }
