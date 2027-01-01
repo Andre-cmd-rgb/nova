@@ -233,8 +233,10 @@ def downloads(vm):
     vm.shot("the home folder")
     there = set(vm.run(f"ls {HOME}").splitlines())
     vm.check("the home has its folders", "" if {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"} <= there else f"only {sorted(there)}")
+    beside = vm.me("cat ~/.config/gtk-3.0/bookmarks", check=False)
+    vm.check("Files has Downloads and Documents at its side", "" if "/Downloads" in beside and "/Documents" in beside else f"its bookmarks: {beside!r}")
     vm.click_on("Downloads")
-    time.sleep(1)
+    vm.key("enter", 1.5)
     for name in FOR_DOWNLOAD:
         vm.click_on(name.split(".")[0])
         vm.key("enter", 3)
@@ -322,6 +324,7 @@ def call(vm):
     vm.shot("the browser asks for the screen")
     vm.key("alt+a", 4)
     vm.shot("what to present")
+    vm.key("down")  # picks the first row, which Enter then shares
     vm.key("enter", 3)
     vm.shot("presenting")
     close_all(vm)

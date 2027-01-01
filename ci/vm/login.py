@@ -52,8 +52,9 @@ def film(vm, name, seconds, until=None):
 
 
 def melts(vm, what, empty):
-    """From the login screen into the desktop, or back: a moment of the wallpaper's colour is all there may be between, and a frame or two with a pointer on it."""
-    wrong = {"black": 0, "little on one colour": 200}
+    """From the login screen into the desktop, or back: a moment of the wallpaper's colour is all there may be between, and a frame or two with a pointer on it.
+    Black is what Hyprland sets the screen up with until its first frame: 0.25 s on a laptop, 0.4 here, where nothing but the processor draws."""
+    wrong = {"black": 600, "little on one colour": 200}
     vm.check(f"{what}: neither black nor something alone on an empty screen", ", ".join(f"{word} for {empty[word]} ms" for word, most in wrong.items() if empty.get(word, 0) > most))
 
 
