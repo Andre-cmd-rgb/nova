@@ -1130,6 +1130,35 @@ fn a_disk_full_or_a_sync_killed_as_it_keeps_its_state_loses_nothing() {
 }
 
 #[test]
+fn a_listing_with_nothing_in_it_deletes_nothing() {
+    let pc = Pc::new("blank");
+    let server = Server::new();
+    let phone = Phone::new(&server);
+    server.fake.state().sync_tokens = false;
+    phone.event("home", "a", "A");
+    phone.event("home", "b", "B");
+    pc.add(&server);
+    pc.sync();
+    phone.event("home", "c", "C");
+    server.fake.state().blank = true;
+    pc.sync();
+    pc.check(
+        pc.items("Home").uids() == ["a", "b"],
+        "a listing without even the calendar in it deletes nothing here",
+    );
+    pc.check(
+        pc.status_of(&pc.account()).text("state") == "error",
+        "and the status says the server's answer was no good",
+    );
+    server.fake.state().blank = false;
+    pc.sync();
+    pc.check(
+        pc.items("Home").uids() == ["a", "b", "c"],
+        "the next one brings what is new",
+    );
+}
+
+#[test]
 fn icloud_has_its_own_words_for_a_refused_password() {
     let mut pc = Pc::new("icloud");
     let server = Server::of(Some("me@icloud.com"), Some("abcd-efgh-ijkl-mnop"), None);

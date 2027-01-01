@@ -341,7 +341,12 @@ impl<'a> CalendarSync<'a> {
         }
         let mut changed = BTreeMap::new();
         let mut gone: BTreeSet<String> = self.state.items.keys().cloned().collect();
-        for f in propfind(self.http(), &href, "<d:getetag/><d:resourcetype/>", "1")? {
+        let listed = propfind(self.http(), &href, "<d:getetag/><d:resourcetype/>", "1")?;
+        if listed.is_empty() {
+            // Not even the calendar itself: it says nothing of its items.
+            return Err(SyncError::error("The server's answer could not be read."));
+        }
+        for f in listed {
             let folder = f.props.find("resourcetype");
             if folder.is_some_and(|t| !t.children.is_empty()) {
                 continue;
