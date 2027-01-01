@@ -23,7 +23,7 @@ scene_bin() {
   mkdir -p "$bin"
   for name in systemctl systemd-run dbus-update-activation-environment loginctl powerprofilesctl pkexec sudo \
     systemd-inhibit nmcli bluetoothctl rfkill ddcutil uwsm nova-launch lspci flatpak fwupdmgr fprintd-list \
-    nova-apps-autoupdate nova-theme-apply; do
+    nova-theme-apply; do
     printf '#!/bin/sh\nexit 0\n' >"$bin/$name"
   done
   # The decoders run as they are: CI's container cannot make the sandbox, and
@@ -55,7 +55,7 @@ EOF
 echo '{"layouts":["us","de:nodeadkeys"],"switch":"alts","repeat":{"delay":250,"rate":40},"speed":0,"naturalScroll":{"mouse":false,"touchpad":true},"tapToClick":true,"touchpad":true}'
 EOF
   printf '#!/bin/sh\necho '\''{"kind":"threshold","limit":80,"on":true,"start":75,"lowest":50,"highest":99}'\''\n' >"$bin/nova-battery-limit"
-  for name in catalog installed refresh run shots size behind; do install -m 755 "$stubs/apps" "$bin/nova-apps-$name"; done
+  for name in catalog installed refresh shots facts aur job autoupdate open; do install -m 755 "$stubs/apps" "$bin/nova-apps-$name"; done
   for name in nova-privacy nova-calendar-sync nova-shortcuts nova-time nova-locale nova-printers; do
     install -m 755 "$stubs/$name" "$bin/$name"
   done
@@ -103,18 +103,6 @@ EOF
     {name: "mesa", old: "1:26.3.1-1", new: "1:26.3.2-1", size: 31000000, repo: "cachyos", kind: "system"},
     {name: "Flatseal", old: "2.3.1", new: "2.4.0", size: 5200000, repo: "flathub", kind: "flatpak"}] |
     {checked: $now, updates: ., download: (map(.size) | add), restart: true, news: [], error: null}' >"$state/updates.json"
-  # An app or two for each of the App Center's shelves.
-  jq -Rn '[inputs | split("|") | {id: .[0], name: .[1], category: .[2], summary: .[3], page: (.[0] + ".json"),
-      sources: [{kind: "flathub", app: .[0]}], featured: .[2], position: 0, rank: 900}]' >"$home/more-apps.json" <<'EOF'
-org.libreoffice.LibreOffice|LibreOffice|work|Documents, spreadsheets and slides
-md.obsidian.Obsidian|Obsidian|work|Notes that link to each other
-com.visualstudio.code|Visual Studio Code|develop|Edit, run and debug code
-org.gnome.Boxes|Boxes|develop|Virtual computers
-org.videolan.VLC|VLC|media|Plays most films and songs
-com.spotify.Client|Spotify|media|Music and podcasts online
-net.ankiweb.Anki|Anki|learn|Flash cards that come back in time
-org.kde.kalgebra|KAlgebra|learn|Graph calculator
-EOF
   event() { # calendar file, id, lines...
     local file=$1 id=$2
     shift 2
