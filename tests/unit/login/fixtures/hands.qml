@@ -13,7 +13,7 @@ import "plugins/greeter"
 //   key:<name>      presses Return, Left, Right, Tab, Down, Escape...
 //   click:<words>   clicks what has these words on it
 //   chosen:<name>   waits for this person to be the one lit
-//   failed          waits for a login refused
+//   failed:<words>  waits for a login refused in these words
 //   still           waits for what moves to have come to rest
 //   picture:<name>  takes one of the whole display, to $PICTURES/<name>.png
 //
@@ -87,7 +87,7 @@ ShellRoot {
       return hands.mouseClick(words, words.width / 2, words.height / 2)
     }
     case "chosen": return waitFor(() => !!find(hands.parent, item => item.name === rest && item.current === true))
-    case "failed": return waitFor(() => !greeter.checking && greeter.failure !== "")
+    case "failed": return waitFor(() => !greeter.checking && greeter.failure === rest)
     case "still": {
       let frames = 10
       return waitFor(() => --frames < 0)

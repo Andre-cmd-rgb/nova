@@ -70,6 +70,8 @@ ShellRoot {
       same(greetd.told.length, 2, "one login at a time")
       greetd.authFailure("pam_authenticate: AUTH_ERR")
       same(login.failure, "Wrong password", "a refusal is said in words")
+      greetd.error("i/o error: Broken pipe (os error 32)")
+      same(login.failure, "Wrong password", "and stands, as greetd cannot call off what has failed")
       check(login.checking, "the field waits for greetd to be done with it")
     },
     () => {

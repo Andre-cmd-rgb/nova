@@ -96,7 +96,7 @@ told() { grep -v '^-j' "$SCRATCH/hyprctl"; }
 
 @test "one person: the password is all it asks, a wrong one is said, and the right one starts Nova" {
   look ada tokyo-night
-  hands shown still picture:one type:wrong picture:typed key:Return failed still picture:refused \
+  hands shown still picture:one type:wrong picture:typed key:Return failed:Wrong_password still picture:refused \
     type:zebra7 key:Return
   [ "$status" -eq 0 ]
   [ "$(jq -rs 'map(.type) | join(" ")' "$REQUESTS")" = "create_session post_auth_message_response cancel_session create_session post_auth_message_response start_session" ]
@@ -135,7 +135,8 @@ told() { grep -v '^-j' "$SCRATCH/hyprctl"; }
 @test "without a password Return is enough, and an expired one is told from a wrong one" {
   people 'max:1000:Max' 'kid:1001:Kid'
   echo kid >"$NOVA_LOGIN_STATE/blank"
-  hands shown type:zebra7 key:Return failed still picture:expired key:Right chosen:Kid still picture:no-password key:Return
+  hands shown type:zebra7 key:Return 'failed:Your_password_has_expired._Change_it_on_a_console_(Ctrl+Alt+F2)' still picture:expired \
+    key:Right chosen:Kid still picture:no-password key:Return
   [ "$status" -eq 0 ]
   [ "$(jq -rs 'map(.username // empty) | join(" ")' "$REQUESTS")" = "max kid" ]
 }

@@ -80,7 +80,8 @@ QtObject {
       if (expired) login.said = ""
       login.refuse(expired ? "Your password has expired. Change it on a console (Ctrl+Alt+F2)" : "Wrong password")
     }
-    function onError(error) { login.refuse("Could not log in") }
+    // After a refusal it is only that greetd cannot call off what has failed.
+    function onError(error) { if (login.failure === "") login.refuse("Could not log in") }
 
     function onReadyToLaunch() {
       login.held = ""
