@@ -315,7 +315,7 @@ def pictures(vm):
 BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "gnome": (BARE, gnome), "both": ("kde", in_turn.both), "update": (BARE, update),
+         "gnome": (BARE, gnome), "both": ("kde", in_turn.both), "flatpak": ("kde", in_turn.flatpak), "update": (BARE, update),
          "login": (BARE, login.login), "pictures": (BARE, pictures)}
 
 if __name__ == "__main__":

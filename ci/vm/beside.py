@@ -108,6 +108,58 @@ def both(vm):
     still_open(vm)
 
 
+def flatpak(vm):
+    """TEMPORARY: Chrome from Flathub, as on a real computer with KDE."""
+    vm.run("pacman -Syu --noconfirm flatpak && flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo", 900)
+    vm.run("flatpak install -y --noninteractive flathub com.google.Chrome >/tmp/flatpak.log 2>&1 || { tail -n 20 /tmp/flatpak.log; exit 1; }", 1200)
+    config = f"/home/{USER}/.var/app/com.google.Chrome/config/google-chrome"
+    vm.run(f"runuser -u {USER} -- sh -c 'mkdir -p {config} && touch \"{config}/First Run\"'")
+    vm.choose("plasma")
+    vm.reboot()
+
+    def site():
+        vm.run("systemd-run --quiet --unit=website python3 /run/vm/website.py")
+
+    def look(how, page):
+        vm.me(f"setsid {how} {SITE}/{page} >/tmp/browser.log 2>&1 &")
+        vm.wait(f"grep -q '^/{page} ' /tmp/website.log", 90, f"{page} in Chrome")
+        time.sleep(4)
+        known = vm.run(f"grep '^/{page} ' /tmp/website.log").split()[1]
+        options = vm.run(f"tr '\\0' ' ' </proc/$(pgrep -u {USER} -f '^/app/extra/chrome ' -o)/cmdline", check=False)
+        vm.shot(f"Chrome {page}", still=False)
+        vm.run(f"p=$(pgrep -u {USER} -f '^/app/extra/chrome ' -o); kill $p; for _ in $(seq 75); do [ -e /proc/$p ] || break; sleep 0.2; done; sleep 1; pkill -KILL -u {USER} -f '^/app/extra/chrome '", check=False)
+        seals = vm.run(f"cp $(find '{config}/Default' -name Cookies | head -n 1) /tmp/cookies && python3 -c \"import sqlite3; print([(n, bytes(v[:3])) for n, v in sqlite3.connect('/tmp/cookies').execute('select name, encrypted_value from cookies where name=\\\"person\\\"')])\"", check=False)
+        state = vm.run(f"jq -c '.os_crypt' '{config}/Local State'", check=False)
+        print(f"{page}: {known}; sealed {seals.strip()}; {state.strip()[:200]}; store: {[word for word in options.split() if 'password-store' in word]}; {vm.run('grep -iE crypt\\|wallet\\|secret /tmp/browser.log | head -n 5', check=False).strip()}", flush=True)
+        return "" if known == "known" else "the website no longer knows the person"
+
+    site()
+    enter(vm, "plasma")
+    vm.me("for kind in http https; do gio mime x-scheme-handler/$kind com.google.Chrome.desktop; done")
+    menu = "gio launch /var/lib/flatpak/exports/share/applications/com.google.Chrome.desktop"
+    look(menu, "sign-in")
+    vm.check("Chrome keeps a sign-in in Plasma", look(menu, "plasma-1"))
+    vm.log_out(LOG_OUT["Plasma"])
+    vm.install(picture=False)
+    vm.choose("nova")
+    vm.reboot()
+    site()
+    enter(vm, "nova")
+    vm.check("Chrome's sign-in from the menu in Nova", look("nova-launch -- com.google.Chrome.desktop", "nova-menu"))
+    vm.check("Chrome's sign-in from a link in Nova", look("xdg-open", "nova-link"))
+    vm.log_out()
+    enter(vm, "plasma")
+    vm.check("Chrome's sign-in back in Plasma", look(menu, "plasma-2"))
+    vm.log_out(LOG_OUT["Plasma"])
+    enter(vm, "nova")
+    vm.check("without the option: Chrome's sign-in in Nova", look("/usr/bin/flatpak run com.google.Chrome", "nova-plain"))
+    vm.check("without the option: once more", look("/usr/bin/flatpak run com.google.Chrome", "nova-plain-2"))
+    vm.log_out()
+    enter(vm, "plasma")
+    vm.check("without the option: back in Plasma", look(menu, "plasma-3"))
+    vm.log_out(LOG_OUT["Plasma"])
+
+
 def autostart(vm, command):
     """What the person's desktops start at each login."""
     file = f"/home/{USER}/.config/autostart/website.desktop"
