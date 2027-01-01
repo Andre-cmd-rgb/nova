@@ -78,12 +78,12 @@ teardown() { teardown_scratch; }
   echo 1 >"$SCRATCH/slow"
   run "$APPLY" install gimp
   [ "$status" -eq 0 ]
-  [ "$(head -n 1 "$SCRATCH/synced")" = 'sync -f /boot' ]
-  [ "$(tail -n 2 "$SCRATCH/synced")" = $'sync -f / /var\nsync -f /boot' ]
+  [ "$(head -n 2 "$SCRATCH/synced")" = $'sync -f /boot\nsync /boot' ]
+  [ "$(tail -n 3 "$SCRATCH/synced")" = $'sync -f / /var\nsync -f /boot\nsync /boot' ]
   rm "$SCRATCH/synced"
   run "$APPLY" remove firefox
   [ "$status" -eq 0 ]
-  [ "$(tail -n 2 "$SCRATCH/synced")" = $'sync -f / /var\nsync -f /boot' ]
+  [ "$(tail -n 3 "$SCRATCH/synced")" = $'sync -f / /var\nsync -f /boot\nsync /boot' ]
 }
 
 @test "install: how much has arrived, and not what an old download left" {

@@ -250,8 +250,8 @@ transaction_alone() { # command in front...
     esac'
   transaction_alone env
   [ "$(tail -n 1 "$SCRATCH/log")" = well ]
-  sed '/pacman is done/,$d' "$CALLS" | grep -qx 'sync -f /boot'
-  [ "$(sed '1,/the menu is written/d' "$CALLS")" = $'sync -f / /var\nsync -f /boot' ]
+  sed '/pacman is done/,$d' "$CALLS" | grep -A1 -x 'sync -f /boot' | grep -qx 'sync /boot'
+  [ "$(sed '1,/the menu is written/d' "$CALLS")" = $'sync -f / /var\nsync -f /boot\nsync /boot' ]
 }
 
 @test "the kernel in the boot menu keeps its modules until the new one is there, and through a power cut" {
