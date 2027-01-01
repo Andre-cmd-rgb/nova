@@ -193,8 +193,13 @@ hypr() { # lua
       timer = function(fn) fn() end,
       get_workspaces = function() return workspaces end,
       dsp = { workspace = { move = function(t) return { move = t } end }, event = function(e) return { event = e } end,
-        focus = function(t) return { focus = t } end },
+        focus = function(t) return { focus = t } end, cursor = { move = function(at) return { pointer = at } end } },
+      get_cursor_pos = function() return { x = 960, y = 600 } end,
       dispatch = function(d)
+        if d.pointer then
+          print("pointer to " .. d.pointer.x .. "," .. d.pointer.y)
+          return
+        end
         -- An event on the socket of Hyprland (custom>>...), kept in <events>.
         if d.event then
           events[#events + 1] = d.event
@@ -325,13 +330,17 @@ plugged eDP-1: preferred at auto, 2
 plugged DP-5: 2560x1440@99.95 at auto, 1'
 }
 
-@test "the login screen has each display at the scale and the rate the session gives it" {
+@test "the login screen has each display at the scale and the rate the session gives it, and the keys as one goes" {
   sed "s,/usr/share/nova,$NOVA_PATH,g" "$REPO_ROOT/data/session/greeter/greeter-hyprland.lua" >"$SCRATCH/greeter.lua"
   gives "dofile('$SCRATCH/greeter.lua')
     plug(display('eDP-1', 'AU Optronics 0xD291', { 286, 179 }, { '1920x1200@60' }))
     plug(l27h())
     now('login')" 'login eDP-1: preferred at auto, 1.25
 login DP-5: 2560x1440@99.95 at auto, 1'
+  # Hyprland leaves the keys nowhere until the pointer moves.
+  gives "monitors = { panel(), l27h() }
+    dofile('$SCRATCH/greeter.lua')
+    unplug('DP-5')" 'pointer to 960,600'
 }
 
 @test "a rule for a display wins, by its connector or its description, and another of its model gets its own" {
