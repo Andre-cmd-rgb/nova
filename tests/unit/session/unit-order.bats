@@ -82,7 +82,7 @@ starts() { grep -qF "Action: $1 -> start" "$SCRATCH/transaction"; }
   starts nova-portal-hyprland.service
   starts xdg-desktop-portal.service
   fails starts xdg-desktop-portal-hyprland.service
-  awk '/Unit / { here = /Unit nova-portal-hyprland\.service:/ }
+  awk '$2 == "Unit" && NF == 3 { here = ($3 == "nova-portal-hyprland.service:") }
     here && $1 == "Before:" && $2 == "xdg-desktop-portal.service" { found = 1 } END { exit !found }' "$SCRATCH/transaction"
 }
 
