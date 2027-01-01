@@ -116,7 +116,7 @@ merged.
 ```json
 {
   "version": 1,
-  "idle": { "lock": 300, "screenOff": 300, "screenOffOnBattery": 60 },
+  "idle": { "lock": 300, "screenOff": 300, "screenOffOnBattery": 60, "sleepOnBattery": 900 },
   "bar": {
     "transparent": false,
     "centerAnchor": "nova.clock",
