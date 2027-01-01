@@ -467,8 +467,9 @@ Column {
       detail: root.limit.on && root.limit.start ? "Charges again below " + root.limit.start + "%" : ""
 
       ButtonGroup {
-        // A limit set elsewhere, in KDE say, has its place among them.
-        options: [60, 70, 80, 90, 100].concat(root.limit.limit).filter((at, i, all) => at > 0 && all.indexOf(at) === i)
+        // Those the battery takes, and one set elsewhere, in KDE say.
+        options: [60, 70, 80, 90].filter(at => at >= (root.limit.lowest || 50) && at <= (root.limit.highest || 99))
+          .concat(100, root.limit.limit).filter((at, i, all) => at > 0 && all.indexOf(at) === i)
           .sort((a, b) => a - b).map(at => ({ value: String(at), label: at + "%" }))
         value: String(root.limit.limit)
         onChanged: value => root.run(["nova-battery-limit", value],

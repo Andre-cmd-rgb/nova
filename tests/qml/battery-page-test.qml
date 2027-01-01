@@ -76,9 +76,11 @@ echo "$*" >>"$HOME/stub-calls"
         x: 28
         y: 28
         width: 495
+        property int lowest: 50
+        property int highest: 99
         sourceComponent: BatteryLifeView {
           width: page.width
-          info: ({ present: true, limit: { kind: "threshold", limit: 85, on: true, start: 75 }, lid: "sleep", powerButton: "menu" })
+          info: ({ present: true, limit: { kind: "threshold", limit: 85, on: true, start: 75, lowest: page.lowest, highest: page.highest }, lid: "sleep", powerButton: "menu" })
           run: (argv, changes) => test.asked = test.asked.concat([{ argv: argv, changes: changes }])
         }
       }
@@ -153,6 +155,10 @@ echo "$*" >>"$HOME/stub-calls"
 
     const limit = group("85")
     check(limit.options.map(option => option.value).join() === "60,70,80,85,90,100", "a limit KDE set stands among Nova's")
+    page.lowest = page.highest = 80
+    check(limit.options.map(option => option.value).join() === "80,85,100", "  and only those the battery takes are offered")
+    page.lowest = 50
+    page.highest = 99
     limit.changed("80")
     check(JSON.stringify(asked[0].argv) === '["nova-battery-limit","80"]' && asked[0].changes["limit.limit"] === 80, "another limit")
     group("lock").changed("lock")
