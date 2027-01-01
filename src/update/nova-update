@@ -72,8 +72,13 @@ if ((waiting)); then
     status=1
     printf '%s%s%s\n' "$bad" "$text" "$off"
   fi
-  jq -r '(.detail, .back | select(. != "")),
-    (if .pacnew != [] then "New settings to compare with yours (sudo pacdiff): \(.pacnew | join(", "))" else empty end)' <<<"$last"
+  jq -r '.detail, .back | select(. != "")' <<<"$last"
+  # Those of updates before too, for as long as they are there.
+  mapfile -t files < <({ jq -r '.pacnew[]' <<<"$last"; find "${NOVA_ETC:-/etc}" -name '*.pacnew' 2>/dev/null; } | sort -u)
+  if ((${#files[@]})); then
+    printf -v text ', %s' "${files[@]}"
+    echo "New settings to compare with yours (sudo pacdiff): ${text:2}"
+  fi
   nova-update-check --offline
 fi
 

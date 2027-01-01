@@ -46,17 +46,39 @@ fn watts(energy: i64, seconds: i64) -> f64 {
     energy as f64 * 3600.0 / 1e6 / seconds.max(1) as f64
 }
 
-/// The draw or the charge going on, in watts: the last half hour's, what is
-/// five minutes old counting half. None until there is half a minute of it.
+/// The draw or the charge going on, in watts. None until there is half a
+/// minute of it.
+///
+/// A minute of ordinary use draws a quarter more or less than the next, which
+/// says nothing of the hours to come: a long average holds the time left
+/// still. What differs from that by more is a change (a game, a film ended),
+/// and the last minutes have it.
+pub fn rate(rows: &[Row], state: State, dark: bool, usual: Option<f64>, now: i64) -> Option<f64> {
+    let lately = |half| average(rows, state, dark, usual, now, half);
+    let (long, last) = (lately(1200.0)?, lately(300.0)?);
+    let change = (last / long - 1.0).abs();
+    Some(long + (last - long) * ((change - 0.15) / 0.1).clamp(0.0, 1.0))
+}
+
+/// The same over the last hour, what is <half> seconds old counting half. Of
+/// a drain only the time with the screens on or off (<dark>) as they are now.
 ///
 /// The first minutes after the charger went out, or after a sleep, say little
 /// of the hours to come: they count as if five at the <usual> draw had gone
 /// before them, so that the time left does not halve and double.
-pub fn rate(rows: &[Row], state: State, usual: Option<f64>, now: i64) -> Option<f64> {
+fn average(
+    rows: &[Row],
+    state: State,
+    dark: bool,
+    usual: Option<f64>,
+    now: i64,
+    half: f64,
+) -> Option<f64> {
     let (mut energy, mut time, mut began) = (0.0, 0.0, now);
     for pair in rows.windows(2) {
         let (from, to) = (&pair[0], &pair[1]);
-        if from.state != state || to.state != state || !follows(from, to) || to.time < now - 1800 {
+        let alike = |row: &Row| row.state == state && row.dark == dark;
+        if !alike(from) || !alike(to) || !follows(from, to) || to.time < now - 3600 {
             continue;
         }
         began = began.min(from.time);
@@ -73,30 +95,33 @@ pub fn rate(rows: &[Row], state: State, usual: Option<f64>, now: i64) -> Option<
             moved = read;
         }
         let age = (now - (from.time + to.time) / 2).max(0) as f64;
-        let weight = 0.5f64.powf(age / 300.0);
+        let weight = 0.5f64.powf(age / half);
         energy += weight * moved;
         time += weight * seconds;
     }
     if time < 30.0 || energy <= 0.0 {
         return None;
     }
-    let before = usual.map_or(0.0, |_| 300.0 * 0.5f64.powf((now - began) as f64 / 300.0));
+    let before = usual.map_or(0.0, |_| 300.0 * 0.5f64.powf((now - began) as f64 / half));
     let drawn = energy / 1e6 * 3600.0 + before * usual.unwrap_or(0.0);
     Some(drawn / (time + before))
 }
 
-/// The draw of all the time awake on battery, in watts, once there is ten
-/// minutes of it.
+/// The draw of all the time on battery with a screen on, in watts, once there
+/// is ten minutes of it.
 pub fn usual(rows: &[Row]) -> Option<f64> {
     let (time, energy) = drains(rows)
-        .filter(|(_, awake, _)| *awake > 0)
+        .filter(|(row, awake, _)| *awake > 0 && !row.dark)
         .fold((0, 0), |(t, e), (_, awake, gone)| (t + awake, e + gone));
     (time >= 600 && energy > 0).then(|| watts(energy, time))
 }
 
-/// Seconds to move so much energy at so many watts.
+/// Seconds to move so much energy at so many watts: over an hour in steps of
+/// five minutes, as nobody knows it better.
 fn seconds(energy: i64, watts: f64) -> i64 {
-    (energy.max(0) as f64 / 1e6 / watts * 3600.0).round() as i64
+    let exact = energy.max(0) as f64 / 1e6 / watts * 3600.0;
+    let step = if exact > 3600.0 { 300.0 } else { 1.0 };
+    ((exact / step).round() * step) as i64
 }
 
 /// Right now.
@@ -108,7 +133,10 @@ pub struct Now {
     pub to_full: Option<i64>,
 }
 
-pub fn now(battery: &Battery, rows: &[Row], usual: Option<f64>, now: i64) -> Now {
+/// <dark>: every screen is off, and the <usual> draw, which is with one on,
+/// says nothing of it.
+pub fn now(battery: &Battery, rows: &[Row], usual: Option<f64>, dark: bool, now: i64) -> Now {
+    let usual = usual.filter(|_| !dark);
     // The battery's own word for the moment: as a charger goes in or out, it
     // is of before, or nothing yet, so no time is said by it.
     let read = battery.power as f64 / 1e6;
@@ -118,7 +146,7 @@ pub fn now(battery: &Battery, rows: &[Row], usual: Option<f64>, now: i64) -> Now
     };
     match battery.state {
         State::Discharging => {
-            let watts = rate(rows, battery.state, usual, now).or(usual);
+            let watts = rate(rows, battery.state, dark, usual, now).or(usual);
             Now {
                 watts: watts.unwrap_or(read),
                 left: time(battery.energy - battery.full * RESERVE / 100, watts),
@@ -126,7 +154,7 @@ pub fn now(battery: &Battery, rows: &[Row], usual: Option<f64>, now: i64) -> Now
             }
         }
         State::Charging if !battery.held() => {
-            let watts = rate(rows, battery.state, None, now);
+            let watts = rate(rows, battery.state, false, None, now);
             let top = battery.full * battery.limit.map_or(100, |(_, end)| end) / 100;
             Now {
                 watts: watts.unwrap_or(read),
@@ -295,6 +323,7 @@ mod tests {
             full: FULL,
             power: 0,
             awake,
+            dark: false,
         }
     }
 
@@ -333,11 +362,12 @@ mod tests {
             &battery(State::Discharging, last.energy, 20_000_000),
             &rows,
             None,
+            false,
             last.time,
         );
         assert!((now.watts - 8.0).abs() < 0.01, "{}", now.watts);
-        let energy = last.energy - FULL * RESERVE / 100;
-        assert_eq!(now.left.unwrap() / 60, energy * 60 / 8_000_000);
+        // 24.8 Wh, in steps of five minutes: 3 h 6.
+        assert_eq!(now.left.unwrap() / 60, 185);
     }
 
     #[test]
@@ -345,7 +375,7 @@ mod tests {
         let mut rows = drain(NOON, 30, 30_000_000, 5.0);
         let (time, energy) = (rows[30].time, rows[30].energy);
         rows.extend_from_slice(&drain(time, 10, energy, 20.0)[1..]);
-        let rate = rate(&rows, State::Discharging, None, time + 600).unwrap();
+        let rate = rate(&rows, State::Discharging, false, None, time + 600).unwrap();
         assert!((15.0..18.0).contains(&rate), "{rate}");
     }
 
@@ -354,7 +384,8 @@ mod tests {
         let left = |rows: &[Row]| {
             let last = rows.last().unwrap();
             let battery = battery(State::Discharging, last.energy, 45_000_000);
-            now(&battery, rows, Some(7.0), last.time).left.unwrap() as f64
+            let now = now(&battery, rows, Some(7.0), false, last.time);
+            now.left.unwrap() as f64
         };
         // A busy start, at three times the usual draw.
         let mut rows = drain(NOON, 1, 36_000_000, 21.0);
@@ -364,8 +395,54 @@ mod tests {
         // What goes on for a quarter of an hour is believed.
         let (time, energy) = (rows[1].time, rows[1].energy);
         rows.extend_from_slice(&drain(time, 15, energy, 21.0)[1..]);
-        let rate = rate(&rows, State::Discharging, Some(7.0), time + 900).unwrap();
+        let rate = rate(&rows, State::Discharging, false, Some(7.0), time + 900).unwrap();
         assert!(rate > 18.0, "{rate}");
+    }
+
+    #[test]
+    fn hours_with_the_lid_shut_say_nothing_of_the_time_left_in_use() {
+        let mut rows = drain(NOON, 150, 39_000_000, 1.6);
+        rows.iter_mut().for_each(|row| row.dark = true);
+        let shut = rows.last().unwrap().clone();
+        let asked = |rows: &[Row], dark| {
+            let last = rows.last().unwrap();
+            let battery = battery(State::Discharging, last.energy, 7_000_000);
+            now(&battery, rows, usual(rows), dark, last.time).left
+        };
+        assert!(asked(&rows, true).unwrap() > 20 * 3600);
+        assert_eq!(usual(&rows), None);
+        // Opened: no time until there is a measure, and then that of the use.
+        rows.extend_from_slice(&drain(shut.time, 15, shut.energy, 7.0)[1..]);
+        for minute in 152..rows.len() {
+            let left = asked(&rows[..=minute], false).unwrap();
+            assert!((4 * 3600..6 * 3600).contains(&left), "{minute}: {left}");
+        }
+    }
+
+    #[test]
+    fn the_time_left_stands_still_in_ordinary_use() {
+        // What a browser and an editor draw, minute by minute.
+        let watts = [7.3, 8.0, 7.5, 6.6, 5.7, 5.1, 5.3, 5.4, 7.0, 7.3, 7.1, 5.5];
+        let mut rows = drain(NOON, 0, 36_000_000, 0.0);
+        for minute in 0..120 {
+            let (last, watts) = (rows.last().unwrap(), watts[minute % watts.len()]);
+            let next = drain(last.time, 1, last.energy, watts).remove(1);
+            rows.push(next);
+        }
+        let lefts: Vec<i64> = (45..rows.len())
+            .map(|end| {
+                let last = &rows[end];
+                let battery = battery(State::Discharging, last.energy, 0);
+                let now = now(&battery, &rows[..=end], Some(6.5), false, last.time);
+                now.left.unwrap() / 60
+            })
+            .collect();
+        for pair in lefts.windows(2) {
+            assert!((pair[0] - pair[1]).abs() <= 5, "{lefts:?}");
+        }
+        // And never more than a quarter of an hour before.
+        let (ends, starts) = (lefts.iter().skip(15), lefts.iter());
+        assert!(ends.zip(starts).all(|(end, start)| end <= start));
     }
 
     #[test]
@@ -373,12 +450,12 @@ mod tests {
         // The charger just in: the battery still says next to nothing of it.
         let rows = [row(NOON, State::Charging, 20_000_000, 60)];
         let plugged = battery(State::Charging, 20_000_000, 300_000);
-        let charging = now(&plugged, &rows, None, NOON);
+        let charging = now(&plugged, &rows, None, false, NOON);
         assert_eq!((charging.watts, charging.to_full), (0.3, None));
         // Just out, on a computer new to Nova: what it says is the charge's.
         let rows = [row(NOON, State::Discharging, 20_000_000, 60)];
         let unplugged = battery(State::Discharging, 20_000_000, 45_000_000);
-        assert_eq!(now(&unplugged, &rows, None, NOON).left, None);
+        assert_eq!(now(&unplugged, &rows, None, false, NOON).left, None);
     }
 
     #[test]
@@ -410,7 +487,7 @@ mod tests {
                 row.energy -= 5_000_000;
             }
         }
-        let rate = rate(&rows, State::Discharging, None, NOON + 600).unwrap();
+        let rate = rate(&rows, State::Discharging, false, None, NOON + 600).unwrap();
         assert!((rate - 6.0).abs() < 0.1, "{rate}");
     }
 
@@ -457,7 +534,7 @@ mod tests {
             .map(|m| row(NOON + m * 60, State::Charging, 20_000_000 + m * 500_000, 60))
             .collect();
         let mut battery = battery(State::Charging, 25_000_000, 0);
-        let to_full = |b: &Battery| now(b, &rows, None, NOON + 600).to_full.unwrap() / 60;
+        let to_full = |b: &Battery| now(b, &rows, None, false, NOON + 600).to_full.unwrap() / 60;
         assert_eq!(to_full(&battery), 30);
         battery.limit = Some((75, 80));
         assert_eq!(to_full(&battery), 14);

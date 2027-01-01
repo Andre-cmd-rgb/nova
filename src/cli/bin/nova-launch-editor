@@ -14,9 +14,10 @@ if [[ ${1:-} == --inline ]]; then
   shift
 fi
 
-editor=$(nova-default-editor)
+editor=$(nova-default-editor --start)
 case ${editor##*/} in
   helix | vim | nvim | micro | nano) ;;
+  *.desktop) exec setsid nova-launch -- "$editor" "$@" ;;
   *) exec setsid nova-launch -- "$editor" -- "$@" ;;
 esac
 if $inline; then exec "$editor" -- "$@"; fi

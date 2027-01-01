@@ -1,11 +1,13 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 import "Readouts.js" as Readouts
 
 // What the bar's CPU, Graphics and Memory readouts show, read for all of them at
-// once. Each holds its part (hold, release); only the parts held are read, every
-// two seconds, and none while the screen is locked or dark.
+// once. Each holds its part (hold, release); only the parts held are read, and none
+// while the screen is locked or dark. Each new number has the bar and what is
+// under it drawn again on every screen: on battery that is less often.
 Item {
   id: root
 
@@ -14,7 +16,7 @@ Item {
   // A test's (NOVA_PROC, NOVA_SYS) have a made-up tree.
   property string procRoot: Quickshell.env("NOVA_PROC") || "/proc"
   property string drmRoot: (Quickshell.env("NOVA_SYS") || "/sys") + "/class/drm"
-  property int interval: 2000
+  property int interval: PowerSource.battery ? 5000 : 2000
 
   readonly property string probe: decodeURIComponent(String(Qt.resolvedUrl("bin/drm-cards")).replace(/^file:\/\//, ""))
 

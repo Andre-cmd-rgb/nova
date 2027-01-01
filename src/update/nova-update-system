@@ -352,6 +352,9 @@ if ((status)); then
 fi
 ((${#broken[@]})) || let_go
 rm -f -- "$unfinished"
+# pacman keeps every package it ever downloaded. Three versions of each are
+# left to go back to, as Arch's own paccache.timer does it.
+! command -v paccache >/dev/null || paccache -rqk3 -c "$cache" &>/dev/null || true
 
 flatpak_apps
 

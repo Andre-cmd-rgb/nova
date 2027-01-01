@@ -105,6 +105,7 @@ def still(computer, found, seconds):
         "wakes": sorted(({"process": name, "nova": nova, "thread": thread, "by": by, "times": len(at),
                           "every": statistics.median(b - a for a, b in zip(at, at[1:])) if len(at) > 2 else None}
                          for ((name, nova), thread, by), at in wakes.items()), key=lambda row: -row["times"]),
+        "pictures": trace.pictures,
         "started": [{"at": start.at, "file": start.file, "by": start.by} for start in trace.starts],
         "file events": {who.get(thread, ("gone", False))[0]: times for thread, times in trace.file_events.items()},
         "messages": [{"bus": bus, "from": sender, "message": what, "times": times}
