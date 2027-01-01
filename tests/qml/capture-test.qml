@@ -341,11 +341,30 @@ ShellRoot {
       picture("two-screens", () => {
         capture.release()
         waiter.when(() => read("nova-shell") !== "", "a region over both is taken", () =>
-          run(`magick identify -format '%wx%h' "$(sed -n 5p "$1/nova-shell")"; swaymsg -q output ${made} unplug`, size => {
+          run(`magick identify -format '%wx%h' "$(sed -n 5p "$1/nova-shell")"`, size => {
             same(size, "320x160", "at the finer screen's scale")
-            finish()
+            unplugged(made)
           }))
       })
+    })
+  }
+
+  // The second screen gone in the middle of a drag on it, and another come
+  // while the stills are made.
+  function unplugged(made) {
+    pick("screenshot", () => {
+      capture.press(900, 100)
+      capture.drag(1000, 200)
+      run("swaymsg -q output " + made + " unplug", () => waiter.when(() => capture.screens.length === 1, "a screen is unplugged", () => {
+        same(capture.opened, false, "the frozen screens go with it")
+        capture.ask("screenshot")
+        capture.frozen = "before another came"
+        waiter.when(() => capture.opened && capture.frozen === capture.layout, "one that comes as the stills are made has one too", () => {
+          same(capture.from, null, "with nothing of the drag left")
+          capture.cancel()
+          finish()
+        })
+      }))
     })
   }
 

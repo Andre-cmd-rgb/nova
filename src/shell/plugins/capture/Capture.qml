@@ -66,6 +66,12 @@ Item {
   readonly property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : screens.length ? screens[0].name : ""
   readonly property var focused: screens.find(s => s.name === focusedName) || screens[0]
 
+  // Where each screen is, and where it was as the stills were made: they are
+  // of no use once one comes, goes or moves.
+  readonly property string layout: JSON.stringify(Array.prototype.map.call(Quickshell.screens, s => [s.name, s.x, s.y, s.width, s.height]))
+  property string frozen: ""
+  onLayoutChanged: if (opened) cancel()
+
   property var lock: shell ? shell.serviceFor("nova.lock") : null
   readonly property bool locked: !!lock && lock.locked === true
   // The stills would be there again, with the keys, once it is unlocked.
@@ -129,6 +135,7 @@ Item {
     pointer = null
     carrying = false
     order = screens.map(s => s.name)
+    frozen = layout
     folder = Quickshell.env("XDG_RUNTIME_DIR") + "/nova/still-" + Date.now()
     grim.command = ["sh", "-c", "mkdir -p \"$1\" && cd \"$1\" || exit; shift; i=0; for screen; do grim -t ppm -o \"$screen\" $i.ppm & i=$((i + 1)); done; wait",
       "sh", folder].concat(order)
@@ -140,8 +147,12 @@ Item {
   Process {
     id: grim
     onExited: {
-      if (capture.locked) capture.cancel()
-      else capture.opened = true
+      if (!capture.locked && capture.frozen === capture.layout) {
+        capture.opened = true
+        return
+      }
+      capture.cancel()
+      if (!capture.locked) clearing.restart()
     }
   }
 
