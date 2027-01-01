@@ -73,7 +73,8 @@ def ask(desk, trial, what, command):
 # What the shell runs to read what it says.
 READ = ["nova-theme bg list --thumbnails", "nova-theme palette /no/such.png", "nova-theme no such word", "nova-apps-catalog", "nova-battery json", "nova-battery sample",
         "nova-battery empty --json", "nova-battery-info --shell", "nova-calendar-sync sync", "nova-calendar-sync remove nothing",
-        "/usr/lib/nova/nova-app-library", "nova-clipboard-capture text", "nova-clipboard-capture tidy"]
+        "/usr/lib/nova/nova-app-library", "nova-clipboard-capture text", "nova-clipboard-capture tidy",
+        "/usr/lib/nova/nova-dictate"]
 
 
 @scenario("programs whose reader is gone", allow=RELAUNCH)
