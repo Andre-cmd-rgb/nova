@@ -45,7 +45,7 @@ tests/qml/registry-*
 tests/qml/remap-*
 tests/qml/rfkill-*
 tests/qml/rounds-*
-tests/qml/row-icon-*
+tests/qml/row-*
 tests/qml/see-through-*
 tests/qml/service-hold-*
 tests/qml/shell-json-*

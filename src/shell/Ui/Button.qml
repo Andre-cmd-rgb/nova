@@ -39,7 +39,7 @@ Pressable {
 
   padX: Style.spacing.controlPaddingX
   readonly property real _iconRoom: icon.visible ? icon.implicitWidth + (label.visible ? words.spacing : 0) : 0
-  implicitWidth: Math.max(implicitHeight, _iconRoom + (label.visible ? label.implicitWidth : 0) + 2 * padX)
+  implicitWidth: Style.onGrid(Math.max(implicitHeight, _iconRoom + (label.visible ? label.implicitWidth : 0) + 2 * padX))
   implicitHeight: Math.max(Style.spacing.controlHeight, words.implicitHeight + 2 * Style.spacing.xs)
 
   _buttons: Qt.LeftButton | Qt.RightButton

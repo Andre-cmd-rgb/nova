@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 
@@ -38,6 +39,7 @@ ControlFace {
   // (<joined>), whether it is lit (<found>, by a search), and where its words
   // start.
   readonly property bool settingsRow: true
+  readonly property bool lit: fillState !== ""
   property bool joined: false
   property bool found: false
   readonly property real textX: _padX + lead.room
@@ -48,6 +50,9 @@ ControlFace {
   readonly property bool _lit: panelCursor ? hasCursor : clickable && hand.containsMouse
   readonly property bool _ringed: activeFocus && !_byPointer
   property bool _byPointer: false
+  // The screen's pixels to one of ours: what is centred goes on a whole one.
+  readonly property real _ratio: QsWindow.window?.devicePixelRatio || 1
+  function _centred(high) { return Math.round((height - high) / 2 * _ratio) / _ratio }
   readonly property color _behind: Qt.tint(_grouped ? parent.groupPaper : paper, Style.fill(fillState, ink))
   readonly property real _wordsWant: Math.min(Style.space(220),
     Math.ceil(Math.max(title.implicitWidth, detail !== "" ? note.implicitWidth : 0)))
@@ -58,8 +63,8 @@ ControlFace {
 
   width: parent ? parent.width : implicitWidth
   implicitWidth: Style.space(240)
-  implicitHeight: Math.max(_grouped ? Style.spacing.settingHeight : Style.spacing.rowHeight,
-    (_under ? words.height + Style.spacing.md + slot.height : Math.max(words.height, slot.height, lead.height)) + 2 * _padY)
+  implicitHeight: Style.onGrid(Math.max(_grouped ? Style.spacing.settingHeight : Style.spacing.rowHeight,
+    (_under ? words.height + Style.spacing.md + slot.height : Math.max(words.height, slot.height, lead.height)) + 2 * _padY))
 
   tint: ink
   fade: Style.motion.follow
@@ -128,7 +133,7 @@ ControlFace {
   Column {
     id: words
     x: row.textX
-    y: row._under ? row._padY : (row.height - height) / 2
+    y: row._under ? row._padY : row._centred(height)
     width: Math.max(0, (row._under || slot.width === 0 ? row.width - row._padX : slot.x - Style.spacing.xl) - x)
     spacing: Style.spacing.xxs
 
@@ -169,7 +174,7 @@ ControlFace {
     }
 
     x: row.width - row._padX - width
-    y: row._under ? words.y + words.height + Style.spacing.md : (row.height - height) / 2
+    y: row._under ? row.height - row._padY - height : row._centred(height)
     width: reach(true)
     height: reach(false)
   }

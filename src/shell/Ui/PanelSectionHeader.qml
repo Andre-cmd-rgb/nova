@@ -18,6 +18,7 @@ Text {
   elide: Text.ElideRight
   // A glyph can rise above its line, and a list that clips would cut it.
   topPadding: Math.ceil(font.pixelSize * 0.15)
+  height: Style.onGrid(implicitHeight)
   Accessible.role: Accessible.Heading
   Accessible.name: text
 }

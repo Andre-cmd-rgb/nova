@@ -1,0 +1,74 @@
+// platform: wayland
+// scale: 1.5
+import QtQuick
+import QtTest
+import Quickshell
+import qs.Commons
+import qs.Ui
+import "lib"
+
+// At a scale of 1.5 every edge of a section's frame, its rows and what they
+// hold is on a whole pixel of the screen, whatever the heights of the words
+// over it: on half a one it would be drawn over three, smeared. Its hairlines
+// are all as wide as a border, and the two beside a row under the pointer go.
+ShellRoot {
+  id: test
+
+  function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
+
+  TestCase { id: input; name: "input"; when: false }
+  Waiter { id: waiter }
+
+  FloatingWindow {
+    id: window
+    color: "black"
+    Column {
+      id: page
+      width: 600
+      Section {
+        id: first
+        title: "Screen"
+        ListRow { label: "Resolution"; Dropdown { options: ["1920 × 1200"]; value: "1920 × 1200" } }
+        ListRow { label: "Scale"; detail: "Looks like 1280 × 800"; ButtonGroup { options: ["100%", "125%", "150%"]; value: "150%" } }
+        ListRow { id: link; label: "Colours"; clickable: true }
+        ListRow { label: "Add"; detail: "Another one"; Button { text: "Choose…"; bordered: true } }
+        footer: Text { text: "A note"; font.pixelSize: Style.font.caption; color: "white" }
+      }
+      Section {
+        title: "Night Light"
+        Toggle { label: "Night Light"; checked: true }
+        ListRow { label: "Schedule"; ButtonGroup { options: ["Off", "Set Hours"]; value: "Off" } }
+      }
+    }
+  }
+
+  function all(item) {
+    return Array.from(item.children).filter(child => child.visible).reduce((found, child) => found.concat([child], all(child)), [])
+  }
+  function whole(px) { return Math.abs(px - Math.round(px)) < 0.02 }
+
+  Component.onCompleted: waiter.when(() => window.visible && window.devicePixelRatio === 1.5 && cuts().length === 3, "the window is on a screen at 1.5", edges)
+
+  function edges() {
+    const round = item => item.width === item.height && item.radius === item.height / 2
+    const drawn = all(page).filter(item => item.radius !== undefined && !round(item) && (item.border.width > 0 || item.color.a > 0))
+    const off = []
+    for (const item of drawn) {
+      const at = item.mapToItem(null, 0, 0)
+      const sides = [at.x, at.y, at.x + item.width, at.y + item.height].map(side => side * 1.5)
+      if (!sides.every(whole)) off.push(sides.map(side => side.toFixed(2)).join(" "))
+    }
+    check(drawn.length >= 14, "all that has an edge is found: " + drawn.length)
+    check(off.length === 0, "every edge is on a whole pixel" + (off.length ? ": " + off.join(", ") : ""))
+    check(cuts().every(cut => whole(cut.height * 1.5)), "the hairlines are whole pixels: " + cuts()[0].height)
+    input.mouseMove(link)
+    waiter.when(() => link.lit && cuts().length === 1, "the hairlines beside a row under the pointer go", () => {
+      check(true, "the hairlines beside a row under the pointer go")
+      console.log("DONE")
+      Qt.quit()
+    })
+  }
+
+  // The first section's hairlines.
+  function cuts() { return all(first).filter(item => item.start !== undefined) }
+}
