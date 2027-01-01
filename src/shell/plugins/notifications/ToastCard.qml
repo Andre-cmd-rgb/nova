@@ -31,7 +31,7 @@ BorderSurface {
     slide.restart()
   }
 
-  implicitHeight: note.implicitHeight + inset.top + inset.bottom
+  implicitHeight: sharp(note.implicitHeight + inset.top + inset.bottom)
   padX: Style.space(12)
   padY: note.slight ? Style.space(8) : Style.space(12)
   radius: Style.cornerRadius

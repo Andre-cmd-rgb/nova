@@ -13,12 +13,14 @@ Item {
   required property var service
   required property var modelData
   required property string where
+  // From one toast to the next.
+  required property real gap
 
   readonly property var rows: modelData.rows
   readonly property bool spread: pointer.hovered && rows.length > 1
   readonly property int edges: spread ? 0 : Math.min(2, rows.length - 1)
   readonly property var shown: rows.slice(0, spread ? 5 : 1)
-  readonly property int _step: Style.space(6)
+  readonly property real _step: Style.onPixel(Style.space(6), QsWindow.window?.devicePixelRatio || 1)
 
   implicitHeight: cards.height + edges * _step
 
@@ -47,7 +49,7 @@ Item {
   Column {
     id: cards
     width: pile.width
-    spacing: Style.space(8)
+    spacing: pile.gap
 
     add: Transition {
       NumberAnimation { property: "opacity"; from: 0; duration: Style.motion.quick; easing.type: Easing.OutCubic }
