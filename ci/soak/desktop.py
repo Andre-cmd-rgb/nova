@@ -27,7 +27,7 @@ SHELL = "/usr/share/nova/shell"
 # What this computer lacks, and says so: no fault of Nova's.
 LACKS = [
     r"Detected locale",
-    r"built against Qt|Failed to register with host portal|pids\.max|Network will not work",
+    r"built against Qt|Failed to register with host portal|pids\.max|Network will not work|libostree HTTP error",
     r"RTKit|gnome-keyring|QWaylandTextInput",
     r"(UPower|upower|[Bb]lue[Zz]|ObjectManager).*(ServiceUnknown|not activatable|not work|DBusError)|Could not start UPower",
     r"rtkit|RTKit|realtime|real-time|ksecretd",

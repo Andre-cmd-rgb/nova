@@ -40,7 +40,9 @@ def throw(desk, *words, **more):
     return desk.person("python3", HERE + "/flood.py", *words, timeout=90, **more)
 
 
-BAD = r"image|picture|Image|pixmap|action set of an invalid length"  # what flood.py's notifications are made of
+# What flood.py's notifications are made of; and Qt's word on a list emptied while
+# its rows were being made, which it then lets be.
+BAD = r"image|picture|Image|pixmap|action set of an invalid length|DelegateModel::cancel: index out range"
 
 
 @scenario("500 notifications at once, of every bad kind", allow=[BAD], warm=True, grows=260)  # the last 50 are kept, each with all its words
@@ -187,8 +189,11 @@ def apps(desk, trial):
             trial.check(wait(lambda: os.path.exists("/tmp/soak-app-4999"), 5), "the last app installed does not start from the menu")
         desk.ipc("shell", "hide", "nova.menu")
     pulse.stop(trial, 5)  # a look at why an answer is late takes as long again
+    pulse = Pulse(desk)
     desk.person("sh", "-c", f"rm -rf '{folder}'")
+    time.sleep(3)
     desk.settle(30)
+    pulse.stop(trial, 5)
     held = made_of(desk.shell())
     # What the list took is garbage now, collected as a window closes (Panels.qml).
     desk.ipc("shell", "summon", "nova.settings", "{}")
