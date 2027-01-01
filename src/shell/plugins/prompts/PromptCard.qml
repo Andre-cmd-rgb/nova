@@ -587,7 +587,7 @@ Item {
               }
             }
 
-            // The one Return gives is filled.
+            // The one Return gives is the main one.
             Row {
               id: answers
               readonly property bool no: cancelButton.activeFocus || (root.held && root.ask?.grants === true)
@@ -596,7 +596,7 @@ Item {
 
               Answer {
                 id: cancelButton
-                selected: answers.no
+                primary: answers.no
                 text: root.ask?.cancel ?? ""
                 Keys.forwardTo: [keys]
                 onClicked: root.cancel()
@@ -605,8 +605,7 @@ Item {
                 id: acceptButton
                 visible: text !== ""
                 enabled: !root.held && !root.checking
-                opacity: enabled ? 1 : 0.5
-                selected: !answers.no
+                primary: !answers.no
                 text: root.ask?.accept ?? ""
                 Keys.forwardTo: [keys]
                 onClicked: root.answer()

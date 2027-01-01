@@ -66,7 +66,7 @@ ShellRoot {
       waiter.when(() => card.held && card.drawn, "it is drawn", () => {
         press(Qt.Key_Right, Qt.Key_Tab, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter)
         check(heard.length === 0, "the keys an app foresaw answer nothing")
-        check(surface.cancelButton.selected && !surface.acceptButton.selected, "Cancel is the one Return gives")
+        check(surface.cancelButton.primary && !surface.acceptButton.primary, "Cancel is the one Return gives")
         clicked(surface, Date.now())
       })
     })
