@@ -126,6 +126,32 @@ touch plan flatpak flatpak.old aur news
 
 # ---- CachyOS's packages
 
+# Quickshell goes with the Qt it was built for and that one's patch releases.
+# On the next Qt it crashes at the first panel, on an older one it does not
+# start, and the servers can have one of the two days before the other. Its
+# package names the Qt it was built with; then all of it waits, for what else
+# is built on that Qt comes with it.
+fit_shell() {
+  local qt shell version url built
+  read -r qt shell < <(awk '
+    { new = $1 == "="; name = new ? $3 : $1; version = new ? $4 : $2 }
+    name == "qt6-base" { split(version, part, "."); qt = part[1] "." part[2]; if (!new) was = qt }
+    name == "quickshell" { shell = version; if (new) moved = 1 }
+    END { if (qt != "" && shell != "" && (moved || qt != was)) print qt, shell }' installed plan) || return 0
+  if $offline || [[ -s error ]]; then
+    jq -e .held "$out" &>/dev/null || return 0
+    [[ -s error ]] || jq -r .error "$out" >error
+  else
+    read -r version url < <(pacman -Sddp --print-format '= %v %l' --dbpath "$lists" quickshell 2>/dev/null | sed -n 's/^= //p') || return 0
+    [[ $version == "$shell" ]] || return 0
+    built=$(curl -fsS --max-time 30 "$url" 2>/dev/null | bsdtar -xOqf - .BUILDINFO 2>/dev/null |
+      sed -nE 's/^installed = qt6-base-([0-9]+\.[0-9]+).*/\1/p') || true
+    [[ -n $built && $built != "$qt" ]] || return 0
+    echo "These updates do not fit together yet: Quickshell, which draws Nova's bar and menus, is built for Qt $built, and Qt is $qt. Look again in a day or two." >error
+  fi
+  touch held
+}
+
 packages() {
   local again=() broken=() own entry
   mkdir -p "$lists"
@@ -157,6 +183,8 @@ packages() {
   # The size is what is still to be downloaded.
   if pacman -Su --print --print-format '= %r %n %v %s' --noconfirm --dbpath "$lists" "${again[@]}" >plan.out 2>&1; then
     grep '^= ' plan.out >plan || true
+    # An update that was cut off is finished whatever it brings.
+    [[ -s $unfinished ]] || ((${#broken[@]})) || fit_shell
     return 0
   fi
   LC_ALL=C pacman -Qu --dbpath "$lists" 2>/dev/null | awk '!/\[/ { print "= -", $1, $4, 0 }' >plan || true
@@ -250,10 +278,12 @@ if awk -v kernel="$kernel" -v nvidia="${nvidia:-}" '$3 == kernel || $3 == nvidia
   restart=true
 fi
 error=$(cat error 2>/dev/null) || error=''
+held=false # nova-update-run installs none of it
+[[ ! -e held ]] || held=true
 # The time is that of the last answer from the servers.
 if $offline || [[ -n $error ]]; then checked=$(jq '.checked // 0' "$out" 2>/dev/null) || checked=0; else checked=$EPOCHSECONDS; fi
 
-jq -n --argjson checked "${checked:-0}" --arg error "$error" --argjson restart "$restart" \
+jq -n --argjson checked "${checked:-0}" --arg error "$error" --argjson restart "$restart" --argjson held "$held" \
   --rawfile plan plan --rawfile installed installed --rawfile apps apps \
   --rawfile flatpak flatpak --rawfile flatpakOld flatpak.old --rawfile aur aur --rawfile news news '
   def rows($by): split("\n") | map(select(. != "") | split($by));
@@ -268,7 +298,7 @@ jq -n --argjson checked "${checked:-0}" --arg error "$error" --argjson restart "
      new: (.[2] // ""), size: ((.[3] // "") | bytes), repo: "flathub", kind: "flatpak", app: .[0]}]
    + [$aur | rows(" ")[] | {name: .[0], old: .[1], new: .[2], size: 0, repo: "aur", kind: "aur"}]) as $updates |
   {$checked, updates: ($updates | sort_by({nova: 0, app: 1, system: 2, flatpak: 3, aur: 4}[.kind], .name)),
-   download: ([$updates[].size] | add // 0), $restart,
+   download: ([$updates[].size] | add // 0), $restart, $held,
    news: [$news | rows("\t")[] | {title: .[0], url: .[1], date: .[2]}],
    error: (if $error == "" then null else $error end)}' >answer
 mv -f answer "$out.new"

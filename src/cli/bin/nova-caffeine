@@ -4,9 +4,8 @@
 # nova:args=[on [why] | off | toggle | status]
 
 # While it is on nobody is counted away: no idle lock, and a laptop's closed
-# lid turns the panel off and nothing else. Lock and Suspend still do what
-# they say. It lasts until it is turned off, the battery is low, or the
-# session ends.
+# lid locks but lets programs run on. Lock and Suspend still do what they say.
+# It lasts until it is turned off, the battery is low, or the session ends.
 #
 # It is a file, which says why it is on: the shell's idle service watches it,
 # and nova-system-lid asks for it (armed).
@@ -22,7 +21,7 @@ on() { # why
   printf '%s\n' "${1:-Keeping the screen on}" >"$switch"
   nova-shell -q idle refresh >/dev/null 2>&1 || true
   if nova-hw-laptop; then
-    echo "Caffeine is on: the screen stays on, and closing the lid only turns it off."
+    echo "Caffeine is on: the screen stays on. A closed lid locks it, and programs run on."
   else
     echo "Caffeine is on: the screen stays on."
   fi

@@ -41,6 +41,14 @@ end() { # phase text
 
 running() { systemctl --quiet is-active nova-update.service; }
 
+# Updates that would leave Nova without its bar and menus (nova-update-check)
+# wait, unless the servers have put that right since.
+held() { jq -er 'select(.held) | .error' "${XDG_STATE_HOME:-$HOME/.local/state}/nova/updates.json" 2>/dev/null; }
+if ! $attach && ! running && held >/dev/null; then
+  nova-update-check --json --refresh >/dev/null || true
+  ! why=$(held) || end failed "$why"
+fi
+
 if ! running; then
   ! $attach || exit 3
   ! nova-in-snapshot ||
