@@ -40,6 +40,14 @@ QtObject {
   property int done: 0
   property int readFrom: 0
   property bool again: false
+  // When the last read began.
+  property real readAt: 0
+  // How long a change's command may take, in ms: it may ask for a password.
+  property int patience: 120000
+  // A change is still to be made, or a read to end. Cut off, half of it
+  // would be made, and those behind it lost.
+  readonly property bool changing: actionProc.change !== null || queue.length > 0
+  readonly property bool busy: changing || stateProc.running
 
   onKeepChanged: {
     try {
@@ -56,6 +64,7 @@ QtObject {
       return
     }
     again = false
+    readAt = Date.now()
     readFrom = done
     stateProc.sections = sections
     stateProc.command = ["nova-settings", "state"].concat(sections || [])
@@ -107,6 +116,8 @@ QtObject {
     actionProc.change = queue[0]
     queue = queue.slice(1)
     actionProc.command = actionProc.change.argv
+    actionProc.late = false
+    waiting.restart()
     actionProc.running = true
   }
 
@@ -114,6 +125,7 @@ QtObject {
   function finished(why) {
     const change = actionProc.change
     actionProc.change = null
+    waiting.stop()
     done = change.number
     if (why !== "") {
       failedAt = change.from
@@ -122,6 +134,15 @@ QtObject {
     }
     if (queue.length > 0) pump()
     else load()
+  }
+
+  // One that hangs holds up every change behind it.
+  property Timer waiting: Timer {
+    interval: settings.patience
+    onTriggered: {
+      settings.actionProc.late = true
+      settings.actionProc.signal(9)
+    }
   }
 
   property FileView keptFile: FileView {
@@ -148,8 +169,10 @@ QtObject {
 
   property Process actionProc: Process {
     property var change: null
+    property bool late: false
     stderr: StdioCollector { id: actionErrors }
-    onExited: code => settings.finished(code === 0 ? ""
+    onExited: code => settings.finished(late ? "That took too long, and was stopped."
+      : code === 0 ? ""
       : Util.failureText(actionErrors.text, "That did not work (exit " + code + ")."))
     onRunningChanged: if (!running && change) settings.finished("Could not run " + command[0] + ".")
   }
