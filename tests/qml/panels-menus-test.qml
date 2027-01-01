@@ -214,8 +214,7 @@ ShellRoot {
     { name: "weather", made: weather, drive: driveWeather },
     { name: "weather-place", made: weather, before: panel => {
       panel.edit()
-      panel.found = [{ name: "Springfield", region: "Illinois, United States", latitude: 39.8, longitude: -89.6 },
-        { name: "Springfield", region: "Massachusetts, United States", latitude: 42.1, longitude: -72.6 }]
+      panel.answer(springfields)
     }, drive: drivePlace },
     { name: "music", made: media, drive: driveMusic }
   ]
@@ -345,11 +344,39 @@ ShellRoot {
     check("weather: and leaving it keeps the one there is", [panel.editing, weatherService.chosen], [false, undefined])
   }
 
+  readonly property string springfields: JSON.stringify({ results: [
+    { name: "Springfield", admin1: "Illinois", country: "United States", latitude: 39.8, longitude: -89.6 },
+    { name: "Springfield", admin1: "Massachusetts", country: "United States", latitude: 42.1, longitude: -72.6 }] })
+
+  // Each search's answer is given by hand; curl's own is none.
   function drivePlace(panel) {
-    panel.pressed()
-    check("weather: Return in the field takes the first town found", [weatherService.chosen.latitude, panel.editing], [39.8, false])
-    panel.edit()
-    panel.found = [{ name: "Springfield", region: "Illinois, United States", latitude: 39.8, longitude: -89.6 }]
+    const field = under(cardIn(surfaceOf(panel)), item => item.placeholderText === "Your town")
+    const kept = () => [weatherService.chosen, panel.editing]
+    field.text = "Rome"
+    panel.entered()
+    check("weather: Return before a town is found keeps the place there is", kept(), [undefined, true])
+    waiter.when(() => panel.unanswered, "weather: a search with no answer says so", () => {
+      check("weather: a search with no answer says so", under(cardIn(surfaceOf(panel)), item => item.visible && /does not answer/.test(item.text)) !== null, true)
+      panel.entered()
+      check("weather: and Return asks again", kept(), [undefined, true])
+      waiter.when(() => panel.unanswered, "weather: asked again", () => {
+        panel.answer(springfields)
+        panel.searched = "Spring"
+        panel.entered()
+        check("weather: nor does Return take a town found for other words", kept(), [undefined, true])
+        waiter.when(() => panel.unanswered, "weather: the towns of the new words are asked for", () => {
+          field.text = "Springfield"
+          panel.answer(springfields)
+          panel.searched = "Springfield"
+          panel.entered()
+          check("weather: Return in the field takes the first town found", [weatherService.chosen.latitude, panel.editing], [39.8, false])
+          panel.edit()
+          panel.answer(springfields)
+          shoot()
+        })
+      })
+    })
+    return true
   }
 
   function driveMusic(panel, keys) {
