@@ -41,6 +41,8 @@ join.onclick = () => navigator.mediaDevices.getUserMedia({video: true, audio: tr
 share.onclick = () => navigator.mediaDevices.getDisplayMedia({video: true}).then(s => { me.srcObject = s; say("Presenting") }, e => say("Refused " + e.name))
 </script>"""
 
+FOR_DOWNLOAD = ["Sketchbook.AppImage", "Painter.deb", "Setup.exe"]
+
 
 def windows(vm):
     """The open windows' classes and titles."""
@@ -224,6 +226,23 @@ def files(vm):
     vm.shot("a picture opened")
 
 
+def downloads(vm):
+    """What a website gives somebody who asks it for an app: one for any Linux,
+    one for Debian and one for Windows."""
+    vm.press("Files", 3)
+    vm.shot("the home folder")
+    there = set(vm.run(f"ls {HOME}").splitlines())
+    vm.check("the home has its folders", "" if {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"} <= there else f"only {sorted(there)}")
+    vm.click_on("Downloads")
+    time.sleep(1)
+    for name in FOR_DOWNLOAD:
+        vm.click_on(name.split(".")[0])
+        vm.key("enter", 3)
+        vm.shot(f"{name} opened")
+        vm.key("escape", 0.6)
+    close_all(vm)
+
+
 def copy_and_paste(vm):
     """From a text into a terminal, and a picture of the screen."""
     menu(vm, "packing list")
@@ -332,15 +351,16 @@ def update(vm):
     close_all(vm)
 
 
-STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
+STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, downloads, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
 
 
 def stage(vm):
     """The router, and what a person brings along."""
     vm.run(ROUTER, 120)
-    vm.run(f"runuser -u {USER} -- xdg-user-dirs-update", check=False)
     put(vm, "Documents/Packing list.txt", "passport\nsun cream\nthe good camera\n")
     put(vm, "call/index.html", CALL)
+    for name in FOR_DOWNLOAD:
+        put(vm, f"Downloads/{name}", "#!/bin/sh\nexec foot sleep 20\n")
     put(vm, "boarding.svg", LETTER)
     vm.run(f"cd {HOME} && mkdir -p Documents Pictures && rsvg-convert -f pdf -o 'Documents/Boarding pass.pdf' boarding.svg && rm boarding.svg")
     subprocess.run(["convert", "-size", "1600x1000", "gradient:#f6a65a-#2b4a7a", "-fill", "#1b2b45", "-draw", "rectangle 0,700 1600,1000", vm.share / "harbour.jpg"], check=True)
