@@ -17,6 +17,8 @@ while [[ -n $(find "$packages/db.lck" -mmin -60 2>/dev/null) ]] || systemctl --q
 touch "$here/update-seen"
 
 nova-update-check --offline
+# The entries it has of some apps are of those that were installed.
+[[ ! -d $here/sign-ins ]] || nova-launch --sign-ins
 
 # What follows an update (nova-update-run) marks its last line as seen.
 sleep "${NOVA_UPDATE_SEEN:-2}"

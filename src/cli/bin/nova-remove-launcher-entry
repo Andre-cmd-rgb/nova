@@ -28,7 +28,8 @@ IFS=: read -ra data_dirs <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
 desktop_file=
 for dir in "$user_dir" "${data_dirs[@]/%//applications}"; do
-  if [[ -f $dir/$file_name ]]; then
+  # The app's own entry, not the session's copy (nova-launch --sign-ins).
+  if [[ -f $dir/$file_name && $dir != */nova/sign-ins/* ]]; then
     desktop_file=$dir/$file_name
     break
   fi

@@ -47,6 +47,13 @@ ended() { # phase back
   [ "$(cat "$CALLS")" = "nova-update-check --offline" ]
 }
 
+@test "the session's entries of apps with sign-ins of Plasma's are made again" {
+  stub nova-launch 'echo "nova-launch $*" >>"$CALLS"'
+  mkdir -p "$XDG_RUNTIME_DIR/nova/sign-ins"
+  after
+  [ "$(calls 'nova-launch --sign-ins')" -eq 1 ]
+}
+
 @test "the end of an update nobody watched is said, once" {
   ended done ''
   after
