@@ -19,6 +19,15 @@ for stub in systemctl dbus-update-activation-environment loginctl powerprofilesc
   systemd-inhibit nmcli bluetoothctl rfkill brightnessctl ddcutil hyprctl uwsm nova-launch lspci curl; do
   printf '#!/bin/sh\nexit 0\n' >"$work/bin/$stub"
 done
+# Hyprland's answers: not locked, and a keyboard with its layout. Without one
+# the shell asks again every few seconds.
+cat >"$work/bin/hyprctl" <<'STUB'
+#!/bin/sh
+case "$*" in
+  *monitors*) echo '[{"name":"HEADLESS-1","focused":true,"solitaryBlockedBy":["WINDOWED"]}]' ;;
+  *devices*) echo '{"keyboards":[{"name":"keyboard","active_keymap":"English (US)","active_layout_index":0}]}' ;;
+esac
+STUB
 # The clipboard's watchers wait for a copy. Without a seat, as here, the real
 # one ends at once, and would be started again every second.
 printf '#!/bin/sh\nexec sleep infinity\n' >"$work/bin/wl-paste"

@@ -20,8 +20,7 @@ load ../test_helper
   [ "$status" -eq 0 ] || echo "$stderr"
   [ "$status" -eq 0 ]
   read -r wakeups busy <<<"$output"
-  # 1.6 and 4.0 on a runner, which has neither Hyprland nor a sound server:
-  # what listens to them is started again every few seconds.
-  ((${wakeups%.*} < 5))
-  ((${busy%.*} < 10))
+  # One command started again every second is five wake-ups.
+  ((${wakeups%.*} < 3))
+  ((${busy%.*} < 5))
 }
