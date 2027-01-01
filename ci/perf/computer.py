@@ -40,16 +40,18 @@ KEYS = {"super": 125, "ctrl": 29, "alt": 56, "shift": 42, "space": 57, "escape":
         "a": 30, "b": 48, "d": 32, "e": 18, "p": 25, "w": 17}
 
 
-def display(name):
-    """A display of the kernel's own, as /dev/dri/cardN."""
+def display(name, screens=1):
+    """A graphics card of the kernel's own, as /dev/dri/cardN, with as many displays."""
     base = pathlib.Path("/sys/kernel/config/vkms") / name
-    for part in ("", "planes/main", "planes/cursor", "crtcs/crtc", "encoders/encoder", "connectors/panel"):
-        (base / part).mkdir()
-    (base / "planes/main/type").write_text("1")
-    (base / "planes/cursor/type").write_text("2")
-    for part in ("planes/main", "planes/cursor", "encoders/encoder"):
-        (base / part / "possible_crtcs/crtc").symlink_to(base / "crtcs/crtc")
-    (base / "connectors/panel/possible_encoders/encoder").symlink_to(base / "encoders/encoder")
+    base.mkdir()
+    for screen in map(str, range(screens)):
+        for kind in ("planes/main", "planes/cursor", "crtcs/crtc", "encoders/encoder", "connectors/panel"):
+            (base / (kind + screen)).mkdir()
+        (base / f"planes/main{screen}/type").write_text("1")
+        (base / f"planes/cursor{screen}/type").write_text("2")
+        for part in ("planes/main", "planes/cursor", "encoders/encoder"):
+            (base / (part + screen) / "possible_crtcs/crtc").symlink_to(base / f"crtcs/crtc{screen}")
+        (base / f"connectors/panel{screen}/possible_encoders/encoder").symlink_to(base / f"encoders/encoder{screen}")
     before = set(pathlib.Path("/dev/dri").glob("card*"))
     (base / "enabled").write_text("1")
     for _ in range(50):
@@ -108,6 +110,9 @@ def connect(folder, name):
 
 
 class Computer:
+    inputs = ()  # what it has to press on, besides its keyboard
+    screens = 1
+
     def __init__(self, name):
         self.name = name
         self.run_dir = pathlib.Path(f"/perf/{name}/run")
@@ -121,7 +126,7 @@ class Computer:
     def start(self):
         self.keyboard = Keyboard(self.name)
         log = open(f"/tmp/perf-{self.name}.log", "w")
-        boot = subprocess.Popen([here / "boot", self.name, display(self.name), self.keyboard.node], stdout=log, stderr=log)
+        boot = subprocess.Popen([here / "boot", self.name, display(self.name, self.screens), self.keyboard.node, *self.inputs], stdout=log, stderr=log)
         atexit.register(boot.kill)
         self.started = time.monotonic()
         for _ in range(100):
