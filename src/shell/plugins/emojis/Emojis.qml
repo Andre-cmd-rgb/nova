@@ -132,6 +132,8 @@ Item {
       cellWidth: Math.max(1, Math.floor(parent.width / emojis.columns))
       cellHeight: cellWidth
       model: emojis.found
+      // Only the rows in view: each emoji is drawn anew at every opening.
+      cacheBuffer: 0
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       Accessible.role: Accessible.List

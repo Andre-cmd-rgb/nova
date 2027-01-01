@@ -32,8 +32,8 @@ function search(emojis, query, used) {
     else if (emoji.k.includes(needle)) inside.push(emoji.e)
   }
   const found = starts.concat(inside)
-  const matching = new Set(found)
-  const first = used.filter(emoji => matching.has(emoji))
+  // Not a Set of them: Qt searches one from its front for each it adds.
+  const first = used.filter(emoji => found.includes(emoji))
   return first.concat(found.filter(emoji => !first.includes(emoji)))
 }
 
