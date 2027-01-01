@@ -24,14 +24,13 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Duration;
 
 use nova_sd::Value;
 
 use crate::common::Context;
 use crate::kind;
-use crate::prompt::{Ask, Dialog, Ender, Glyph};
+use crate::prompt::{Ask, Dialog, Glyph, Hold};
 
 pub const INTERFACE: &str = "org.freedesktop.impl.portal.Wallpaper";
 
@@ -83,32 +82,6 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// How long the card waits for a yes: one left open sets nothing, and lets
 /// the requests after it be asked.
 pub const WAIT: Duration = Duration::from_secs(120);
-
-/// A request's Close, heard on the bus's thread while its answer runs on a
-/// thread of its own: the card it may be on, and whether it was closed.
-#[derive(Default)]
-pub struct Stop {
-    state: Mutex<(bool, Option<Ender>)>,
-}
-
-impl Stop {
-    /// The request was closed: its card goes, and nothing more is done.
-    pub fn stop(&self) {
-        let mut state = self.state.lock().unwrap();
-        state.0 = true;
-        if let Some(card) = state.1.take() {
-            card.end();
-        }
-    }
-
-    /// Whether it was closed; the card it is on from now, or none. A closed
-    /// one holds no card, whose connection would keep it on the screen.
-    fn stopped(&self, card: Option<Ender>) -> bool {
-        let mut state = self.state.lock().unwrap();
-        state.1 = if state.0 { None } else { card };
-        state.0
-    }
-}
 
 /// The app's picture, open, and where the file opened really is.
 struct Opened {
@@ -228,12 +201,12 @@ pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
         None => dir.to_path_buf(),
     };
     let folder = shown(&dir.to_string_lossy(), 100, 40);
-    let who = match app {
-        "" => "An app".to_owned(),
-        app => format!("“{}”", shown(app, 40, 0)),
-    };
     let mut ask = Ask::new(Glyph::Picture, "Set as Background");
-    ask.text = format!("{who} asks to use a picture in {folder} as the background: “{name}”.");
+    ask.from = match app {
+        "" => "an app".into(),
+        app => shown(app, 40, 0),
+    };
+    ask.text = format!("“{name}” in {folder} becomes the background.");
     ask.accept = "Set Background".into();
     // A yes lets the app change the desktop: Cancel is chosen at first.
     ask.grants = true;
@@ -242,7 +215,7 @@ pub fn question(app: &str, real: &Path, home: Option<&Path>) -> Ask {
 
 /// Answers a request, on a thread of its own: the card, then the picture
 /// copied and set; <stop> is its Close.
-pub fn answer(ctx: &Context, request: &Request, app: &str, stop: &Stop) -> u32 {
+pub fn answer(ctx: &Context, request: &Request, app: &str, stop: &Hold) -> u32 {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     answer_within(ctx, request, app, stop, home.as_deref(), WAIT)
 }
@@ -252,7 +225,7 @@ fn answer_within(
     ctx: &Context,
     request: &Request,
     app: &str,
-    stop: &Stop,
+    stop: &Hold,
     home: Option<&Path>,
     wait: Duration,
 ) -> u32 {
@@ -263,12 +236,12 @@ fn answer_within(
     let Ok(mut dialog) = Dialog::open(ctx, &question(app, &picture.real, home)) else {
         return CANCELLED;
     };
-    if stop.stopped(dialog.ender().ok()) {
+    if stop.ended(Some(&dialog)) {
         return CANCELLED;
     }
     // None when it was cancelled, closed, or left: dropped, the card goes.
     let answer = dialog.answer_within(wait);
-    if stop.stopped(None) || answer.is_none() {
+    if stop.ended(None) || answer.is_none() {
         return CANCELLED;
     }
     dialog.done();
@@ -364,7 +337,7 @@ mod tests {
             path
         }
 
-        fn ask(&self, path: &Path, stop: &Stop, wait: Duration) -> u32 {
+        fn ask(&self, path: &Path, stop: &Hold, wait: Duration) -> u32 {
             let request = Request {
                 path: path.to_owned(),
                 app_id: String::new(),
@@ -373,7 +346,7 @@ mod tests {
         }
 
         fn asked(&self, path: &Path) -> u32 {
-            self.ask(path, &Stop::default(), Duration::from_millis(500))
+            self.ask(path, &Hold::default(), Duration::from_millis(500))
         }
     }
 
@@ -400,9 +373,9 @@ mod tests {
             ]
         );
         let (_, line) = &card.lines()[0];
-        let said =
-            "“Photos” asks to use a picture in ~/Documents as the background: “passport.jpg”.";
+        let said = "“passport.jpg” in ~/Documents becomes the background.";
         assert!(line.contains(said), "{line}");
+        assert!(line.contains(r#""from":"Photos""#), "{line}");
         assert!(line.contains(r#""grants":true"#), "{line}");
     }
 
@@ -446,29 +419,33 @@ mod tests {
     #[test]
     fn the_card_says_where_the_picture_is_as_it_is_read_and_cut_to_fit() {
         let home = Path::new("/home/ann");
-        let text = |path: &str, app: &str| question(app, Path::new(path), Some(home)).text;
+        let asked = |path: &str, app: &str| {
+            let ask = question(app, Path::new(path), Some(home));
+            (ask.from, ask.text)
+        };
         let said = |who: &str, folder: &str, name: &str| {
-            format!("{who} asks to use a picture in {folder} as the background: “{name}”.")
+            let text = format!("“{name}” in {folder} becomes the background.");
+            (who.to_owned(), text)
         };
         assert_eq!(
-            text("/home/ann/sea.jpg", ""),
-            said("An app", "~", "sea.jpg")
+            asked("/home/ann/sea.jpg", ""),
+            said("an app", "~", "sea.jpg")
         );
         assert_eq!(
-            text("/home/annex/sea.jpg", "Photos"),
-            said("“Photos”", "/home/annex", "sea.jpg")
+            asked("/home/annex/sea.jpg", "Photos"),
+            said("Photos", "/home/annex", "sea.jpg")
         );
         assert_eq!(
-            text("/tmp/a\nb/\u{1b}]0;\u{202e}gpj.exe\u{200b}.jpg", "Ph\notos"),
-            said("“Ph otos”", "/tmp/a b", "�]0;�gpj.exe�.jpg")
+            asked("/tmp/a\nb/\u{1b}]0;\u{202e}gpj.exe\u{200b}.jpg", "Ph\notos"),
+            said("Ph otos", "/tmp/a b", "�]0;�gpj.exe�.jpg")
         );
         // The start of each, where it is from, and its end, the kind of file.
-        let long = text(
+        let long = asked(
             &format!("/{}/{}.jpg", "d".repeat(200), "n".repeat(300)),
             &"A".repeat(90),
         );
         let cut = |c: &str, head, tail| format!("{}…{}", c.repeat(head), c.repeat(tail));
-        let (who, folder) = (format!("“{}”", cut("A", 40, 0)), cut("d", 99, 40));
+        let (who, folder) = (cut("A", 40, 0), cut("d", 99, 40));
         let name = cut("n", 40, 11) + ".jpg";
         assert_eq!(long, said(&who, &format!("/{folder}"), &name));
     }
@@ -478,11 +455,11 @@ mod tests {
         let desk = Desk::new(0);
         let sea = desk.file("sea.jpg", JPEG);
         let card = Card::listen(&desk.ctx.runtime, &[None, None]);
-        let stop = Stop::default();
+        let stop = Hold::default();
         thread::scope(|scope| {
             let asking = scope.spawn(|| desk.ask(&sea, &stop, Duration::from_secs(5)));
             wait_until("the card asks", || card.lines().len() == 1);
-            stop.stop();
+            stop.end();
             assert_eq!(asking.join().unwrap(), CANCELLED);
         });
         // Closed before its card was up.

@@ -41,6 +41,7 @@ use nova_sd::{
 
 use crate::common::{write_atomically, Context, Waker};
 use crate::inhibit::{self, Inhibitor};
+use crate::prompt::Hold;
 use crate::say;
 use crate::wallpaper;
 use nova_sd::json::{self, quote, Json};
@@ -1295,7 +1296,7 @@ struct Chooser<'a> {
     waker: Arc<Waker>,
     streams: Arc<Mutex<HashMap<u64, UnixStream>>>,
     /// Each background's answer under way, to stop with its request.
-    stops: Arc<Mutex<HashMap<u64, Arc<wallpaper::Stop>>>>,
+    stops: Arc<Mutex<HashMap<u64, Arc<Hold>>>>,
 }
 
 impl Chooser<'_> {
@@ -1319,7 +1320,7 @@ impl Chooser<'_> {
             return;
         };
         let app = shown_name(&request.app_id, &self.setup.data_dirs);
-        let stop = Arc::new(wallpaper::Stop::default());
+        let stop = Arc::new(Hold::default());
         self.stops.lock().unwrap().insert(id, stop.clone());
         let (ctx, outcomes, waker, stops) = (
             self.ctx.clone(),
@@ -1372,7 +1373,7 @@ impl Chooser<'_> {
         let setting = self.state.borrow_mut().settings.remove(&id);
         if let Some(setting) = setting {
             if let Some(stop) = self.stops.lock().unwrap().remove(&id) {
-                stop.stop();
+                stop.end();
             }
             let _ = setting
                 .deferred

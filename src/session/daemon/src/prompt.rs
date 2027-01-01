@@ -1,15 +1,15 @@
 //! Nova's own dialogs, for what a duty needs from the person at the
 //! computer: an encrypted drive's passphrase, a Bluetooth pairing's code, a
-//! printer's user name and password. The shell asks, on a card like the one it asks the
+//! network's password. The shell asks, on the card it asks the
 //! administrator's password on (its prompts plugin), and listens for the
 //! duties on $XDG_RUNTIME_DIR/nova/prompts.sock, in the user's own private
 //! runtime folder.
 //!
 //! One connection is one dialog, a line of JSON each way at a time:
 //!
-//!   duty   {"type":"ask","glyph":…,"title":…,"text":…,"code":…,
+//!   duty   {"type":"ask","glyph":…,"title":…,"text":…,"code":…,"from":…,
 //!           "fields":[{"id":…,"label":…,"secret":…,"value":…}],"accept":…,
-//!           "cancel":…,"alone":…,"grants":…,"choices":[{"id":…,"label":…,
+//!           "cancel":…,"grants":…,"choices":[{"id":…,"label":…,
 //!           "detail":…,"glyph":…,"section":…}],"chosen":…,
 //!           "toggles":[{"id":…,"label":…,"value":…}]}
 //!   shell  {"type":"answer","values":{"<id>":"…"}}, or {"type":"cancel"}
@@ -26,6 +26,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::common::Context;
@@ -42,6 +43,7 @@ const LONGEST: u64 = 64 * 1024;
 pub enum Glyph {
     Drive,
     Bluetooth,
+    Network,
     Printer,
     Keyring,
     Share,
@@ -53,6 +55,7 @@ impl Glyph {
         match self {
             Glyph::Drive => "drive",
             Glyph::Bluetooth => "bluetooth",
+            Glyph::Network => "network",
             Glyph::Printer => "printer",
             Glyph::Keyring => "keyring",
             Glyph::Share => "share",
@@ -111,26 +114,23 @@ pub struct Toggle {
     pub value: bool,
 }
 
-/// A question: <title> on the tab above the card; on the card <code> large
-/// (a pairing's digits) and <text> under it, the fields, a list to choose
-/// one of (<chosen> at first, else the first) and the switches. With no
-/// field, the card answers with Cancel (in <cancel>'s words, when given) or
-/// <accept>; <alone>, with <accept> only (a message). <accept> is chosen at
-/// first, but Cancel is where it <grants> an app something (a background, a
-/// look at the screen); such a question has no fields, and any are left out
-/// of its line: there Return must give Cancel, and keys typed in a field
-/// would not hold the card longer (the shell leaves them out too). Nor is it
-/// ever alone: Escape would give its yes.
+/// A question: its <title>, the app it is <from> where one asks, <code>
+/// large (a pairing's digits), <text>, the fields, a list to choose one of
+/// (<chosen> at first, else the first) and the switches. It is answered with
+/// <accept> or Cancel (in <cancel>'s words, when given), or only waits, with
+/// no <accept>. Return gives <accept>, but Cancel where it <grants> an app
+/// something (a background, a look at the screen): such a question has no
+/// fields, and any are left out, as Return there would answer yes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub glyph: Glyph,
+    pub from: String,
     pub title: String,
     pub text: String,
     pub code: String,
     pub fields: Vec<Field>,
     pub accept: String,
     pub cancel: String,
-    pub alone: bool,
     pub grants: bool,
     pub choices: Vec<Choice>,
     pub chosen: String,
@@ -141,13 +141,13 @@ impl Ask {
     pub fn new(glyph: Glyph, title: &str) -> Ask {
         Ask {
             glyph,
+            from: String::new(),
             title: title.to_owned(),
             text: String::new(),
             code: String::new(),
             fields: Vec::new(),
             accept: String::new(),
             cancel: String::new(),
-            alone: false,
             grants: false,
             choices: Vec::new(),
             chosen: String::new(),
@@ -197,15 +197,15 @@ impl Ask {
             })
             .collect();
         format!(
-            r#"{{"type":"ask","glyph":{},"title":{},"text":{},"code":{},"fields":[{}],"accept":{},"cancel":{},"alone":{},"grants":{},"choices":[{}],"chosen":{},"toggles":[{}]}}"#,
+            r#"{{"type":"ask","glyph":{},"title":{},"text":{},"code":{},"from":{},"fields":[{}],"accept":{},"cancel":{},"grants":{},"choices":[{}],"chosen":{},"toggles":[{}]}}"#,
             quote(self.glyph.name()),
             quote(&self.title),
             quote(&self.text),
             quote(&self.code),
+            quote(&self.from),
             fields.join(","),
             quote(&self.accept),
             quote(&self.cancel),
-            self.alone && !self.grants,
             self.grants,
             choices.join(","),
             quote(&self.chosen),
@@ -256,6 +256,31 @@ pub struct Ender(UnixStream);
 impl Ender {
     pub fn end(&self) {
         let _ = self.0.shutdown(Shutdown::Both);
+    }
+}
+
+/// Another thread's hold on a question from before its card is up until
+/// after it: BlueZ calls the pairing off, the drive goes.
+#[derive(Default)]
+pub struct Hold(Mutex<(bool, Option<Ender>)>);
+
+impl Hold {
+    /// The question is over: its card goes, and none comes up for it.
+    pub fn end(&self) {
+        let mut state = self.0.lock().unwrap();
+        state.0 = true;
+        if let Some(card) = state.1.take() {
+            card.end();
+        }
+    }
+
+    /// Whether it was ended; <card> is what ends with it from now. An ended
+    /// one holds no card, whose connection would keep it on the screen.
+    pub fn ended(&self, card: Option<&Dialog>) -> bool {
+        let mut state = self.0.lock().unwrap();
+        let card = card.filter(|_| !state.0);
+        state.1 = card.and_then(|card| card.ender().ok());
+        state.0
     }
 }
 
@@ -504,19 +529,6 @@ mod tests {
         assert_eq!(fields(&ask), Some(1));
         ask.grants = true;
         assert_eq!(fields(&ask), Some(0));
-    }
-
-    // On a card alone, Escape gives the yes.
-    #[test]
-    fn a_question_that_grants_an_app_something_is_never_alone() {
-        let mut ask = Ask::new(Glyph::Picture, "Set as Background");
-        ask.accept = "Set Background".into();
-        ask.alone = true;
-        let doc = json::parse(&ask.line()).unwrap();
-        assert_eq!(doc.get("alone"), Some(&Json::Bool(true)));
-        ask.grants = true;
-        let doc = json::parse(&ask.line()).unwrap();
-        assert_eq!(doc.get("alone"), Some(&Json::Bool(false)));
     }
 
     #[test]

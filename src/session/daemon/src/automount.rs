@@ -34,7 +34,7 @@ use crate::common::{
     write_atomically, Context, FolderWatch, IN_CLOSE_WRITE, IN_CREATE, IN_DELETE, IN_MOVED_FROM,
     IN_MOVED_TO,
 };
-use crate::prompt::{Ask, Dialog, Ender, Field, Glyph};
+use crate::prompt::{Ask, Dialog, Field, Glyph, Hold};
 use crate::say;
 
 pub const DUTY: &str = "automount";
@@ -218,24 +218,13 @@ fn mount(bus: &Bus, objects: &Objects, path: &str) {
     }
 }
 
-/// A card for a drive's passphrase: the hold on it once it is open, and
-/// whether it was called off (the lock came, the drive went).
-#[derive(Default)]
-struct Card {
-    ender: Option<Ender>,
-    off: bool,
-}
-
-/// The cards up, by their drive's path.
-type Cards = Arc<Mutex<HashMap<String, Arc<Mutex<Card>>>>>;
+/// The cards up, by their drive's path: one goes as the lock comes, or the
+/// drive goes.
+type Cards = Arc<Mutex<HashMap<String, Arc<Hold>>>>;
 
 fn call_off(cards: &Cards, path: &str) {
     if let Some(card) = cards.lock().unwrap().remove(path) {
-        let mut card = card.lock().unwrap();
-        card.off = true;
-        if let Some(ender) = &card.ender {
-            ender.end();
-        }
+        card.end();
     }
 }
 
@@ -243,7 +232,7 @@ fn call_off(cards: &Cards, path: &str) {
 /// own, so that the duty goes on meanwhile. What it opens to comes as a new
 /// block, which is mounted as any other.
 fn unlock(ctx: &Context, cards: &Cards, path: &str, label: String) {
-    let card = Arc::new(Mutex::new(Card::default()));
+    let card = Arc::new(Hold::default());
     {
         let mut all = cards.lock().unwrap();
         if all.contains_key(path) {
@@ -259,7 +248,7 @@ fn unlock(ctx: &Context, cards: &Cards, path: &str, label: String) {
                 say!(DUTY, "could not open {label}: {e}");
             }
             // Called off, the drive may have another card by now.
-            let mine = |other: &Arc<Mutex<Card>>| Arc::ptr_eq(other, &card);
+            let mine = |other: &Arc<Hold>| Arc::ptr_eq(other, &card);
             cards.lock().unwrap().retain(|_, other| !mine(other));
         });
     if let Err(e) = started {
@@ -269,17 +258,16 @@ fn unlock(ctx: &Context, cards: &Cards, path: &str, label: String) {
 
 /// Asks for the passphrase of the drive at <path> on the shell's card, and
 /// opens the drive with it. A wrong one shakes the card, and it asks again.
-fn ask(ctx: &Context, card: &Mutex<Card>, path: &str, label: &str) -> Result<(), String> {
+fn ask(ctx: &Context, card: &Hold, path: &str, label: &str) -> Result<(), String> {
     let mut question = Ask::new(Glyph::Drive, &format!("“{label}” is encrypted"));
     let passphrase = Field::secret("passphrase", "Enter passphrase");
     question.fields.push(passphrase);
     question.accept = "Unlock".into();
     let mut dialog = Dialog::open(ctx, &question)
         .map_err(|e| format!("no card to ask on ({e}); Files asks as the drive is opened"))?;
-    card.lock().unwrap().ender = dialog.ender().ok();
     for _ in 0..TRIES {
         // Called off, before the card was up or since.
-        if card.lock().unwrap().off {
+        if card.ended(Some(&dialog)) {
             return Ok(());
         }
         // As it is typed: a passphrase may begin or end in a space.

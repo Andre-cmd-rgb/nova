@@ -118,7 +118,6 @@ fn at_rest_no_thread_of_the_daemon_wakes_up() {
         ("nova-hyprland-monitor-clamshell", "exit 0"),
         ("nova-hyprland-x11-scale", "exit 0"),
         ("nova-hyprland-monitor-modeless", "exit 1"),
-        ("nova-theme", "exit 0"),
         ("nova-system-lid", "exit 0"),
     ] {
         let text = format!("#!/bin/sh\n{body}\n");
@@ -140,7 +139,7 @@ fn at_rest_no_thread_of_the_daemon_wakes_up() {
     thread::sleep(Duration::from_secs(10));
     let before = wakes(daemon.0.id());
     // Every duty is there, asleep.
-    assert!(before.len() >= 11, "{before:?}");
+    assert!(before.len() >= 12, "{before:?}");
     thread::sleep(Duration::from_secs(8));
     assert_eq!(wakes(daemon.0.id()), before);
 }

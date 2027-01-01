@@ -1,12 +1,12 @@
-//! Keeps the laptop's panel, the X11 scale and Nova's wallpaper right as
-//! displays come and go.
+//! Keeps the laptop's panel and the scale of X11 apps right as displays come
+//! and go.
 //!
 //! A display coming or going, or a reload of Hyprland's settings, calls for
 //! work, which a thread of its own does, so that events keep being read: the
 //! clamshell pass (the panel off with the lid shut and another display on, and
-//! back), the scale X11 apps are told, and the wallpaper drawn at the
-//! displays' size. Once they have settled, a lid that is still shut is looked
-//! at again: unplugged from its display, the computer sleeps.
+//! back) and the scale X11 apps are told. Once they have settled, a lid that
+//! is still shut is looked at again: unplugged from its display, the computer
+//! sleeps.
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -52,11 +52,9 @@ enum Heard {
     Reload,
 }
 
-/// X11 apps told the displays' scale, and Nova's wallpaper, where it is the
-/// background, drawn for their size.
+/// X11 apps told the displays' scale.
 fn fit(ctx: &Context) {
     ctx.run(&["nova-hyprland-x11-scale"]);
-    ctx.run_for(&["nova-theme", "sharpen"], None, Duration::from_secs(10));
 }
 
 /// Does what is heard of until the events end, asleep while nothing is due.
@@ -171,7 +169,6 @@ mod tests {
         for name in [
             "nova-hyprland-monitor-clamshell",
             "nova-hyprland-x11-scale",
-            "nova-theme",
             "nova-system-lid",
             "nova-hyprland-config-reload",
         ] {
@@ -195,11 +192,10 @@ mod tests {
         let clamshell = || count(&dir, "nova-hyprland-monitor-clamshell");
         let lid = || count(&dir, "nova-system-lid check");
         // The start: a pass at once, one soon and the last, each with the
-        // scale and the wallpaper, and the lid looked at after the last.
+        // scale, and the lid looked at after the last.
         wait_until("the start's passes", || lid() == 1);
         assert_eq!(clamshell(), 3);
         assert_eq!(count(&dir, "nova-hyprland-x11-scale"), 3);
-        assert_eq!(count(&dir, "nova-theme sharpen"), 3);
         // A dock's displays, one after another: one pass at once between them.
         hyprland
             .write_all(b"monitoradded>>DP-2\nmonitoraddedv2>>2,DP-2,Dell\n")
@@ -212,11 +208,13 @@ mod tests {
         hyprland
             .write_all(b"workspace>>3\nconfigreloaded>>\n")
             .unwrap();
-        wait_until("the reload", || count(&dir, "nova-theme sharpen") == 7);
+        wait_until("the reload", || {
+            count(&dir, "nova-hyprland-x11-scale") == 7
+        });
         // Nothing more comes of it.
         thread::sleep(QUICK.settled * 2);
         assert_eq!((clamshell(), lid()), (6, 2));
-        assert_eq!(count(&dir, "nova-theme sharpen"), 7);
+        assert_eq!(count(&dir, "nova-hyprland-x11-scale"), 7);
     }
 
     #[test]

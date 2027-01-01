@@ -7,9 +7,10 @@
 //   sleep-lock         the lock before sleep, the lid and the power button, logind's Lock
 //   clock-watch        the shell told of a wake, a clock that was set, a new time zone
 //   crash-watch        "… quit unexpectedly", with Reopen, for an app a crash took away
-//   display-watch      the panel, the X11 scale and the wallpaper, as displays come and go
+//   display-watch      the panel and the X11 scale, as displays come and go
 //   automount          removable drives mounted, while somebody has unlocked
 //   bluetooth-pairing  the questions of a pairing, on the shell's card
+//   network-password   a network that connects by itself and lacks its password
 //   printing           a printer out of paper, a held job's password, while jobs are queued
 //   keyring-prompts    the keyring's, gpg's and ssh's questions, on the card
 //   file-chooser       the desktop portal: files to open and save, Set as Background, Inhibit
@@ -36,6 +37,7 @@ mod keyring;
 // themselves: its own file, so that the two agree.
 #[path = "../../../theme/src/kind.rs"]
 mod kind;
+mod network;
 mod printing;
 mod prompt;
 mod share;
@@ -52,7 +54,7 @@ use common::{Backoff, Context};
 
 type Duty = fn(&Context) -> Result<(), String>;
 
-const DUTIES: [(&str, Duty); 11] = [
+const DUTIES: [(&str, Duty); 12] = [
     (idle::DUTY, idle::run),
     (sleep::DUTY, sleep::run),
     (clock::DUTY, clock::run),
@@ -60,6 +62,7 @@ const DUTIES: [(&str, Duty); 11] = [
     (displays::DUTY, displays::run),
     (automount::DUTY, automount::run),
     (bluetooth::DUTY, bluetooth::run),
+    (network::DUTY, network::run),
     (printing::DUTY, printing::run),
     (keyring::DUTY, keyring::run),
     (filechooser::DUTY, filechooser::run),
