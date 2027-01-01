@@ -293,8 +293,9 @@ end
 -- Where an arrangement puts the displays on, at the sizes they have now. In
 -- Settings each stood edge to edge with another; one made larger since would
 -- cover its neighbour, and one made smaller leave a gap the pointer cannot
--- cross. So, from the left, each goes against the one it was beside, or
--- under: the one its edge is in line with, else the one it overlaps.
+-- cross. So, from the left, each goes against the one it was beside, over or
+-- under: the one its edge is in line with, else the one it met, at the edge
+-- that is the nearer, as one of the two may have another size since.
 local function fitted(on, arrangement)
   local items = {}
   for _, entry in ipairs(on) do
@@ -306,32 +307,43 @@ local function fitted(on, arrangement)
     if a.was_x ~= b.was_x then return a.was_x < b.was_x end
     return a.was_y < b.was_y
   end)
-  local at = {}
+  local at, top = {}, 0
   for index, item in ipairs(items) do
-    local beside, under, beside_overlap, under_overlap
+    local beside, under, over, beside_met, under_met
     local function right(a, b) return (not a or b.x + b.w > a.x + a.w) and b or a end
     local function lower(a, b) return (not a or b.y + b.h > a.y + a.h) and b or a end
     for before = 1, index - 1 do
       local other = items[before]
-      local is_left, is_above = other.was_x < item.was_x, other.was_y < item.was_y
-      if is_left and other.was_y == item.was_y then
+      local across, down = item.was_x - other.was_x, item.was_y - other.was_y
+      if across > 0 and down == 0 then
         beside = right(beside, other)
-      elseif is_above and other.was_x == item.was_x then
+      elseif across == 0 and down > 0 then
         under = lower(under, other)
-      elseif is_left and item.was_y < other.was_y + other.h and other.was_y < item.was_y + item.h then
-        beside_overlap = right(beside_overlap, other)
-      elseif is_above and item.was_x < other.was_x + other.w and other.was_x < item.was_x + item.w then
-        under_overlap = lower(under_overlap, other)
+      elseif across > 0 then
+        local to_side = math.abs(across - other.w)
+        local to_end = math.abs(math.abs(down) - (down > 0 and other.h or item.h))
+        if to_side <= to_end then
+          if down < other.h and -down < item.h then beside_met = right(beside_met, other) end
+        elseif across < other.w then
+          if down > 0 then under_met = lower(under_met, other)
+          elseif not over or other.y < over.y then over = other end
+        end
       end
     end
-    if not beside and not under then beside, under = beside_overlap, under_overlap end
+    if not beside and not under then beside, under = beside_met, under_met end
     item.x, item.y = item.was_x, item.was_y
     if beside then
       item.x, item.y = beside.x + beside.w, beside.y + item.was_y - beside.was_y
     elseif under then
       item.x, item.y = under.x + item.was_x - under.was_x, under.y + under.h
+    elseif over then
+      item.x, item.y = over.x + item.was_x - over.was_x, over.y - item.h
     end
-    at[item.key] = string.format("%dx%d", item.x, item.y)
+    top = math.min(top, item.y)
+  end
+  -- From 0 down, as Settings keeps it.
+  for _, item in ipairs(items) do
+    at[item.key] = string.format("%dx%d", item.x, item.y - top)
   end
   return at
 end
