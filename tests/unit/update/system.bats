@@ -280,6 +280,9 @@ says() { # status line...
   PKEXEC_UID=1234 system
   [[ $(cat "$COMPUTER/started") == *"--unit=nova-update "*"/usr/lib/nova/nova-update-system for 1234" ]]
   [ -e "$NOVA_UPDATE_RUN/progress" ]
+  # Nobody else can hold it, and so keep updates from starting.
+  [ "$(stat -c %a "$NOVA_UPDATE_RUN/lock")" = 600 ]
+  [ "$(stat -c %a "$NOVA_UPDATE_RUN/progress")" = 644 ]
   stub systemctl 'exit 0'
   PKEXEC_UID=1234 system
   [ "$(wc -l <"$COMPUTER/started")" -eq 1 ]

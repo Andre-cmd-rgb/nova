@@ -22,7 +22,10 @@ unfinished=${NOVA_UPDATE_UNFINISHED:-/var/lib/nova/update-unfinished}
 
 if (($# == 0)); then
   mkdir -p "$run"
+  # Who can open it can hold it, and no update would start.
+  umask 077
   exec 9>"$run/lock"
+  umask 022
   flock 9
   ! systemctl --quiet is-active nova-update.service || exit 0
   rm -f "$run/progress"
