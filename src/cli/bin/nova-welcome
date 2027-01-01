@@ -23,7 +23,10 @@ summon() {
 
 first() {
   [[ ! -e $seen ]] || return 0
-  summon
+  # A login with the password gets here while the shell still starts.
+  local tries=40
+  until ((--tries == 0)) || summon 2>/dev/null; do sleep 0.5; done
+  ((tries)) || summon
   mkdir -p "${seen%/*}"
   : >"$seen"
 }
