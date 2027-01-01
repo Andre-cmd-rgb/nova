@@ -6,6 +6,7 @@
     "overlay"
   ],
   "keepLoaded": true,
+  "lazy": true,
   "entryPoints": {
     "overlay": "ImagePicker.qml"
   }
