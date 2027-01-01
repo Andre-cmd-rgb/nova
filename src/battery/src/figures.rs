@@ -34,13 +34,18 @@ fn watts(energy: i64, seconds: i64) -> f64 {
 
 /// The draw or the charge going on, in watts: the last half hour's, what is
 /// five minutes old counting half. None until there is half a minute of it.
-pub fn rate(rows: &[Row], state: State, now: i64) -> Option<f64> {
-    let (mut energy, mut time) = (0.0, 0.0);
+///
+/// The first minutes after the charger went out, or after a sleep, say little
+/// of the hours to come: they count as if five at the <usual> draw had gone
+/// before them, so that the time left does not halve and double.
+pub fn rate(rows: &[Row], state: State, usual: Option<f64>, now: i64) -> Option<f64> {
+    let (mut energy, mut time, mut began) = (0.0, 0.0, now);
     for pair in rows.windows(2) {
         let (from, to) = (&pair[0], &pair[1]);
         if from.state != state || to.state != state || to.awake <= 0 || to.time < now - 1800 {
             continue;
         }
+        began = began.min(from.time);
         let seconds = to.awake as f64;
         let moved = (to.energy - from.energy) as f64;
         let mut moved = match state {
@@ -58,7 +63,12 @@ pub fn rate(rows: &[Row], state: State, now: i64) -> Option<f64> {
         energy += weight * moved;
         time += weight * seconds;
     }
-    (time >= 30.0 && energy > 0.0).then_some(energy / time * 3600.0 / 1e6)
+    if time < 30.0 || energy <= 0.0 {
+        return None;
+    }
+    let before = usual.map_or(0.0, |_| 300.0 * 0.5f64.powf((now - began) as f64 / 300.0));
+    let drawn = energy / 1e6 * 3600.0 + before * usual.unwrap_or(0.0);
+    Some(drawn / (time + before))
 }
 
 /// The draw of all the time awake on battery, in watts, once there is ten
@@ -85,28 +95,29 @@ pub struct Now {
 }
 
 pub fn now(battery: &Battery, rows: &[Row], usual: Option<f64>, now: i64) -> Now {
+    // The battery's own word for the moment: as a charger goes in or out, it
+    // is of before, or nothing yet, so no time is said by it.
     let read = battery.power as f64 / 1e6;
-    let measured = rate(rows, battery.state, now);
+    let time = |energy: i64, watts: Option<f64>| {
+        let watts = watts.filter(|watts| *watts > 0.0 && energy > 0)?;
+        Some(seconds(energy, watts))
+    };
     match battery.state {
         State::Discharging => {
-            let watts = measured.or(usual).unwrap_or(read);
-            let energy = battery.energy - battery.full * RESERVE / 100;
-            let left = (watts > 0.0 && energy > 0).then(|| seconds(energy, watts));
+            let watts = rate(rows, battery.state, usual, now).or(usual);
             Now {
-                watts,
-                left,
+                watts: watts.unwrap_or(read),
+                left: time(battery.energy - battery.full * RESERVE / 100, watts),
                 to_full: None,
             }
         }
         State::Charging if !battery.held() => {
-            let watts = measured.unwrap_or(read);
+            let watts = rate(rows, battery.state, None, now);
             let top = battery.full * battery.limit.map_or(100, |(_, end)| end) / 100;
-            let to_go = top - battery.energy;
-            let to_full = (watts > 0.0 && to_go > 0).then(|| seconds(to_go, watts));
             Now {
-                watts,
+                watts: watts.unwrap_or(read),
                 left: None,
-                to_full,
+                to_full: time(top - battery.energy, watts),
             }
         }
         _ => Now {
@@ -320,8 +331,40 @@ mod tests {
         let mut rows = drain(NOON, 30, 30_000_000, 5.0);
         let (time, energy) = (rows[30].time, rows[30].energy);
         rows.extend_from_slice(&drain(time, 10, energy, 20.0)[1..]);
-        let rate = rate(&rows, State::Discharging, time + 600).unwrap();
+        let rate = rate(&rows, State::Discharging, None, time + 600).unwrap();
         assert!((15.0..18.0).contains(&rate), "{rate}");
+    }
+
+    #[test]
+    fn the_time_left_does_not_jump_in_the_first_minutes() {
+        let left = |rows: &[Row]| {
+            let last = rows.last().unwrap();
+            let battery = battery(State::Discharging, last.energy, 45_000_000);
+            now(&battery, rows, Some(7.0), last.time).left.unwrap() as f64
+        };
+        // A busy start, at three times the usual draw.
+        let mut rows = drain(NOON, 1, 36_000_000, 21.0);
+        let (at_once, minute) = (left(&rows[..1]), left(&rows));
+        let ratio = minute / at_once;
+        assert!((0.6..1.0).contains(&ratio), "{at_once} {minute}");
+        // What goes on for a quarter of an hour is believed.
+        let (time, energy) = (rows[1].time, rows[1].energy);
+        rows.extend_from_slice(&drain(time, 15, energy, 21.0)[1..]);
+        let rate = rate(&rows, State::Discharging, Some(7.0), time + 900).unwrap();
+        assert!(rate > 18.0, "{rate}");
+    }
+
+    #[test]
+    fn a_time_waits_for_a_measure() {
+        // The charger just in: the battery still says next to nothing of it.
+        let rows = [row(NOON, State::Charging, 20_000_000, 60)];
+        let plugged = battery(State::Charging, 20_000_000, 300_000);
+        let charging = now(&plugged, &rows, None, NOON);
+        assert_eq!((charging.watts, charging.to_full), (0.3, None));
+        // Just out, on a computer new to Nova: what it says is the charge's.
+        let rows = [row(NOON, State::Discharging, 20_000_000, 60)];
+        let unplugged = battery(State::Discharging, 20_000_000, 45_000_000);
+        assert_eq!(now(&unplugged, &rows, None, NOON).left, None);
     }
 
     #[test]
@@ -333,7 +376,7 @@ mod tests {
                 row.energy -= 5_000_000;
             }
         }
-        let rate = rate(&rows, State::Discharging, NOON + 600).unwrap();
+        let rate = rate(&rows, State::Discharging, None, NOON + 600).unwrap();
         assert!((rate - 6.0).abs() < 0.1, "{rate}");
     }
 

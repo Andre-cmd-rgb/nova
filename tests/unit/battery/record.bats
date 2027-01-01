@@ -113,8 +113,10 @@ history() { # minutes watts
   [ "$(jq .stretch.awake "$SCRATCH/json")" -eq 600 ]
 }
 
+# The draw is the page's, not the battery's word for this second.
 @test "the bar's fields" {
   history 30 7.2
+  write_file "$NOVA_POWER_SUPPLY/BAT0/power_now" 12000000
   ln -s "$nova_battery" "$SCRATCH/nova-battery-info"
   write_file "$NOVA_POWER_SUPPLY/BAT0/charge_control_start_threshold" 75
   write_file "$NOVA_POWER_SUPPLY/BAT0/charge_control_end_threshold" 80

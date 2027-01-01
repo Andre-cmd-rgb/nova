@@ -184,7 +184,7 @@ fn info(fields: bool) -> String {
         return String::new();
     };
     let (now, ..) = look(&battery, clock::now());
-    let (watts, size) = (short(battery.power as f64 / 1e6), wh(battery.full));
+    let (watts, size) = (short(now.watts), wh(battery.full));
     if !fields {
         return format!(
             "Battery {}%  ·  {}  ·  {watts}W / {size}Wh\n",
