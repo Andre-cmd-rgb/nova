@@ -27,6 +27,7 @@ setup() {
   stock pipewire pipewire-pulse wireplumber wayland-session-waitenv
   stock xdg-desktop-portal 'PartOf=graphical-session.target' 'After=graphical-session.target'
   stock xdg-desktop-portal-hyprland 'PartOf=graphical-session.target' 'After=graphical-session.target'
+  printf 'Type=dbus\nBusName=org.freedesktop.impl.portal.desktop.hyprland\n' >>"$units/xdg-desktop-portal-hyprland.service"
   # What uwsm starts: the session's own target and, with it, Nova's.
   printf '[Unit]\nDescription=a login\nWants=graphical-session.target nova-session.target xdg-desktop-portal.service\n' \
     >"$units/a-login.target"
@@ -72,7 +73,7 @@ starts() { grep -qF "Action: $1 -> start" "$SCRATCH/transaction"; }
 
 @test "systemd reads every one of Nova's units without a complaint" {
   transaction
-  fails grep -E '/nova-[^:]*:[0-9]+: ' "$SCRATCH/said"
+  fails grep -E '/nova-[^:]*:[0-9]+: |Two services allocated' "$SCRATCH/said"
 }
 
 # The screen's portal has to be Nova's own before the portal looks for it, or

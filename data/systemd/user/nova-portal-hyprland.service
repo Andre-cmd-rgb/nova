@@ -1,9 +1,10 @@
 [Unit]
 Description=Hyprland's desktop portal, which shares the screen, with Nova's settings
 # The stock unit's twin: the portal reads its settings in ~/.config/hypr
-# alone, which is not Nova's to write. Were this one to fail, the first app to
-# ask would start the stock one.
-Conflicts=xdg-desktop-portal-hyprland.service
+# alone, which is not Nova's to write. Nothing here may name the stock one:
+# systemd keeps a bus name for one unit, and would refuse the other. Nor may
+# this one stay behind when it failed, for a session of Hyprland's own.
+CollectMode=inactive-or-failed
 Before=xdg-desktop-portal.service
 PartOf=nova-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
