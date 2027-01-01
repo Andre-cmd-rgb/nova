@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 here = pathlib.Path(__file__).resolve().parent
@@ -73,8 +74,7 @@ class VM:
     # Power
 
     def start(self):
-        for name in ("qmp", "agent"):
-            (self.work / name).unlink(missing_ok=True)
+        self.sockets = pathlib.Path(tempfile.mkdtemp(prefix="nova-vm-"))
         code = next(p for p in ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/edk2/x64/OVMF_CODE.4m.fd") if os.path.exists(p))
         unit = (
             "[Unit]\nDescription=The tests' hand\nConditionPathExists=!/etc/initrd-release\nDefaultDependencies=no\n"
@@ -88,8 +88,8 @@ class VM:
         }
         args = [
             "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-smp", str(min(os.cpu_count() or 4, 8)), "-m", self.memory,
-            # The same processor on every runner, whatever it has: CachyOS picks its packages by it.
-            "-cpu", "x86-64-v3,+aes,+pclmulqdq,+rdrand,+rdseed",
+            # Without AVX-512, which only some runners have: CachyOS picks its packages by it.
+            "-cpu", "host,-avx512f",
             "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
             "-drive", f"if=pflash,format=raw,unit=1,file={self.firmware}",
             "-drive", f"file={self.disk},if=none,id=disk,cache=unsafe,discard=unmap,detect-zeroes=unmap",
@@ -99,9 +99,9 @@ class VM:
             "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net",
             "-audiodev", "none,id=sound", "-device", "intel-hda", "-device", "hda-duplex,audiodev=sound",
             "-virtfs", f"local,path={self.share},mount_tag=share,security_model=none",
-            "-device", "virtio-serial-pci", "-chardev", f"socket,id=agent,path={self.work}/agent,server=on,wait=off",
+            "-device", "virtio-serial-pci", "-chardev", f"socket,id=agent,path={self.sockets}/agent,server=on,wait=off",
             "-device", "virtserialport,chardev=agent,name=vm.agent",
-            "-qmp", f"unix:{self.work}/qmp,server=on,wait=off", "-monitor", "none", "-serial", f"file:{self.work}/serial.log",
+            "-qmp", f"unix:{self.sockets}/qmp,server=on,wait=off", "-monitor", "none", "-serial", f"file:{self.work}/serial.log",
         ]
         for name, value in credentials.items():
             coded = base64.b64encode(value.encode()).decode()
@@ -121,7 +121,7 @@ class VM:
                 raise Failed(f"QEMU ended with {self.process.returncode}")
             try:
                 link = socket.socket(socket.AF_UNIX)
-                link.connect(str(self.work / name))
+                link.connect(str(self.sockets / name))
                 return Channel(link)
             except OSError:
                 time.sleep(0.1)
