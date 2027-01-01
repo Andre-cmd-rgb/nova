@@ -77,6 +77,7 @@ name='^[A-Za-z0-9._ -]+$' cursor=''
 [[ ! ${XCURSOR_SIZE:-} =~ ^[1-9][0-9]{0,2}$ ]] || cursor+="cursor-size=$XCURSOR_SIZE"$'\n'
 
 # All at once, so that no window is drawn half changed.
+last=$(dconf read /org/gnome/desktop/interface/gtk-theme 2>/dev/null | tr -d "'" || true)
 [[ -e $config/dconf/nova ]] || nova-home adopt "$config/dconf/nova" || true
 DCONF_PROFILE=${DCONF_PROFILE%/*}/look dconf load /org/gnome/desktop/interface/ <<EOF
 [/]
@@ -87,7 +88,8 @@ accent-color='$accent'
 $cursor
 EOF
 
-[[ ! -d $themes ]] || find "$themes" -mindepth 1 -maxdepth 1 ! -name "$gtk" -exec rm -rf {} +
+# The one before stays, as open apps may still be reading it.
+[[ ! -d $themes ]] || find "$themes" -mindepth 1 -maxdepth 1 ! -name "$gtk" ! -name "${last:-.}" -exec rm -rf {} +
 for old in "$flatpak"/extension/org.gtk.Gtk3theme.Nova-*; do
   [[ ! -d $old || $old == "$sandboxed" ]] || nova-home restore "$old" || true
 done

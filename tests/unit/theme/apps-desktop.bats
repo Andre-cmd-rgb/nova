@@ -11,7 +11,10 @@ setup() {
   look_home
   export NOVA_ICONS=$SCRATCH/none NOVA_GTK_THEMES=$SCRATCH/none
   for app in foot alacritty kitty ghostty konsole btop busctl; do stub "$app"; done
-  stub dconf 'if [ "$1" = load ]; then cat >>"$SCRATCH/dconf"; fi'
+  stub dconf 'case $1 in
+    load) cat >>"$SCRATCH/dconf" ;;
+    read) sed -n "s/^${2##*/}=//p" "$SCRATCH/dconf" 2>/dev/null | tail -n 1 ;;
+  esac'
   stub nova-session-pgrep 'exit 1'
 }
 teardown() { teardown_scratch; }
@@ -19,6 +22,7 @@ teardown() { teardown_scratch; }
 stub() { printf '#!/bin/sh\n%s\n' "${2:-}" >"$SCRATCH/bin/$1" && chmod +x "$SCRATCH/bin/$1"; } # name [what it does]
 # Everything in the home but Nova's own state.
 in_home() { find "$HOME" -type f ! -path "$state/*" -printf '%P\n' | sort; }
+theme_set() { sed -n "s/^gtk-theme='\(.*\)'/\1/p" "$SCRATCH/dconf" | tail -n 1; } # GTK's
 key() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" "$theme/colors.toml"; }
 
 fake_icons() {
@@ -212,7 +216,13 @@ fake_icons() {
   for name in gtk-3.0 gtk-4.0; do cmp "$look/share/themes/$first/$name"/gtk{,-dark}.css; done
   render catppuccin-latte
   "$desktop/gtk" "$theme"
-  [[ $(ls "$look/share/themes") == Nova-* && $(ls "$look/share/themes") != *-dark ]]
+  # Open apps may still be reading the one before, and that alone stays.
+  second=$(theme_set)
+  [[ $second == Nova-* && $second != *-dark ]]
+  [ "$(ls "$look/share/themes")" = "$(printf '%s\n' "$first" "$second" | sort)" ]
+  render gruvbox
+  "$desktop/gtk" "$theme"
+  [ "$(ls "$look/share/themes")" = "$(printf '%s\n' "$second" "$(theme_set)" | sort)" ]
 }
 
 @test "GTK 3 apps in a sandbox find the theme as an extension of Flatpak's" {
@@ -226,7 +236,7 @@ fake_icons() {
   for palette in tokyo-night catppuccin-latte; do
     render "$palette"
     "$desktop/gtk" "$theme"
-    name=$(ls "$look/share/themes")
+    name=$(theme_set)
     # Flatpak's <extension>/<arch>/<branch>, and no other theme's.
     [ "$(ls "$flatpak/extension")" = "org.gtk.Gtk3theme.$name" ]
     cmp "$flatpak/extension/org.gtk.Gtk3theme.$name/$(uname -m)/3.22/gtk-3.0/gtk.css" "$look/share/themes/$name/gtk-3.0/gtk.css"
