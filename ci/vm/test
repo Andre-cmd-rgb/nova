@@ -175,7 +175,7 @@ def beside(vm, session, name, log_out):
     vm.log_out()
 
     vm.nothing_of_nova(name, alone, other_desktop(vm, session, name, log_out))
-    kept = [rf"^/home/{USER}/\.(config|local/state)/nova(/|$)"]
+    kept = [rf"^/home/{USER}/\.(config|local/state|local/share)/nova(/|$)"]  # nova remove says it leaves these
     vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), kept)
 
     vm.console("nova remove --yes")
