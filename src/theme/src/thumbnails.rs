@@ -196,8 +196,12 @@ fn age(file: &Path) -> Option<Duration> {
     Some(time.elapsed().unwrap_or_default())
 }
 
-/// Whether <file> is there; its time is when it was last used, by the month.
+/// Whether <file> is there, and not as a power cut leaves one just written,
+/// empty; its time is when it was last used, by the month.
 fn used(file: &Path) -> bool {
+    if fs::metadata(file).is_ok_and(|m| m.len() == 0) {
+        return false;
+    }
     let Some(age) = age(file) else {
         return false;
     };
