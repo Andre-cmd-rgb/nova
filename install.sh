@@ -358,7 +358,7 @@ repository() {
   pacman-key --add "$dir/nova.gpg"
   rm -r "$dir"
   pacman-key --lsign-key "$key"
-  printf "# Nova's repository. \`nova remove\` deletes this file.\nServer = %s\n" "$site" >/etc/pacman.d/nova-mirrorlist
+  servers >/etc/pacman.d/nova-mirrorlist
   if ! grep -q '^# nova: begin' /etc/pacman.conf; then
     cp -a /etc/pacman.conf /etc/pacman.conf.nova
     {
@@ -368,6 +368,16 @@ repository() {
     } >>/etc/pacman.conf.nova
     mv /etc/pacman.conf.nova /etc/pacman.conf
   fi
+}
+
+# pacman updates nothing at all while one repository's list cannot be had. So
+# where Nova's server does not answer, the list it gave last does, which pacman
+# keeps: CachyOS is updated all the same.
+servers() {
+  local db
+  db=$(pacman-conf DBPath)
+  printf '%s\n' "# Nova's repository. \`nova remove\` deletes this file." "Server = $site" \
+    "# Where that does not answer: what it said last, so that the rest is updated." "Server = file://${db%/}/sync"
 }
 
 no_repository() {

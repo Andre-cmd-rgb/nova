@@ -89,6 +89,16 @@ says() { # status line...
   [ "$(last .text)" = "The download stopped. Check the connection, then try again." ]
 }
 
+@test "Nova's server gone does not hold up the updates of CachyOS" {
+  pacman -Sy --noconfirm nova >/dev/null
+  sed -i "s|^Server = .*/repos/nova$|Include = $COMPUTER/nova-mirrorlist|" "$COMPUTER/pacman.conf"
+  (source <(sed '$d' "$REPO_ROOT/install.sh") && site=file://$COMPUTER/repos/nova && servers) >"$COMPUTER/nova-mirrorlist"
+  rm -r "$COMPUTER/repos/nova"
+  update
+  [ "$(last .phase)" = done ]
+  [ "$(installed painter)" = 1:1.1-2 ]
+}
+
 @test "a file in the way is named" {
   write_file "$COMPUTER/root/usr/share/painter.bin" mine
   fails update
