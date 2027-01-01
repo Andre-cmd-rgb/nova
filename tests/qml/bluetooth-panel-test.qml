@@ -278,7 +278,13 @@ ShellRoot {
     when(() => radio.discovering, "the scan runs", () => {
       input.keyClick(Qt.Key_Escape)
       check("Escape closes the menu", panel.opened, false)
-      when(() => !radio.discovering, "and the scan ends", go)
+      when(() => !radio.discovering, "and the scan ends", () => {
+        radio.discovering = true
+        waiter.stays(() => radio.discovering, "one that Settings starts then is let be", () => {
+          radio.discovering = false
+          go()
+        })
+      })
     })
   }
 

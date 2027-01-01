@@ -185,6 +185,9 @@ Ui.Panel {
   // Quickshell drops a stop sent before the start has been answered.
   property bool scans: false
   readonly property bool scanning: !!adapter && adapter.discovering === true
+  // Over: the next one, with the menu shut, is somebody else's.
+  onScanningChanged: if (!scanning && !opened) scans = false
+  onLiveChanged: if (!live) scans = false
 
   Timer {
     interval: 1000
