@@ -342,6 +342,39 @@ fn a_login_sets_the_first_theme_then_only_what_has_changed() {
     assert_eq!(s.color("background"), "#101010");
 }
 
+/// What nova-session-start has made while the login screen still shows, and
+/// what is left to the session.
+#[test]
+fn a_login_makes_the_themes_files_before_there_is_a_desktop_to_tell() {
+    let s = Sandbox::new();
+    let wallpaper = s.nova_wallpaper("catppuccin");
+    s.ok(&["refresh", "--files"]);
+    assert_eq!(s.color("background"), "#1e1e2e");
+    assert_eq!(s.background(), wallpaper);
+    assert_eq!(s.switches(), 0);
+    assert_eq!(s.log("nova-theme-apply") + &s.log("nova-hook"), "");
+    // The session has nothing to make, and a hook hears of it once.
+    s.ok(&["refresh"]);
+    s.ok(&["refresh"]);
+    assert_eq!(s.switches(), 0);
+    assert_eq!(s.log("nova-hook"), "theme-set catppuccin\n");
+
+    // An update, and nothing new at the login after it; old renders go.
+    for update in 0..3 {
+        s.file(
+            "share/templates/new.tpl",
+            format!("{update} {{{{ accent }}}}\n"),
+        );
+        s.ok(&["refresh", "--files"]);
+        s.ok(&["refresh", "--files"]);
+        let made = fs::read_to_string(s.theme("new")).unwrap();
+        assert!(made.starts_with(&format!("{update} #")), "{made}");
+        let renders = fs::read_dir(s.state().join("rendered")).unwrap();
+        assert_eq!(renders.count(), 2);
+    }
+    assert_eq!(s.switches(), 0);
+}
+
 #[test]
 fn a_power_cut_just_after_a_switch_does_not_lose_the_theme() {
     let s = Sandbox::new();

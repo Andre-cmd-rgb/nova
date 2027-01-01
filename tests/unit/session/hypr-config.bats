@@ -821,9 +821,10 @@ session_start() { # display...
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "env J2D_UISCALE=2" ]
   [ "${lines[1]}" = "exec nova-session-ready" ]
-  [ "${lines[2]}" = "exec timeout -k 2 15 nova-theme refresh; exec nova-launch-shell" ]
-  # The apps' part of the theme only once the bar is up, which it would slow.
-  [ "${lines[4]}" = "exec sleep 2 && nova-theme-apply" ]
+  # The shell waits for nothing, and least of all for a hook of yours: the
+  # apps' part of the theme only once the bar is up, which it would slow.
+  [ "${lines[2]}" = "exec nova-launch-shell" ]
+  [ "${lines[4]}" = "exec sleep 2 && { nova-theme-apply; nova-theme refresh; }" ]
   [[ $output != *GDK_SCALE* ]]
 }
 
@@ -852,11 +853,11 @@ session_start() { # display...
   GDK_SCALE=1 run session_start eDP-1:2
   [[ $output != *"env J2D_UISCALE"* ]]
   [[ $output != *"env GDK_SCALE"* ]]
-  [[ $output == *"; exec nova-launch-shell"* ]]
+  [[ $output == *"exec nova-launch-shell"* ]]
   BROKEN=1 run session_start eDP-1:2
   [ "$status" -eq 0 ]
   [[ $output != *"env J2D_UISCALE"* ]]
-  [[ $output == *"; exec nova-launch-shell"* ]]
+  [[ $output == *"exec nova-launch-shell"* ]]
 }
 
 # The graphics cards of a computer, each <vendor> or <vendor>:boot, and what the
