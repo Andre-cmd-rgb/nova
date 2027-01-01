@@ -158,8 +158,20 @@ ShellRoot {
         flow.authenticationSucceeded()
         over()
         check(agent.early === "", "the finger was right: the password is not kept")
-        waiter.when(() => card.surface === null, "the card goes", lockComes)
+        waiter.when(() => card.surface === null, "the card goes", lockedOut)
       })
+    })
+  }
+
+  // PAM may refuse an account at once, and is started over each time.
+  function lockedOut() {
+    request()
+    flow.supplementaryMessage = "The account is locked due to 3 failed logins."
+    for (let i = 0; i < 5; i++) flow.authenticationFailed()
+    check(card.wrong === "Try again later" && card.note === flow.supplementaryMessage, "PAM that says no without a question: the card says so")
+    waiter.when(() => flow.cancels === 1, "the request is cancelled, not tried for ever", () => {
+      over()
+      waiter.when(() => card.surface === null, "the card goes", lockComes)
     })
   }
 

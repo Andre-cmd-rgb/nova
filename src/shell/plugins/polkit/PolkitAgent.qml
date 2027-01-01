@@ -32,6 +32,8 @@ Item {
   property var refused: null
   // Answered before PAM asked: sent as it does.
   property string early: ""
+  // How often PAM has said no since it last asked something.
+  property int unasked: 0
   readonly property alias card: card
   readonly property string asks: decodeURIComponent(String(Qt.resolvedUrl("bin/asker")).replace(/^file:\/\//, ""))
 
@@ -64,6 +66,7 @@ Item {
   // (a code after the password).
   function asked() {
     if (!flow || !flow.isResponseRequired || !card.ask) return
+    unasked = 0
     const next = question()
     if (JSON.stringify(next.fields) !== JSON.stringify(card.ask.fields)) {
       early = ""
@@ -77,6 +80,18 @@ Item {
     } else {
       card.checking = false
     }
+  }
+
+  // PAM said no, and Quickshell starts it over. With nothing answered it was
+  // a finger that was not known, and a password may be half typed. But where
+  // PAM asks nothing at all, of an account locked out, it would go on for ever.
+  function failed() {
+    if (card.checking && early === "")
+      return card.refuse(/^Password/.test(card.ask.fields[0].label) ? "Wrong password" : "Wrong answer")
+    if (++unasked !== 5) return
+    const its = flow
+    card.refuse("Try again later")
+    Qt.callLater(() => { if (flow === its) cancel() })
   }
 
   function answer(text) {
@@ -94,6 +109,7 @@ Item {
   // Whichever polkit announces first, the request or its flow.
   onFlowChanged: {
     early = ""
+    unasked = 0
     if (!flow) card.leave()
     else if (locked) refuse()
   }
@@ -101,11 +117,7 @@ Item {
   Connections {
     target: agent.flow
     function onIsResponseRequiredChanged() { agent.asked() }
-    // With nothing answered it was a finger that was not known, and a
-    // password may be half typed.
-    function onAuthenticationFailed() {
-      if (card.checking) card.refuse(/^Password/.test(card.ask.fields[0].label) ? "Wrong password" : "Wrong answer")
-    }
+    function onAuthenticationFailed() { agent.failed() }
     function onAuthenticationSucceeded() { card.leave() }
     function onAuthenticationRequestCancelled() { card.leave() }
   }
