@@ -34,7 +34,7 @@ readonly everyday=(
 declare -A compiled=(
   [nova-battery]="Show how long a charge lasts and what used it|"
   [nova-shell]="Send a message to the running Nova shell|"
-  [nova-theme]="Change the theme and the wallpaper|set | list | current | pick | bg | refresh"
+  [nova-theme]="Change the theme and the wallpaper|set | list | current | pick | adaptive | bg | refresh"
 )
 
 # Every helper but the hidden ones, a line each: name, summary and arguments,
@@ -127,14 +127,20 @@ next_words() { # word...
 case ${1:-} in
   '' | -h | --help) help; exit 0 ;;
   --version) set -- version "${@:2}" ;;
-  --complete) next_words "${@:2}"; exit 0 ;;
+  --complete)
+    shift
+    [[ ${1:-} != help ]] || shift
+    next_words "$@"
+    exit 0
+    ;;
   help)
     shift
     case ${1:-} in
       '') help ;;
       --all) list nova ;;
       *)
-        if find_helper "$@" && ((used == $#)) && describe "$found"; then
+        # Also by a word of its own: nova help theme set.
+        if find_helper "$@" && describe "$found"; then
           list "$found" | sed 1d
         else
           list "nova-$(IFS=-; echo "$*")" || { echo "nova: there is no command '$*' (see nova help --all)" >&2; exit 2; }

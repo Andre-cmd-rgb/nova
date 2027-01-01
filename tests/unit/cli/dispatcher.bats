@@ -72,6 +72,13 @@ nova() { "$REPO_ROOT/src/cli/nova" "$@"; }
   [ "$(grep -c '^  nova ' <<<"$output")" -eq 15 ]
   # None too long for its column, or for a narrow window.
   [ "$(awk '{ if (length > n) n = length } END { print n }' <<<"$output")" -le 80 ]
+  # And each has more to say when asked, as its last line promises.
+  for name in "$REPO_ROOT"/src/{cli,apps}/bin/nova-* "$REPO_ROOT"/src/{update,doctor}/nova-*; do cp "$name" "$NOVA_BIN/"; done
+  grep '^  nova ' <<<"$output" | cut -c 8-27 >"$SCRATCH/words"
+  while read -ra words; do
+    run nova help "${words[@]}"
+    [ "$status" -eq 0 ] || { echo "nova help ${words[*]}: $output"; return 1; }
+  done <"$SCRATCH/words"
 }
 
 @test "help --all has every command but those only Nova runs" {
@@ -133,6 +140,8 @@ nova() { "$REPO_ROOT/src/cli/nova" "$@"; }
   [ "$(nova --complete font)" = $'list\tList the fonts\nset\tChoose the font' ]
   [ "$(nova --complete font set)" = $'--reset\ndefault' ]
   [ -z "$(nova --complete nonsense)" ]
+  # After help, the commands again.
+  [ "$(nova --complete help font)" = $'list\tList the fonts\nset\tChoose the font' ]
   # The themes by name.
   printf '#!/bin/bash\n[[ $* == list ]] && printf "adaptive\\nwhite\\n"\n' >"$NOVA_BIN/nova-theme"
   chmod +x "$NOVA_BIN/nova-theme"
