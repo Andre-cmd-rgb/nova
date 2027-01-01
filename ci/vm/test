@@ -313,6 +313,7 @@ def beside(vm, session, name, log_out):
     vm.log_in(picture="login screen with Nova")
     vm.shot("Nova")
     vm.well("Nova beside " + name)
+    vm.check("one network icon and one Bluetooth icon, Nova's", vm.run("pgrep -ax 'nm-applet|blueman-applet'", check=False))
     if by_hand:
         look_round(vm)
         vm.log_out(lambda: from_the_menu(vm))

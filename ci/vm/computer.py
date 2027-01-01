@@ -36,8 +36,9 @@ NOISE = re.compile("|".join([
 CODE = re.compile(r"\b(Type|Reference|Syntax|Range)Error\b|Binding loop|Unable to assign|Cannot assign|non-existent property|is not a type")
 
 # What Hyprland says at every start: it first tries to run inside another
-# desktop, and there is no graphics card here (vm.py).
-HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) could not start|Implementation wayland failed|eglInitialize errored|get the gamma_size prop")
+# desktop, there is no graphics card here (vm.py), and nothing is plugged into
+# the second screen's socket. A runner at work on something else is slow.
+HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) could not start|Implementation wayland failed|eglInitialize errored|get the gamma_size prop|getCurrentCRTC: No CRTC 0|when a page-flip is awaiting|your system is too slow")
 
 # What does not hold yet, and whose it is to mend: told, but no failure. A line
 # goes when its area has landed.

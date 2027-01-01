@@ -305,7 +305,8 @@ class VM:
         end = time.time() + timeout
         while not (at := self.find(text, beside)):
             if time.time() > end:
-                raise Failed(f"{text!r} is not on the screen" + (f" beside {beside!r}" if beside else ""))
+                seen = " | ".join(" ".join(word for word, _, _ in line) for line in self.read())
+                raise Failed(f"{text!r} is not on the screen" + (f" beside {beside!r}" if beside else "") + f", where it says: {seen}")
         say(f"click: {text} at {at[0]}, {at[1]}")
         self.click(*at, button)
 
@@ -366,14 +367,17 @@ class VM:
 
 
 def written(lines, text):
-    """The middle of each place where the lines say this, letters misread here and there."""
-    wanted, places = text.lower().split(), []
+    """The middle of each place where the lines say this, the best first: letters
+    are misread here and there, and words run together."""
+    wanted, places = "".join(text.lower().split()), []
     for line in lines:
-        for at in range(len(line) - len(wanted) + 1):
-            words = line[at:at + len(wanted)]
-            if difflib.SequenceMatcher(None, " ".join(wanted), " ".join(word.lower() for word, _, _ in words)).ratio() > 0.85:
-                places.append(((words[0][1] + words[-1][1]) // 2, words[0][2]))
-    return sorted(places, key=lambda place: place[1])
+        for first in range(len(line)):
+            for last in range(first, min(first + len(text.split()), len(line))):
+                words = line[first:last + 1]
+                like = difflib.SequenceMatcher(None, wanted, "".join(word.lower() for word, _, _ in words)).ratio()
+                if like > 0.85:
+                    places.append((-like, words[0][2], (words[0][1] + words[-1][1]) // 2))
+    return [(x, y) for _, y, x in sorted(places)]
 
 
 def overlay(base, work):
