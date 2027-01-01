@@ -23,7 +23,7 @@ Column {
   }
 
   Section {
-    title: "IN THE BAR"
+    title: "ON THE BAR"
     visible: (root.info.widgets || []).length > 0
     Repeater {
       model: root.info.widgets || []

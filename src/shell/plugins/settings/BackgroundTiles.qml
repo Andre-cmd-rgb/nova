@@ -93,7 +93,7 @@ Column {
   }
 
   Section {
-    title: "BACKGROUND"
+    title: "WALLPAPER"
     Tiles {
       objectName: "ours"
       across: 4
