@@ -2,26 +2,18 @@ import QtQuick
 import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 
-// The Notifications page: do-not-disturb's switch, and the hours it holds by
-// itself every day. The hours are nova notification schedule's, kept in
-// shell.json; the shell's notifications follow them, and do the switching.
-// Nova's answers to what you just did still show, and so do urgent
-// notifications sent by scripts; a switch by hand holds until the schedule's
-// next turn.
+// Do Not Disturb: its switch, and the hours it holds by itself every day.
+// The shell's notifications do the switching, and a switch by hand holds
+// until the schedule's next turn.
 Section {
   id: root
 
+  property var info: ({})
+  property var run: null
   property var shell: null
-  // shell.json's doNotDisturb, as Settings' state has it.
-  property var settings: ({})
-  // A `nova notification schedule` command, which the window runs and then
-  // reads the state.
-  // <changes>: what it sets, by its path in what this view was given, which
-  // Settings shows at once (SettingsState); null for none.
-  signal command(var argv, var changes)
 
   readonly property var service: shell ? shell.serviceFor("nova.notifications") : null
-  readonly property bool scheduled: settings.schedule === "hours"
+  readonly property string schedule: info.schedule === "hours" ? "hours" : "off"
 
   title: "DO NOT DISTURB"
   visible: service !== null
@@ -29,24 +21,25 @@ Section {
   Toggle {
     width: parent.width
     label: "Do Not Disturb"
+    detail: "Notifications wait in the list. Urgent ones still show."
     checked: !!root.service && root.service.doNotDisturb
     onClicked: if (root.service) root.service.setDoNotDisturb(!root.service.doNotDisturb)
   }
 
   Line {
-    label: "Schedule"
+    label: "Every day"
     ButtonGroup {
       options: [{ value: "off", label: "Off" }, { value: "hours", label: "Set Hours" }]
-      value: root.scheduled ? "hours" : "off"
-      onChanged: function (value) { if (value !== (root.scheduled ? "hours" : "off")) root.command(["nova-notification-schedule", value], { schedule: value }) }
+      value: root.schedule
+      onChanged: value => { if (value !== root.schedule) root.run(["nova-notification-schedule", value], { schedule: value }) }
     }
   }
 
   HoursLine {
-    visible: root.scheduled
+    visible: root.schedule === "hours"
     twentyFour: ClockFormat.twentyFourIn(root.shell ? root.shell.shellConfig : null)
-    from: root.settings.from || "22:00"
-    to: root.settings.to || "07:00"
-    onPicked: function (end, time) { root.command(["nova-notification-schedule", end, time], null) }
+    from: root.info.from || "22:00"
+    to: root.info.to || "07:00"
+    onPicked: (end, time) => root.run(["nova-notification-schedule", end, time], null)
   }
 }

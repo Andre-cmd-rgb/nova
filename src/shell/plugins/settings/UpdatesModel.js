@@ -1,78 +1,103 @@
-.import "../../Commons/Updates.js" as Updates
+.pragma library
+.import "Ago.js" as Ago
 
-// What Software Update says of Nova, from nova update --check's line (read
-// by Updates.parse: Nova's part, then the apps behind; "" while it is asked,
-// "error" when it could not be) and the status.json of Nova's own run
-// ({state, text, progress, version, error, restart, scope}), and the button
-// beside it. The apps are the App Center's: here only whether it has
-// updates for them.
-// A run's state is "running", then "done", "problems" (Nova updated, an app
-// not, from a run that had both), "failed" or "cancelled".
+// What Software Update says: of the updates found (`nova update check
+// --json`) and of an update as it runs (the lines of `nova update run
+// --json-progress`).
 
-// "flathub" stands for the apps from Flathub, which nova update brings up to
-// date together after the rest. The welcome names its apps by these.
-var names = { "google-chrome": "Chrome", "visual-studio-code-bin": "VS Code", "flathub": "Flathub's apps" }
-
-function appName(pkg) {
-  return names[pkg] || String(pkg)
+// A line of either as an object; null for anything else.
+function read(text) {
+  try {
+    const value = JSON.parse(text)
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null
+  } catch (notJson) {
+    return null
+  }
 }
 
-// ["google-chrome", "visual-studio-code-bin"] -> "Chrome and VS Code"
-function appList(packages) {
-  var out = (packages || []).filter(function (p) { return String(p).length > 0 }).map(appName)
-  return out.length > 1 ? out.slice(0, -1).join(", ") + " and " + out[out.length - 1] : out.join("")
+function found(text) {
+  const value = read(text)
+  return value && Array.isArray(value.updates) ? value : null
 }
 
-// The nova package's version as its release is named: 1.0.0rc.5 -> 1.0.0-rc.5,
-// the form the check's line and the release notes have.
-function versionText(pkgver) {
-  return String(pkgver || "").replace(/^v/, "").replace(/(\d)([a-z])/, "$1-$2")
+const ENDS = ["done", "failed", "cancelled"]
+
+function ended(line) {
+  return !!line && ENDS.indexOf(line.phase) >= 0
 }
 
-// A message ended as a sentence: with its own full stop, which most of the
-// root half's already have, or with one added.
-function sentence(text) {
-  var t = String(text || "").replace(/\s+$/, "")
-  return /[.!?…]$/.test(t) ? t : t + "."
+function size(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB"
+  return bytes >= 1e6 ? Math.round(bytes / 1e6) + " MB" : Math.ceil(bytes / 1e3) + " kB"
 }
 
-// {detail, action}: action is "update", "repair", "check", "restart", "retry"
-// or "". A repair is made by the same run as an update. <appsBusy>: the App
-// Center's run of the apps is under way, and Nova's waits for it.
-function summary(status, check, alive, appsBusy) {
-  var s = Updates.runState(status, alive)
-  // A run that had the apps too: Nova is in, and the apps are the App
-  // Center's to say.
-  if (s === "problems") s = "done"
-  if (s === "running") return { detail: (status.text || "Updating") + "…", action: "" }
-  if (appsBusy) return { detail: "The App Center is updating apps. Nova can be updated once that is done, or stopped there.", action: "" }
-  if (s === "failed") return { detail: "The update did not finish: " + sentence(status.error || "it failed"), action: "retry" }
-  if (s === "stopped") return { detail: "The update stopped before it finished.", action: "retry" }
-  if (s === "done" && status.restart === true) return { detail: "Restart to finish the update.", action: "restart" }
-
-  if (String(check || "") === "") return { detail: "Checking for updates…", action: "" }
-  var said = Updates.parse(check)
-  if (!said) return { detail: "Could not check for updates.", action: "check" }
-  if (said.nova === "available") return { detail: "Nova " + said.version + " is available.", action: "update" }
-  if (said.nova === "unfinished") return { detail: "The update to Nova " + said.version + " did not finish.", action: "update" }
-  if (said.nova === "repair") return { detail: "Nova is up to date, and this computer's drivers need a repair.", action: "repair" }
-  return { detail: "Nova is up to date.", action: "check" }
+// A package's version as its maker numbers it: "1:130.0.1-2" is "130.0.1".
+function version(text) {
+  return String(text || "").replace(/^\d+:/, "").replace(/-[\d.]+$/, "")
 }
 
-// Whether the check found apps behind, which the App Center updates.
-function appsWaiting(check) {
-  var said = Updates.parse(check)
-  return !!said && said.apps.length > 0
+// "2.0.0 → 2.0.1", or the one version where the package was only built anew.
+function change(update) {
+  const from = version(update.old)
+  const to = version(update.new)
+  return from === "" || from === to ? to : from + " → " + to
 }
 
-// The release a check found, for its notes.
-function availableVersion(check) {
-  var said = Updates.parse(check)
-  return said && said.nova === "available" ? said.version : ""
+// What the update command installs: the AUR's are not among them.
+function waiting(list) {
+  return (list ? list.updates : []).filter(update => update.kind !== "aur")
 }
 
-// The last lines of the log, which is all a glance needs.
-function tail(text, lines) {
-  var all = String(text || "").replace(/\n$/, "").split("\n")
-  return all.slice(Math.max(0, all.length - lines)).join("\n")
+// "linux, mesa and 36 more"
+function names(updates, most) {
+  const all = updates.map(update => update.name)
+  return all.length > most + 1 ? all.slice(0, most).join(", ") + " and " + (all.length - most) + " more" : all.join(", ")
+}
+
+const KINDS = [["nova", "Nova"], ["app", "Apps"], ["flatpak", "Apps from Flathub"], ["system", "System"], ["aur", "From the AUR"]]
+
+// A row for each kind of update there is: {kind, label, detail, size, all}.
+// <all> is every one with its versions, a line each, for who asks.
+function groups(list) {
+  return KINDS.map(([kind, label]) => {
+    const updates = (list ? list.updates : []).filter(update => update.kind === kind)
+    const bytes = updates.reduce((sum, update) => sum + (update.size || 0), 0)
+    const widest = Math.min(28, Math.max(0, ...updates.map(update => update.name.length)))
+    return {
+      kind: kind,
+      label: updates.length > 1 && kind !== "nova" ? label + " (" + updates.length + ")" : label,
+      detail: kind === "nova" && updates.length ? change(updates.find(update => update.name === "nova") || updates[0]) : names(updates, 4),
+      size: bytes > 0 ? size(bytes) : "",
+      all: updates.map(update => update.name.padEnd(widest) + "  " + change(update)).join("\n")
+    }
+  }).filter(group => group.all !== "")
+}
+
+// The page's first row: {label, detail, action, button}; <action> is
+// "update", "check", "restart" or "". <run> is an update's last line, null
+// for none; <began>, whether it got past the password; <nova>, the version
+// that runs; <now>, in seconds.
+function summary(list, run, began, looking, nova, now) {
+  if (run && run.phase === "password") return { label: "Waiting for your password", detail: "", action: "" }
+  if (run && !ended(run)) return { label: "Updating", detail: run.text, action: "" }
+  if (run && run.phase === "failed")
+    return { label: began ? "The update did not finish" : "The update did not start", detail: run.text, action: "update", button: "Try Again" }
+  if (run && run.phase === "done")
+    return { label: "Updated", detail: run.text, action: run.restart ? "restart" : "", button: "Restart Now" }
+  const count = waiting(list).length
+  if (count > 0) {
+    const steps = [list.download > 0 ? size(list.download) + " to download" : "", list.restart ? "a restart at the end" : ""]
+    return { label: count + (count === 1 ? " update" : " updates"), detail: steps.filter(Boolean).join(", "), action: "update", button: "Update Now" }
+  }
+  if (looking && (!list || list.error)) return { label: "Looking for updates…", detail: "", action: "" }
+  if (!list || list.error)
+    return { label: "Could not look for updates", detail: list ? list.error : "", action: "check", button: "Try Again" }
+  if (list.restart) return { label: "Restart to finish the last update", detail: "", action: "restart", button: "Restart Now" }
+  const looked = looking ? "Looking for updates…" : "Looked for updates " + Ago.ago(list.checked, now)
+  return { label: "Up to date", detail: (nova ? "Nova " + version(nova) + ". " : "") + looked, action: "check", button: "Check Now" }
+}
+
+// Arch's announcements since the last update: a page on the web alone.
+function news(list) {
+  return (list && Array.isArray(list.news) ? list.news : []).filter(one => /^https:\/\//.test(one.url))
 }

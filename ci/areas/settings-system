@@ -1,7 +1,8 @@
 # Settings' pages for Wi-Fi, Bluetooth, privacy, passwords, fingerprints, language, time, notifications and updates.
+ci/areas/settings-system
 src/shell/plugins/settings/Wifi*
+src/shell/plugins/settings/Network*
 src/shell/plugins/settings/BluetoothView.qml
-src/shell/plugins/settings/Dns*
 src/shell/plugins/settings/Privacy*
 src/shell/plugins/settings/PasswordSheet.qml
 src/shell/plugins/settings/Fingerprint*
@@ -11,23 +12,24 @@ src/shell/plugins/settings/NotificationsView.qml
 src/shell/plugins/settings/Updates*
 src/shell/plugins/settings/FirmwareView.qml
 src/shell/plugins/settings/DoctorView.qml
+src/shell/plugins/settings/Ago.js
 src/cli/bin/nova-privacy
 src/cli/bin/nova-locale
 src/cli/bin/nova-time
-src/cli/bin/nova-zones
 src/cli/bin/nova-firmware-job
 data/locale/*
 data/time/*
-data/firmware/*
 tests/unit/locale/*
 tests/unit/time/*
 tests/unit/cli/privacy.bats
 tests/unit/cli/firmware.bats
+tests/qml/lib/PageTest.qml
+tests/qml/stubs/answers
+tests/qml/settings-system-*
 tests/qml/wifi-view-*
 tests/qml/bluetooth-test.qml
-tests/qml/dns-*
+tests/qml/network-page-*
 tests/qml/privacy-page-*
-tests/qml/privacy-names-*
 tests/qml/fingerprint-*
 tests/qml/region-page-*
 tests/qml/datetime-page-*
@@ -35,3 +37,10 @@ tests/qml/firmware-*
 tests/qml/doctor-*
 tests/qml/system-update-*
 tests/qml/updates-*
+# Gone; here until their removal is in nova2.
+src/shell/plugins/settings/Dns*
+src/cli/bin/nova-zones
+data/firmware/*
+tests/qml/dns-*
+tests/qml/privacy-names-*
+tests/qml/wifi-link-test.qml

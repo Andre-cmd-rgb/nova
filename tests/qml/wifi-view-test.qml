@@ -1,17 +1,19 @@
 import QtQuick
 import Quickshell
 import Quickshell.Networking
+import "lib"
 import "plugins/settings"
 
 // Settings' Wi-Fi page joining networks: the real WifiView, given a
-// stand-in for NetworkManager's radio and its networks (its <networking>),
-// so that no NetworkManager is reached. What is checked: a network that
-// takes a passphrase asks for one here when its saved one fails; an
-// enterprise network, known or not, never does, as a password alone would
-// never join it: its row sends it to the bar's Wi-Fi menu, which asks for
-// an identity too and checks the server.
+// stand-in for NetworkManager's radio and its networks (its <networking>).
+// A network that takes a passphrase asks for one here when its saved one
+// fails; an enterprise network never does, as a password alone would never
+// join it: its row sends it to the bar's Wi-Fi menu, which asks for an
+// identity too and checks the server.
 ShellRoot {
-  id: test
+  id: root
+
+  PageTest { id: test }
 
   // A network as Quickshell.Networking gives one; the test says how a
   // connect ends.
@@ -51,25 +53,13 @@ ShellRoot {
     property bool wifiEnabled: true
   }
 
-  property WifiView view: WifiView { networking: networking; details: false }
-
-  function check(ok, what) {
-    console.log((ok ? "ok   " : "FAIL ") + what)
-  }
-
-  function same(got, want, what) {
-    const ok = JSON.stringify(got) === JSON.stringify(want)
-    check(ok, what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
-  }
-
-  function rowOf(ssid) {
-    return view.rows.find(row => row.ssid === ssid)
-  }
+  Item { id: stage; width: 700; height: 900 }
+  WifiView { id: view; parent: stage; width: 560; overlayParent: stage; networking: networking; details: false }
 
   // A join of <network>'s row that fails with <reason>: where the page asks,
   // and what the row says.
   function failed(network, reason) {
-    view.join(rowOf(network.name))
+    view.join(network.name)
     network.connectionFailed(reason)
     return [view.askingSsid, view.failedSsid, view.failure]
   }
@@ -77,22 +67,41 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    same(["corp", "lab", "home", "eduroam"].map(name => !!rowOf(name) && rowOf(name).enterprise), [true, true, false, true], "the rows: which are enterprise ones, WPA3's 192-bit mode among them")
+    test.same(["corp", "lab", "home", "eduroam"].map(name => !!view.rows[name] && view.rows[name].enterprise), [true, true, false, true], "the rows: which are enterprise ones, WPA3's 192-bit mode among them")
 
-    same(failed(home, ConnectionFailReason.NoSecrets), ["home", "home", "Passphrase required"], "a known network's passphrase failed: the page asks for it again")
-    same([home.connects, home.psks], [1, 0], "its saved one tried first")
+    test.same(failed(home, ConnectionFailReason.NoSecrets), ["home", "home", "Passphrase required"], "a known network's passphrase failed: the page asks for it again")
+    test.same([home.connects, home.psks], [1, 0], "its saved one tried first")
     view.askingSsid = ""
 
-    same(failed(corp, ConnectionFailReason.NoSecrets), ["", "corp", view.toTheMenu], "a known enterprise network's saved secrets failed: no passphrase asked, the bar's Wi-Fi menu named")
-    same(failed(corp, ConnectionFailReason.WifiAuthTimeout), ["", "corp", view.toTheMenu], "and so when they timed out")
-    same(failed(lab, ConnectionFailReason.NoSecrets), ["", "lab", view.toTheMenu], "and so for WPA3 Enterprise")
-    same([corp.connects, corp.psks, lab.psks], [2, 0, 0], "its saved profile tried, never a passphrase alone")
-    same(failed(corp, ConnectionFailReason.WifiNetworkLost), ["", "corp", "Network lost"], "a known enterprise network lost: said as for any other")
+    test.same(failed(corp, ConnectionFailReason.NoSecrets), ["", "corp", view.toTheMenu], "a known enterprise network's saved secrets failed: no passphrase asked, the bar's Wi-Fi menu named")
+    test.same(failed(corp, ConnectionFailReason.WifiAuthTimeout), ["", "corp", view.toTheMenu], "and so when they timed out")
+    test.same(failed(lab, ConnectionFailReason.NoSecrets), ["", "lab", view.toTheMenu], "and so for WPA3 Enterprise")
+    test.same([corp.connects, corp.psks, lab.psks], [2, 0, 0], "its saved profile tried, never a passphrase alone")
+    test.same(failed(corp, ConnectionFailReason.WifiNetworkLost), ["", "corp", "Network lost"], "a known enterprise network lost: said as for any other")
 
-    view.join(rowOf("eduroam"))
-    same([view.askingSsid, view.failure, eduroam.connects], ["", view.toTheMenu, 0], "an enterprise network not known: the bar's Wi-Fi menu named, nothing joined")
+    view.join("eduroam")
+    test.same([view.askingSsid, view.failure, eduroam.connects], ["", view.toTheMenu, 0], "an enterprise network not known: the bar's Wi-Fi menu named, nothing joined")
 
-    console.log("DONE")
-    Qt.quit()
+    test.same([test.labels(view), test.buttons(test.row(view, "home"))], [["Wi-Fi", "corp", "lab", "home", "eduroam"], ["Forget", "Join"]], "the page: the radio, the known networks, the others")
+    home.known = false
+    view.sync()
+    test.same([view.known, view.others], [["corp", "lab"], ["home", "eduroam"]], "one forgotten goes to the others")
+    test.button(test.row(view, "home"), "Join").clicked()
+    const field = test.all(stage, item => item.echoMode !== undefined)[0]
+    test.same([test.words(stage).indexOf("Password for home") >= 0, field.focus, home.connects], [true, true, 1], "a network that is new asks for its password at once")
+    field.text = "correct horse"
+    field.accepted()
+    test.same([home.psks, field.enabled, test.words(stage).indexOf("Connecting…") >= 0], [1, false, true], "which goes to it, and the sheet waits")
+    home.connectionFailed(ConnectionFailReason.NoSecrets)
+    test.same([view.askingSsid, field.enabled, field.selectionEnd - field.selectionStart], ["home", true, 13], "a wrong one is there to type over")
+    field.accepted()
+    home.connected = true
+    home.known = true
+    view.sync()
+    test.same([view.askingSsid, view.current, test.buttons(test.row(view, "home"))], ["", ["home"], ["Disconnect"]], "joined: the sheet is gone and it is the one in use")
+
+    networking.wifiEnabled = false
+    test.same(test.labels(view), ["Wi-Fi"], "with the radio off, its switch alone")
+    test.done()
   }
 }

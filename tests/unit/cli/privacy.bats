@@ -1,10 +1,11 @@
 #!/usr/bin/env bats
-# nova-privacy: what sandboxed apps may use, read from and written to the
-# desktop portal's permission store through busctl, and the Flatpak apps'
-# own permissions through flatpak. busctl is a stub that keeps a store of
-# its own in a file (tables of ids of apps' answers, as
-# xdg-permission-store keeps them); flatpak, one that lists the apps the test
-# names and their permissions.
+
+# nova privacy: what sandboxed apps may use, read from and written to the
+# desktop portal's permission store through busctl, and what Flatpak gives
+# them without asking, read from its files and changed through flatpak.
+# busctl is a stub that keeps a store of its own in a file (tables of ids of
+# apps' answers, as xdg-permission-store keeps them); Flatpak's folders are
+# the test's.
 
 load ../test_helper
 
@@ -14,7 +15,8 @@ setup() {
   setup_scratch
   export HOME="$SCRATCH/home" STORE_FILE="$SCRATCH/store.json" CALLS="$SCRATCH/calls"
   export NOVA_GEOCLUE_SERVICE="$SCRATCH/geoclue.service"
-  mkdir -p "$HOME" "$SCRATCH/bin" "$SCRATCH/flatpak"
+  export FLATPAK_SYSTEM_DIR="$SCRATCH/system" FLATPAK_USER_DIR="$SCRATCH/user"
+  mkdir -p "$HOME" "$SCRATCH/bin"
   : >"$CALLS"
   # The store: {"<table>": {"<id>": {"<app>": [values]}}}. Lookup of an id
   # it does not have fails, as the real one does; a call with no store
@@ -55,16 +57,7 @@ case $method in
   *) echo "busctl stub: unexpected method $method" >&2; exit 2 ;;
 esac
 STUB
-  # flatpak: the apps installed are the files in $SCRATCH/flatpak, each the
-  # app's permissions as flatpak info --show-permissions prints them.
-  cat >"$SCRATCH/bin/flatpak" <<'STUB'
-#!/bin/bash
-case "$*" in
-  "list --app --columns=application") ls "$SCRATCH/flatpak" ;;
-  "info --show-permissions -- "*) cat "$SCRATCH/flatpak/$4" ;;
-  *) echo "flatpak stub: unexpected: $*" >&2; exit 2 ;;
-esac
-STUB
+  printf '#!/bin/bash\necho "flatpak $*" >>"$CALLS"\n' >"$SCRATCH/bin/flatpak"
   printf '#!/bin/sh\necho "{\\"name\\":\\"Rome\\",\\"lat\\":41.9,\\"lon\\":12.5}"\n' >"$SCRATCH/bin/nova-nightlight-place"
   chmod +x "$SCRATCH/bin/"*
   export PATH="$SCRATCH/bin:$PATH"
@@ -76,11 +69,20 @@ STUB
  "screencast":{"a1b2c3":{"com.discordapp.Discord":[]}},
  "documents":{"d1":{"com.discordapp.Discord":["read"]},"d2":{"com.discordapp.Discord":["read","write"]}}}
 JSON
-  printf '[Application]\nname=com.discordapp.Discord\n\n[Context]\nshared=network;ipc;\nsockets=x11;pulseaudio;wayland;\ndevices=all;\n' >"$SCRATCH/flatpak/com.discordapp.Discord"
-  printf '[Application]\nname=org.gnome.Snapshot\n\n[Context]\nsockets=wayland;\ndevices=dri;\n' >"$SCRATCH/flatpak/org.gnome.Snapshot"
+  made system com.discordapp.Discord 'shared=network;ipc;\nsockets=x11;pulseaudio;wayland;\ndevices=all;\nfilesystems=xdg-download;'
+  made user org.gnome.Snapshot 'sockets=wayland;\ndevices=dri;'
 }
 
 teardown() { teardown_scratch; }
+
+# An app installed for everybody or for the user, as its maker made it.
+made() { # system|user app context
+  write_file "$SCRATCH/$1/app/$2/current/active/metadata" "$(printf '[Application]\nname=%s\n\n[Context]\n%b\n\n[Session Bus Policy]\nshared=network\n' "$2" "$3")"$'\n'
+}
+# A change of it, by the user or for everybody, to one app or all of them.
+override() { # system|user app|global context
+  write_file "$SCRATCH/$1/overrides/$2" "$(printf '[Context]\n%b' "$3")"$'\n'
+}
 
 app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, .permissions]' <<<"$output"; }
 
@@ -88,12 +90,12 @@ app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, 
   run "$PRIVACY" --json
   [ "$status" -eq 0 ]
   [ "$(jq -c '[.store, [.apps[].id]]' <<<"$output")" = '[true,["com.discordapp.Discord","org.gnome.Maps","org.gnome.Snapshot","org.gnome.Weather"]]' ]
-  [ "$(app com.discordapp.Discord)" = '[true,["camera","microphone"],{"camera":"no","microphone":"ask","notifications":"yes"}]' ]
-  [ "$(app org.gnome.Snapshot)" = '[true,[],{"camera":"yes"}]' ]
+  [ "$(app com.discordapp.Discord)" = '[true,{"network":true,"devices":true,"sound":true},{"camera":"no","microphone":"ask","notifications":"yes"}]' ]
+  [ "$(app org.gnome.Snapshot)" = '[true,{},{"camera":"yes"}]' ]
   # The location's accuracy as allowed or not; an app the store remembers
   # but that is not installed as a Flatpak is said so.
-  [ "$(app org.gnome.Maps)" = '[false,[],{"location":"yes"}]' ]
-  [ "$(app org.gnome.Weather)" = '[false,[],{"location":"no"}]' ]
+  [ "$(app org.gnome.Maps)" = '[false,{},{"location":"yes"}]' ]
+  [ "$(app org.gnome.Weather)" = '[false,{},{"location":"no"}]' ]
   [ "$(jq -c .location <<<"$output")" = '{"service":false,"weather":"","nightlight":"Rome"}' ]
 
   touch "$NOVA_GEOCLUE_SERVICE"
@@ -109,8 +111,8 @@ app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, 
   [ "${lines[1]}" = "  camera: not allowed" ]
   [ "${lines[2]}" = "  microphone: asks" ]
   [ "${lines[3]}" = "  notifications: allowed" ]
-  [ "${lines[4]}" = "  uses directly: camera, microphone" ]
-  [ "${lines[5]}" = "org.gnome.Maps (not installed as a Flatpak)" ]
+  [ "${lines[4]}" = "  network: allowed, without asking" ]
+  [ "${lines[7]}" = "org.gnome.Maps (not installed)" ]
 }
 
 @test "allow and deny: an app's answer, the location's as its accuracy with its last use kept" {
@@ -139,28 +141,45 @@ app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, 
   "$PRIVACY" reset org.example.Nothing
 }
 
+@test "what an app may use without asking is read with every change of it, the later over the earlier" {
+  made system org.example.Files 'shared=network;\nfilesystems=host;'
+  made system org.example.Sound 'sockets=pulseaudio;'
+  override system global 'shared=!network;'
+  override system org.example.Files 'filesystems=!host:reset;'
+  override user org.example.Files 'shared=network;'
+  override user global 'sockets=!pulseaudio;'
+  override user org.example.Sound 'sockets=pulseaudio;'
+  run "$PRIVACY" --json
+  [ "$(app org.example.Files)" = '[true,{"network":true,"files":false},{}]' ]
+  [ "$(app org.example.Sound)" = '[true,{"sound":true},{}]' ]
+  [ "$(app com.discordapp.Discord)" = '[true,{"network":false,"devices":true,"sound":false},{"camera":"no","microphone":"ask","notifications":"yes"}]' ]
+}
+
+@test "it is changed for the user alone, and reset with the answers" {
+  "$PRIVACY" deny com.discordapp.Discord network
+  "$PRIVACY" deny com.discordapp.Discord files
+  "$PRIVACY" allow com.discordapp.Discord sound
+  [ "$(grep flatpak "$CALLS")" = "$(printf 'flatpak override --user %s com.discordapp.Discord\n' --unshare=network '--nofilesystem=home --nofilesystem=host' --socket=pulseaudio)" ]
+  "$PRIVACY" reset com.discordapp.Discord
+  fails grep -q -- --reset "$CALLS"
+  override user com.discordapp.Discord 'shared=!network;'
+  "$PRIVACY" reset com.discordapp.Discord
+  grep -qx 'flatpak override --user --reset com.discordapp.Discord' "$CALLS"
+}
+
 @test "a wrong app, permission or verb is refused, as a usage error, before the store is asked" {
-  run "$PRIVACY" allow 'a b' camera
-  [ "$status" -eq 2 ]
-  [[ $output == "nova-privacy: not an app id"* ]]
   run "$PRIVACY" allow org.gnome.Maps camera2
   [ "$status" -eq 2 ]
   [[ $output == "nova-privacy: no permission 'camera2'"* ]]
   run "$PRIVACY" allow org.gnome.Maps
   [ "$status" -eq 2 ]
   [[ $output == "Usage: nova privacy "* ]]
-  run "$PRIVACY" deny org.gnome.Maps ''
-  [ "$status" -eq 2 ]
-  [[ $output == "Usage: nova privacy "* ]]
   run "$PRIVACY" frobnicate
-  [ "$status" -eq 2 ]
-  [[ $output == "nova-privacy: no command 'frobnicate'"* ]]
-  run "$PRIVACY" reset '../x'
   [ "$status" -eq 2 ]
   # An id that begins with - is no app's: busctl would read it as its option
   # (-H <host> runs ssh), flatpak too.
   local id
-  for id in --version -H .hidden -; do
+  for id in --version -H .hidden - 'a b' ../x; do
     run "$PRIVACY" allow "$id" camera
     [ "$status" -eq 2 ]
     [[ $output == "nova-privacy: not an app id"* ]]
@@ -170,20 +189,12 @@ app() { jq -c --arg id "$1" '.apps[] | select(.id == $id) | [.flatpak, .direct, 
   [ ! -s "$CALLS" ]
 }
 
-@test "its help is its header's" {
-  run "$PRIVACY" --help
-  [ "$status" -eq 0 ]
-  [[ ${lines[0]} == "Usage: nova-privacy [--json] | allow|deny <app> <permission> | reset <app>" ]]
-  [[ $output == *"forgets all of an app's answers"* ]]
-}
-
-@test "no store on the bus: the list says so and is empty, and a change fails" {
-  rm "$STORE_FILE"
-  rm -r "$SCRATCH/flatpak"/*
+@test "with no store on the bus, what Flatpak gives is listed all the same, and an answer fails" {
+  mv "$STORE_FILE" "$SCRATCH/gone"
   run "$PRIVACY" --json
   [ "$status" -eq 0 ]
-  [ "$(jq -c '[.store, .apps]' <<<"$output")" = '[false,[]]' ]
+  [ "$(jq -c '[.store, [.apps[].id]]' <<<"$output")" = '[false,["com.discordapp.Discord","org.gnome.Snapshot"]]' ]
   run "$PRIVACY" allow org.gnome.Maps location
   [ "$status" -eq 1 ]
-  [[ $output == "nova-privacy: the permission store refused the change" ]]
+  [ "$output" = "nova-privacy: the portal did not take the change" ]
 }

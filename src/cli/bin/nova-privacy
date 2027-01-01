@@ -3,37 +3,30 @@
 # nova:summary=Show and change what sandboxed (Flatpak) apps may use
 # nova:args=[--json] | allow|deny <app> <permission> | reset <app>
 
-# A Flatpak app asks the desktop portal before it uses the camera, your
-# location, a screenshot and the like, and the portal keeps each answer in
-# its permission store (xdg-permission-store, on the session bus as
-# org.freedesktop.impl.portal.PermissionStore). This shows what the store
-# holds for each app, changes an answer, and forgets all of an app's answers,
-# so that it asks again; Settings → Privacy runs it.
+# A Flatpak app may use some things because it was made so, and asks the
+# desktop's portal for the others, which keeps your answer. This shows both,
+# changes them, and forgets every change, so that the app asks again.
 #
-#   nova privacy                         each app and its answers
-#   nova privacy --json                  the same, and the location's users,
-#                                        for Settings
-#   nova privacy allow|deny <app> <permission>
-#   nova privacy reset <app>             forget the app's answers, and the
-#                                        screens it may share again; never
-#                                        the files the file picker gave it
+#   nova privacy                                     what each app may use
+#   nova privacy deny com.discordapp.Discord camera  no camera for Discord
+#   nova privacy reset com.discordapp.Discord        as it was installed
 #
-# The permissions are camera, microphone, location, screenshot, background,
-# notifications and wallpaper. An app installed from Arch's packages is not
-# sandboxed: it uses the devices directly, and the store has nothing of it.
-# Nor does it hold what a Flatpak's own permissions let it do without asking
-# (`devices=all`: the camera; `sockets=pulseaudio`: the microphone), which
-# --json lists as each app's "direct" and only `flatpak override` changes.
+# An app asks for: camera, microphone, location, screenshot, background,
+# notifications, wallpaper. It may have without asking: network, files (all
+# of yours), devices (the camera among them), sound (the microphone too); a
+# change of these counts from the app's next start.
+#
+# An app of CachyOS's packages is in no sandbox, and is not listed.
 
 set -euo pipefail
 
 STORE=org.freedesktop.impl.portal.PermissionStore
-STORE_PATH=/org/freedesktop/impl/portal/PermissionStore
 GEOCLUE=${NOVA_GEOCLUE_SERVICE:-/usr/share/dbus-1/system-services/org.freedesktop.GeoClue2.service}
 WEATHER=${XDG_STATE_HOME:-$HOME/.local/state}/nova/settings/weather.json
+SYSTEM=${FLATPAK_SYSTEM_DIR:-/var/lib/flatpak}
+USER_OWN=${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}
 
-# Each permission's table and id in the store, as xdg-desktop-portal keeps
-# them.
+# Each permission's table and id in the portal's store.
 declare -A TABLE=(
   [camera]="devices camera"
   [microphone]="devices microphone"
@@ -43,193 +36,163 @@ declare -A TABLE=(
   [notifications]="notifications notification"
   [wallpaper]="wallpaper wallpaper"
 )
-PERMISSIONS=(camera microphone location screenshot background notifications wallpaper)
-# The tables reset forgets an app's answers in: the permissions', and the
-# screens it may share again without asking. Never documents, which holds the
-# files the file picker gave it.
-RESET_TABLES=(devices location screenshot background notifications wallpaper screencast remote-desktop)
+ASKED=(camera microphone location screenshot background notifications wallpaper)
+# reset forgets these tables, the screens shared again without a question
+# among them, and not `documents`: the files the file picker gave the app.
+FORGET=(devices location screenshot background notifications wallpaper screencast remote-desktop)
 
-# Its help, by the nova-cmd-help beside it (on PATH or not), beside the
-# file itself, whatever link or relative path ran it: how it is run, from
-# its nova:args line, and the comment under its nova: lines.
-help() {
-  local self
-  self=$(readlink -f -- "${BASH_SOURCE[0]}")
-  "${self%/*}/nova-cmd-help" "$self"
-}
+fail() { echo "nova-privacy: $*" >&2; exit 1; }
+misuse() { echo "nova-privacy: $*" >&2; exit 2; }
 
-usage() { # exits 2
-  echo "Usage: nova privacy [--json] | allow|deny <app> <permission> | reset <app>" >&2
-  exit 2
-}
-
-fail() {
-  echo "nova-privacy: $*" >&2
-  exit 1
-}
-
-# A word it does not take.
-misuse() {
-  echo "nova-privacy: $*" >&2
-  exit 2
-}
-
-# A method of the store, its answer as busctl's JSON ({"type", "data"});
-# a failure where the store has no such entry or cannot be reached. The --
-# keeps an argument that begins with - from being read as busctl's option.
+# A method of the store, its answer as busctl's JSON ({"type", "data"}). It
+# fails where the store has no such entry, too.
 store() { # method signature args...
-  busctl --user --json=short -- call "$STORE" "$STORE_PATH" "$STORE" "$@" 2>/dev/null
+  busctl --user --json=short -- call "$STORE" /org/freedesktop/impl/portal/PermissionStore "$STORE" "$@" 2>/dev/null
 }
 
-# Whether the store answers at all: D-Bus starts it at the first call.
-reachable() {
-  busctl --user -- call "$STORE" "$STORE_PATH" org.freedesktop.DBus.Peer Ping >/dev/null 2>&1
-}
-
-# Whether <id> is an app's id as Flatpak names apps (org.gnome.Maps): never
-# one that begins with - or ., which a command would read as an option.
-is_app_id() {
-  # In C's collation, where A-Z is the 26 letters and nothing else.
-  local LC_ALL=C
-  [[ $1 =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]
-}
-
-# What the store holds for one permission: {"<app>": "yes"|"no"|"ask"}, the
-# location's accuracy NONE as "no" and any other as "yes".
-answers() { # permission
-  local table id
-  read -r table id <<<"${TABLE[$1]}"
-  store Lookup ss "$table" "$id" |
-    jq -c --arg p "$1" '.data[0] | with_entries(.value |= (.[0] // "" |
-      if $p == "location" then (if . == "NONE" then "no" elif . == "" then "ask" else "yes" end)
-      elif . == "yes" or . == "no" or . == "ask" then . else "ask" end))' 2>/dev/null ||
-    echo '{}'
-}
-
-# Every permission's answers: {"camera": {"<app>": "yes"}, ...}.
-all_answers() {
-  local p parts=()
-  for p in "${PERMISSIONS[@]}"; do parts+=("$(answers "$p")"); done
-  printf '%s\n' "${parts[@]}" | jq -sc --args '[$ARGS.positional, .] | transpose | map({(.[0]): .[1]}) | add' "${PERMISSIONS[@]}"
-}
-
-# The installed Flatpak apps, an id a line.
-flatpaks() {
-  command -v flatpak >/dev/null || return 0
-  flatpak list --app --columns=application 2>/dev/null || true
-}
-
-# What an installed Flatpak's own permissions let it use without asking:
-# ["camera", "microphone"], from its permissions with every override
-# applied, as flatpak shows them.
-direct() { # app
-  flatpak info --show-permissions -- "$1" 2>/dev/null |
-    awk -F= '
-      /^\[/ { context = ($0 == "[Context]") }
-      context && $1 == "devices" && ";" $2 ";" ~ /;all;/ { camera = 1 }
-      context && $1 == "sockets" && ";" $2 ";" ~ /;pulseaudio;/ { mic = 1 }
-      END { if (camera) print "camera"; if (mic) print "microphone" }' |
-    jq -Rsc 'split("\n") | map(select(. != ""))'
+# What each installed Flatpak was made to use without asking, and whether it
+# still may, a line each: "<app> network=true files=false". Read from
+# Flatpak's own files, the later over the earlier: `flatpak info` takes some
+# 40 ms for each app.
+without_asking() {
+  local dir app file
+  for dir in "$USER_OWN"/app/* "$SYSTEM"/app/*; do
+    [[ -f $dir/current/active/metadata ]] || continue
+    app=${dir##*/}
+    set -- "$dir/current/active/metadata"
+    [[ $dir != "$SYSTEM"/* ]] || set -- "$@" "$SYSTEM/overrides/global" "$SYSTEM/overrides/$app"
+    for file in "$@" "$USER_OWN/overrides/global" "$USER_OWN/overrides/$app"; do printf '%s\t%s\n' "$app" "$file"; done
+  done | awk -F'\t' '
+    BEGIN {
+      name["shared=network"] = "network"
+      name["filesystems=host"] = name["filesystems=home"] = "files"
+      name["devices=all"] = "devices"
+      name["sockets=pulseaudio"] = "sound"
+    }
+    !seen[$1]++ { apps[++count] = $1 }
+    {
+      context = 0
+      while ((getline line <$2) > 0) {
+        if (line ~ /^\[/) context = line == "[Context]"
+        if (!context) continue
+        key = value = line
+        sub(/=.*/, "", key)
+        sub(/^[^=]*=/, "", value)
+        n = split(value, words, ";")
+        for (i = 1; i <= n; i++) {
+          on = !sub(/^!/, "", words[i])
+          sub(/:.*/, "", words[i])
+          if (!((key "=" words[i]) in name)) continue
+          may[$1, key "=" words[i]] = on
+          if (on) made[$1, name[key "=" words[i]]] = 1
+        }
+      }
+      close($2)
+    }
+    END {
+      for (one in may) { split(one, part, SUBSEP); if (may[one]) now[part[1], name[part[2]]] = 1 }
+      split("network files devices sound", order, " ")
+      for (i = 1; i <= count; i++) {
+        line = apps[i]
+        for (j = 1; j <= 4; j++) if ((apps[i], order[j]) in made) line = line " " order[j] "=" ((apps[i], order[j]) in now ? "true" : "false")
+        print line
+      }
+    }'
 }
 
 list_json() {
-  local answers installed app
-  answers=$(all_answers)
-  mapfile -t installed < <(flatpaks)
-  # Each app's direct permissions, asked of flatpak at once rather than in
-  # turn: some 40 ms each.
-  work=$(mktemp -d) # global: the trap runs after the function has returned
-  trap 'rm -rf "$work"' EXIT
-  for app in "${installed[@]}"; do
-    is_app_id "$app" || continue
-    direct "$app" >"$work/$app" &
-  done
-  wait
-  local place="" nightlight=""
-  place=$(jq -r '.name | strings' "$WEATHER" 2>/dev/null || true)
-  nightlight=$(nova-nightlight-place 2>/dev/null | jq -r '.name | strings' 2>/dev/null || true)
-  {
-    for app in "${installed[@]}"; do
-      [[ -f $work/$app ]] && printf '%s\t%s\n' "$app" "$(<"$work/$app")"
-    done
-    true
-  } | jq -Rsc --argjson answers "$answers" --argjson store "$(reachable && echo true || echo false)" \
+  local name there=false
+  ! busctl --user -- call "$STORE" /org/freedesktop/impl/portal/PermissionStore org.freedesktop.DBus.Peer Ping &>/dev/null || there=true
+  for name in "${ASKED[@]}"; do
+    # shellcheck disable=SC2086 # a table and an id
+    ! $there || printf '{"%s":%s}\n' "$name" "$(store Lookup ss ${TABLE[$name]} || echo null)"
+  done | jq -sc --argjson store "$there" \
+    --arg flatpaks "$(without_asking)" \
     --argjson service "$([[ -f $GEOCLUE ]] && echo true || echo false)" \
-    --arg place "$place" --arg nightlight "$nightlight" '
-      (split("\n") | map(select(. != "") | split("\t") | {(.[0]): (.[1] | fromjson? // [])}) | add // {}) as $flatpaks
-      | ([$answers[] | keys[]] + ($flatpaks | keys) | unique | map(select(. != ""))) as $apps
-      | {
-          store: $store,
-          apps: [$apps[] as $app | {
-            id: $app,
-            flatpak: ($flatpaks | has($app)),
-            direct: ($flatpaks[$app] // []),
-            permissions: ($answers | with_entries(.value = .value[$app]) | with_entries(select(.value != null)))
-          }],
-          location: { service: $service, weather: $place, nightlight: $nightlight }
-        }'
+    --arg weather "$(jq -r '.name | strings' "$WEATHER" 2>/dev/null || true)" \
+    --arg nightlight "$(nova-nightlight-place 2>/dev/null | jq -r '.name | strings' 2>/dev/null || true)" '
+    (add // {} | map_values(.data[0]? // {})) as $answers
+    | (reduce ($flatpaks | split("\n")[] | select(. != "") | split(" ")) as $words ({};
+        .[$words[0]] = ($words[1:] | map(split("=") | {(.[0]): (.[1] == "true")}) | add // {}))) as $flatpaks
+    | {$store,
+       apps: ([$answers[], $flatpaks | keys[]] | unique | map(select(. != "") | . as $app | {
+         id: $app,
+         flatpak: ($flatpaks | has($app)),
+         direct: ($flatpaks[$app] // {}),
+         permissions: ($answers | with_entries(select(.value | has($app)) | .key as $name | .value |= (.[$app][0] |
+           if $name == "location" and . != null then (if . == "NONE" then "no" else "yes" end)
+           elif . == "yes" or . == "no" then . else "ask" end)))
+       })),
+       location: {$service, $weather, $nightlight}}'
 }
 
 list_text() {
-  local json
-  json=$(list_json)
-  jq -r '
-    if (.apps | length) == 0 then "No sandboxed app has asked for anything."
-    else .apps[] | "\(.id)\(if .flatpak then "" else " (not installed as a Flatpak)" end)",
-      (.permissions | to_entries[] | "  \(.key): \({yes: "allowed", no: "not allowed", ask: "asks"}[.value])"),
-      (if (.direct | length) > 0 then "  uses directly: \(.direct | join(", "))" else empty end)
-    end' <<<"$json"
+  list_json | jq -r '
+    if .apps == [] then "No sandboxed app is installed." else .apps[]
+      | .id + (if .flatpak then "" else " (not installed)" end),
+        (.permissions | to_entries[] | "  \(.key): \({yes: "allowed", no: "not allowed", ask: "asks"}[.value])"),
+        (.direct | to_entries[] | "  \(.key): \(if .value then "allowed, without asking" else "not allowed" end)")
+    end'
 }
 
+# Never one that begins with - or ., which busctl and flatpak would read as
+# something else.
 valid_app() {
-  is_app_id "$1" || misuse "not an app id: $1"
+  local LC_ALL=C
+  [[ $1 =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || misuse "not an app id: $1"
 }
 
 set_answer() { # yes|no app permission
-  local answer=$1 app=$2 permission=$3 table id values=()
+  local answer=$1 app=$2 permission=$3 table id values=("$1") used
   valid_app "$app"
-  [[ -n ${TABLE[$permission]:-} ]] || misuse "no permission '$permission'; they are: ${PERMISSIONS[*]}"
-  read -r table id <<<"${TABLE[$permission]}"
-  if [[ $permission == location ]]; then
-    # The accuracy, and the time it was last used, which is kept.
-    local used
-    used=$(store GetPermission sss "$table" "$id" "$app" | jq -r '.data[0][1] // "0"' 2>/dev/null) || used=0
-    if [[ $answer == yes ]]; then values=(EXACT "${used:-0}"); else values=(NONE "${used:-0}"); fi
-  else
-    values=("$answer")
-  fi
-  store SetPermission sbssas "$table" true "$id" "$app" "${#values[@]}" "${values[@]}" >/dev/null ||
-    fail "the permission store refused the change"
+  case $permission:$answer in
+    network:yes) set -- --share=network ;;
+    network:no) set -- --unshare=network ;;
+    files:yes) set -- --filesystem=home ;;
+    files:no) set -- --nofilesystem=home --nofilesystem=host ;;
+    devices:yes) set -- --device=all ;;
+    devices:no) set -- --nodevice=all ;;
+    sound:yes) set -- --socket=pulseaudio ;;
+    sound:no) set -- --nosocket=pulseaudio ;;
+    *)
+      [[ -n ${TABLE[$permission]:-} ]] || misuse "no permission '$permission'; they are: ${ASKED[*]} network files devices sound"
+      read -r table id <<<"${TABLE[$permission]}"
+      if [[ $permission == location ]]; then
+        # How exactly it is told, and when it last was, which is kept.
+        used=$(store GetPermission sss "$table" "$id" "$app" | jq -r '.data[0][1] // "0"') || used=0
+        values=("$([[ $answer == yes ]] && echo EXACT || echo NONE)" "${used:-0}")
+      fi
+      store SetPermission sbssas "$table" true "$id" "$app" "${#values[@]}" "${values[@]}" >/dev/null ||
+        fail "the portal did not take the change"
+      return
+      ;;
+  esac
+  flatpak override --user "$@" "$app"
 }
 
-# Forgets <app>'s answers in RESET_TABLES: each table's ids listed once, and
-# an answer deleted only where the app has one.
 reset() { # app
   local app=$1 table id
   valid_app "$app"
-  for table in "${RESET_TABLES[@]}"; do
+  for table in "${FORGET[@]}"; do
     while IFS= read -r id; do
-      [[ -n $id ]] || continue
-      if store Lookup ss "$table" "$id" | jq -e --arg app "$app" '.data[0] | has($app)' >/dev/null 2>&1; then
-        store DeletePermission sss "$table" "$id" "$app" >/dev/null ||
-          fail "the permission store refused to forget $app's $table answer"
+      if store Lookup ss "$table" "$id" | jq -e --arg app "$app" '.data[0] | has($app)' &>/dev/null; then
+        store DeletePermission sss "$table" "$id" "$app" >/dev/null || fail "the portal did not forget the $table answer"
       fi
     done < <(store List s "$table" | jq -r '.data[0][]' 2>/dev/null || true)
   done
+  [[ ! -f $USER_OWN/overrides/$app ]] || flatpak override --user --reset "$app"
 }
 
-case ${1:-} in
-  "") list_text ;;
-  --json) list_json ;;
-  allow | deny)
-    (($# == 3)) || usage
-    [[ -n $3 ]] || usage
-    set_answer "$([[ $1 == allow ]] && echo yes || echo no)" "$2" "$3"
+case $#:${1:-} in
+  0:) list_text ;;
+  1:--json) list_json ;;
+  3:allow) set_answer yes "$2" "$3" ;;
+  3:deny) set_answer no "$2" "$3" ;;
+  2:reset) reset "$2" ;;
+  *:-h | *:--help | *:help) exec "$(dirname "$(readlink -f "$0")")/nova-cmd-help" "$0" ;;
+  *:allow | *:deny | *:reset | *:--json)
+    echo "Usage: nova privacy [--json] | allow|deny <app> <permission> | reset <app>" >&2
+    exit 2
     ;;
-  reset)
-    (($# == 2)) || usage
-    reset "$2"
-    ;;
-  -h | --help | help) help ;;
   *) misuse "no command '$1'; try nova privacy --help" ;;
 esac

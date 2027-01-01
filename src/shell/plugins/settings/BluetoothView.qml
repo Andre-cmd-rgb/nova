@@ -5,42 +5,30 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Bluetooth's page in Settings: the radio, the devices paired with this
-// computer, and, while the page is open, the ones nearby that could be. The
-// bar's Bluetooth menu stays the quick way in.
+// Bluetooth: the radio, the devices paired with this computer, and, while
+// the page is open, the ones nearby that could be.
 Column {
   id: root
   spacing: Style.space(22)
 
   readonly property var adapter: Bluetooth.defaultAdapter
-  // A ThinkPad's Bluetooth switch powers the controller down, and BlueZ's
-  // adapter goes with it, so the radio's own switch says there is Bluetooth to
-  // turn back on: the shell's one rfkill watch has it (Rfkill), held while
-  // the page is shown.
-  readonly property var radioSwitches: Rfkill.blocked(Rfkill.bluetooth)
-  readonly property bool available: !!adapter || Object.keys(radioSwitches).length > 0
+  // A radio switched off takes its adapter with it: its switch (rfkill) says
+  // that there is one to turn on.
+  readonly property bool available: !!adapter || Object.keys(Rfkill.blocked(Rfkill.bluetooth)).length > 0
   readonly property bool powered: !!adapter && adapter.enabled
   readonly property var deviceObjects: Bluetooth.devices ? Bluetooth.devices.values : []
 
-  // Plain snapshots, never the Device objects: BlueZ drops a device when a
-  // scan forgets it, and a delegate still holding it takes Quickshell down.
-  property var rows: []
-  property string rowsText: ""
-  readonly property var mine: rows.filter(function (r) { return r.connected || r.paired })
-  readonly property var nearby: rows.filter(function (r) { return !r.connected && !r.paired })
-
-  // address -> "connecting" | "disconnecting" | "forgetting"
+  // Plain values by address, never the devices themselves: BlueZ drops one
+  // when a scan forgets it, which would crash the row that holds it. And
+  // the addresses as the lists have them, in an order that stays under the
+  // pointer.
+  property var rows: ({})
+  property var mine: []
+  property var nearby: []
+  // address -> "connecting", "disconnecting" or "forgetting"
   property var pending: ({})
 
-  // Whether Bluetooth LE is on, as `nova bluetooth le` has it; null where it
-  // cannot say. Its switch runs through Settings, which reads it back.
-  property var le: null
-  // <changes>: what it sets, by its path in what this view was given, which
-  // Settings shows at once (SettingsState); null for none.
-  signal command(var argv, var changes)
-
-  // Each scan this page asks for. Settings ends it once the page is gone: the
-  // page cannot, as BlueZ may confirm the scan only after that.
+  // Settings ends the scan once the page is gone.
   signal discoveryStarted()
 
   Component.onCompleted: {
@@ -50,81 +38,63 @@ Column {
   Component.onDestruction: Rfkill.release()
   onDeviceObjectsChanged: sync()
 
-  function label(d) {
-    return String(d.deviceName || d.name || "").trim()
-  }
-
-  // A scan turns up devices known only by an address or a service UUID, in
-  // any of its spellings; nobody can tell those apart, so they are not
-  // listed. The bar's Bluetooth menu tests the same way, in its own
-  // panels/bluetooth/Model.js: each plugin carries what it uses.
+  // One known only by its address or a service's id says nothing to anybody.
   function named(text) {
-    return text !== ""
-      && !/^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(text)
-      && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)
-      && !/^[0-9a-f]{32}$/i.test(text)
-      && !/^0x[0-9a-f]{4,32}$/i.test(text)
+    return text !== "" && !/^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(text)
+      && !/^([0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{32}|0x[0-9a-f]{4,32})$/i.test(text)
   }
 
   function sync() {
-    var list = []
-    for (var i = 0; i < deviceObjects.length; i++) {
-      var d = deviceObjects[i]
-      if (!d || !d.address || !named(label(d))) continue
-      list.push({
-        address: d.address,
-        name: label(d),
-        connected: !!d.connected,
-        paired: !!(d.paired || d.bonded || d.trusted),
-        battery: d.batteryAvailable ? Math.round((d.battery || 0) * 100) : -1
-      })
+    const now = {}
+    for (const device of deviceObjects) {
+      const name = device ? String(device.deviceName || device.name || "").trim() : ""
+      if (!device || !device.address || !named(name)) continue
+      now[device.address] = {
+        name: name, connected: !!device.connected, paired: !!(device.paired || device.bonded || device.trusted),
+        battery: device.batteryAvailable ? Math.round((device.battery || 0) * 100) : -1
+      }
     }
-    list.sort(function (a, b) {
-      if (a.connected !== b.connected) return a.connected ? -1 : 1
-      return a.name.localeCompare(b.name)
-    })
-    var text = JSON.stringify(list)
-    if (text !== rowsText) {
-      rowsText = text
-      rows = list
-    }
+    rows = now
+    const sorted = Object.keys(now).sort((a, b) => now[b].connected - now[a].connected || now[a].name.localeCompare(now[b].name))
+    mine = inOrder(mine, sorted.filter(one => now[one].connected || now[one].paired))
+    nearby = inOrder(nearby, sorted.filter(one => !now[one].connected && !now[one].paired))
 
-    var next = Object.assign({}, pending)
-    var changed = false
-    for (var address in next) {
-      var row = list.filter(function (r) { return r.address === address })[0]
-      var done = next[address] === "forgetting" ? !row || !row.paired
-        : next[address] === "connecting" ? !!row && row.connected
-        : !row || !row.connected
-      if (done) { delete next[address]; changed = true }
+    const left = {}
+    for (const address in pending) {
+      const row = now[address]
+      const done = pending[address] === "connecting" ? row && row.connected
+        : pending[address] === "forgetting" ? !row || !row.paired : !row || !row.connected
+      if (!done) left[address] = pending[address]
     }
-    if (changed) pending = next
+    if (Object.keys(left).length !== Object.keys(pending).length) pending = left
   }
 
-  function act(action, row, state) {
-    var next = Object.assign({}, pending)
-    next[row.address] = state
-    pending = next
-    Quickshell.execDetached(["nova-bluetooth-device", action, row.address])
+  function inOrder(before, now) {
+    if (pointer.hovered) now = before.filter(one => now.indexOf(one) >= 0).concat(now.filter(one => before.indexOf(one) < 0))
+    return now.join() === before.join() ? before : now
+  }
+  HoverHandler { id: pointer }
+
+  function act(action, address, state) {
+    if (pending[address]) return
+    pending = Object.assign({}, pending, { [address]: state })
+    Quickshell.execDetached(["nova-bluetooth-device", action, address])
     giveUp.restart()
   }
 
+  // A device's name, battery and connection change without a word.
   Timer {
     interval: 1500
     repeat: true
     running: true
     onTriggered: root.sync()
   }
-
-  // An action BlueZ never answers stops reading as under way.
   Timer {
     id: giveUp
     interval: 30000
     onTriggered: root.pending = ({})
   }
-
-  // A scan ends by itself after a while: while the page is open, there is
-  // always one running.
+  // A scan ends by itself after a while.
   Timer {
     interval: 1000
     repeat: true
@@ -136,35 +106,55 @@ Column {
     }
   }
 
+  component Device: Line {
+    id: entry
+    required property string modelData
+    readonly property var row: root.rows[modelData] || ({})
+    readonly property string busy: root.pending[modelData] || ""
+    label: row.name || ""
+    detail: busy === "connecting" ? (row.paired ? "Connecting…" : "Pairing…")
+      : busy === "disconnecting" ? "Disconnecting…"
+      : busy === "forgetting" ? "Forgetting…"
+      : row.connected ? "Connected" + (row.battery >= 0 ? ", battery " + row.battery + " %" : "") : ""
+    Row {
+      spacing: Style.space(8)
+      opacity: entry.busy === "" ? 1 : 0.5
+      Button {
+        visible: entry.row.paired === true
+        text: "Forget"
+        bordered: true
+        tabStop: true
+        onClicked: root.act("forget", entry.modelData, "forgetting")
+      }
+      Button {
+        text: entry.row.connected ? "Disconnect" : entry.row.paired ? "Connect" : "Pair"
+        bordered: true
+        tabStop: true
+        onClicked: {
+          if (entry.row.connected) root.act("disconnect", entry.modelData, "disconnecting")
+          else root.act(entry.row.paired ? "connect" : "pair", entry.modelData, "connecting")
+        }
+      }
+    }
+  }
+
   Section {
     Toggle {
       width: parent.width
       label: "Bluetooth"
-      detail: !root.available ? "Not available" : BluetoothPower.turning === "on" ? "Turning on…"
-        : BluetoothPower.turning === "off" ? "Turning off…" : ""
+      detail: BluetoothPower.turning === "on" ? "Turning on…" : BluetoothPower.turning === "off" ? "Turning off…"
+        : !root.available ? "The radio does not answer" : ""
       checked: BluetoothPower.on
       onClicked: if (root.available) BluetoothPower.toggle()
-    }
-    Toggle {
-      width: parent.width
-      visible: root.available && root.le !== null
-      label: "Bluetooth Low Energy"
-      checked: root.le === true
-      onClicked: root.command(["nova-bluetooth-le", checked ? "off" : "on"], { "bluetooth.le": !checked })
     }
   }
 
   Section {
     title: "MY DEVICES"
-    visible: root.powered
+    visible: root.powered && root.mine.length > 0
     Repeater {
       model: root.mine
-      delegate: deviceRow
-    }
-    Caption {
-      width: parent.width
-      visible: root.mine.length === 0
-      text: "No devices"
+      Device {}
     }
   }
 
@@ -173,52 +163,12 @@ Column {
     visible: root.powered
     Repeater {
       model: root.nearby
-      delegate: deviceRow
+      Device {}
     }
-    Caption {
-      width: parent.width
-      visible: root.nearby.length === 0
-      text: "Searching…"
-    }
-  }
-
-  Component {
-    id: deviceRow
-
     Line {
-      id: entry
-      required property var modelData
-      readonly property string busy: root.pending[modelData.address] || ""
-      label: modelData.name
-      detail: {
-        if (entry.busy === "connecting") return modelData.paired ? "Connecting…" : "Pairing…"
-        if (entry.busy === "disconnecting") return "Disconnecting…"
-        if (entry.busy === "forgetting") return "Forgetting…"
-        // Nearby devices are not paired: their section says so.
-        var parts = modelData.connected ? ["Connected"] : modelData.paired ? ["Not connected"] : []
-        if (modelData.battery >= 0) parts.push(modelData.battery + "% battery")
-        return parts.join("  ·  ")
-      }
-
-      Row {
-        spacing: Style.space(8)
-        enabled: entry.busy === ""
-        opacity: enabled ? 1 : 0.5
-        Button {
-          visible: entry.modelData.paired
-          text: "Forget"
-          bordered: true
-          onClicked: root.act("forget", entry.modelData, "forgetting")
-        }
-        Button {
-          text: entry.modelData.connected ? "Disconnect" : entry.modelData.paired ? "Connect" : "Pair"
-          bordered: true
-          onClicked: {
-            if (entry.modelData.connected) root.act("disconnect", entry.modelData, "disconnecting")
-            else root.act(entry.modelData.paired ? "connect" : "pair", entry.modelData, "connecting")
-          }
-        }
-      }
+      visible: root.nearby.length === 0
+      label: "Searching…"
+      detail: "Put the device in pairing mode: most have a button to hold"
     }
   }
 }

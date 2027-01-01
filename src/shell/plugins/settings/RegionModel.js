@@ -1,156 +1,103 @@
 .pragma library
-// Language & Region's rules, apart from its page: what glibc's locale is to
-// Qt, the examples of a region's formats, and the lists to pick a language
-// and a region from. A locale here is glibc's name, as `nova locale` has it
-// ("it_IT.UTF-8", "sr_RS@latin"); Qt's examples come from its own data
-// (CLDR), which Chrome and Qt apps use too, but for what glibc, which the
-// rest read, has otherwise: units, and thousands in money.
 
-// Qt's numbers for its Locale enums, which a library does not see.
-var LONG = 0       // Locale.LongFormat
-var SHORT = 1      // Locale.ShortFormat
-var SYMBOL = 1     // Locale.CurrencySymbol
-var ISO_CODE = 0   // Locale.CurrencyIsoCode
+// Language & Region's words: what glibc's locale is to Qt, how a region
+// writes things, and the lists to pick from. A locale is glibc's name for it
+// ("it_IT.UTF-8", "sr_RS@latin"). The examples are Qt's (CLDR's), but where
+// glibc, which most apps go by, has it otherwise.
 
-// As Date.getDay() and Qt's firstDayOfWeek number them.
-var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 // The scripts glibc writes as a modifier, as Qt names them.
-var SCRIPTS = { latin: "Latn", cyrillic: "Cyrl", devanagari: "Deva" }
+const SCRIPTS = { latin: "Latn", cyrillic: "Cyrl", devanagari: "Deva" }
 
-// The moment every example shows: a Thursday evening, the 3rd of December.
-function sample() {
-  return new Date(2026, 11, 3, 22, 40)
-}
-
-// glibc's name as Qt takes it: "it_IT.UTF-8" is "it_IT", "sr_RS@latin"
-// "sr_Latn_RS". A modifier that is no script (valencia) is left out.
+// "it_IT.UTF-8" is Qt's "it_IT", and "sr_RS@latin" its "sr_Latn_RS".
 function qtName(locale) {
   const match = /^([a-z]{2,3})(?:_([A-Z]{2}))?(?:\.[^@]*)?(?:@([a-z]+))?$/.exec(String(locale || ""))
-  if (!match) return "C"
-  const script = SCRIPTS[match[3]]
-  return [match[1]].concat(script ? [script] : []).concat(match[2] ? [match[2]] : []).join("_")
+  return match ? [match[1], SCRIPTS[match[3]], match[2]].filter(Boolean).join("_") : "C"
 }
 
-// Whether Qt has the locale at all: one it has not is its "C".
+// One that Qt does not have is its "C".
 function known(qtLocale) {
   return !!qtLocale && qtLocale.name !== "C"
 }
 
-// The units a region measures in, as glibc's LC_MEASUREMENT has them: US
-// units in the United States, metric everywhere else. glibc knows no
-// third (CLDR's imperial for the UK).
-function measurement(qtLocale) {
-  return String(qtLocale.name).split("_")[1] === "US" ? "US" : "Metric"
-}
-
-// An amount of money, 1234.56, in Qt's words, with its thousands parted as
-// glibc parts them: Qt leaves four digits whole in some languages ("1234,56
-// €" in Italian), glibc does not ("1.234,56 €").
-function money(qtLocale, symbol) {
+// 1234.56 in money, its thousands parted as glibc does: Qt leaves four
+// digits whole in some languages ("1234,56 €" in Italian).
+function money(qtLocale) {
+  const symbol = qtLocale.currencySymbol(1) || qtLocale.currencySymbol(0) // Locale.CurrencySymbol, .CurrencyIsoCode
+  if (!symbol) return ""
   const said = Number(1234.56).toLocaleCurrencyString(qtLocale, symbol)
   const amount = Number(1234.56).toLocaleString(qtLocale, "f", 2)
   const parted = qtLocale.groupSeparator
-  if (!parted || amount.indexOf(parted) >= 0 || said.indexOf(amount) < 0) return said
+  if (!parted || amount.indexOf(parted) >= 0) return said
   return said.replace(amount, amount.slice(0, 1) + parted + amount.slice(1))
 }
 
-// How a region writes <when> and its numbers, from Qt's locale:
-// { date, time, number, currency, measurement, firstDay }; currency is ""
-// where Qt knows no symbol for it.
-function examples(qtLocale, when) {
-  const at = when || sample()
-  const symbol = qtLocale.currencySymbol(SYMBOL) || qtLocale.currencySymbol(ISO_CODE)
-  return {
-    date: at.toLocaleDateString(qtLocale, LONG),
-    time: at.toLocaleTimeString(qtLocale, SHORT),
-    number: Number(1234567.89).toLocaleString(qtLocale, "f", 2),
-    currency: symbol ? money(qtLocale, symbol) : "",
-    measurement: measurement(qtLocale),
-    firstDay: DAYS[qtLocale.firstDayOfWeek % 7] || DAYS[1]
-  }
+// How a region writes an evening in December, numbers and money: [{label,
+// example}]. glibc knows two systems of units, the United States' and the
+// metric one.
+function examples(qtLocale) {
+  const evening = new Date(2026, 11, 3, 22, 40)
+  return [
+    { label: "Dates", example: evening.toLocaleDateString(qtLocale, 0) }, // Locale.LongFormat
+    { label: "Times", example: evening.toLocaleTimeString(qtLocale, 1) }, // Locale.ShortFormat
+    { label: "Numbers", example: Number(1234567.89).toLocaleString(qtLocale, "f", 2) },
+    { label: "Money", example: money(qtLocale) },
+    { label: "Units", example: /_US$/.test(qtLocale.name) ? "US" : "Metric" },
+    { label: "First day of the week", example: DAYS[qtLocale.firstDayOfWeek % 7] }
+  ].filter(row => row.example !== "")
 }
 
-// A locale as `nova locale` describes it ({locale, language, territory}),
-// for a person: "Italian (Italy)", "Esperanto".
+// "Italian (Italy)", "Esperanto"
 function named(entry) {
-  if (!entry) return ""
-  const language = entry.language || entry.locale || ""
-  return entry.territory ? language + " (" + entry.territory + ")" : language
+  const language = (entry || {}).language || (entry || {}).locale || ""
+  return entry && entry.territory ? language + " (" + entry.territory + ")" : language
 }
 
-// A region by its place first: "Italy", "Serbia, Latin"; a locale of no
-// place by its language.
+// "Italy", "Serbia, Latin"; a locale of no place by its language.
 function placeOf(entry) {
-  if (!entry) return ""
-  return entry.territory || entry.language || entry.locale || ""
+  return entry ? entry.territory || entry.language || entry.locale || "" : ""
 }
 
-// The country most people who speak a language after its first pick it
-// for: British English after American, and so on.
-var SECOND = { en: "GB", es: "MX", fr: "CA", pt: "PT", zh: "TW" }
+// The country most people pick a language for after its first.
+const SECOND = { en: "GB", es: "MX", fr: "CA", pt: "PT", zh: "TW" }
 
-// Where a locale comes among its language's: 0 for the country Qt (CLDR)
-// takes the language alone for ("en" is the US, "pt" Brazil), 1 for its
-// SECOND, 2 for the others. <likely> caches Qt's answers by language.
+// Where a country comes among its language's: 0 for the one Qt takes the
+// language alone for ("en" is the US), 1 for its SECOND, 2 for the others.
 function rank(locale, likely) {
   const match = /^([a-z]{2,3})_([A-Z]{2})/.exec(String(locale || ""))
   if (!match) return 2
-  if (likely[match[1]] === undefined) likely[match[1]] = String(Qt.locale(match[1]).name)
-  if (likely[match[1]] === match[1] + "_" + match[2]) return 0
-  return SECOND[match[1]] === match[2] ? 1 : 2
+  const [name, language, country] = match
+  if (likely[language] === undefined) likely[language] = String(Qt.locale(language).name)
+  return likely[language] === name ? 0 : SECOND[language] === country ? 1 : 2
 }
 
-// The list to pick from, out of `nova locale list --json`: for "language",
-// by language, the countries most pick it for first (rank), then the rest
-// by place, so that "english" finds American and British English first;
-// for "region", by place and then language. <native>(locale) is the
-// locale's own name for itself ("italiano"), or "". Each: { value, name,
-// detail }, as PickSheet shows them.
+// The list to pick from (PickSheet's {value, name, detail}) out of `nova
+// locale list --json`: languages by name, the country most pick one for
+// first; regions by place. <native>(locale) is its own name for itself.
 function choices(list, which, native) {
   const byRegion = which === "region"
   const likely = {}
-  const out = (list || []).map(function (entry) {
+  return (list || []).map(entry => {
     const own = native ? native(entry.locale) : ""
     const name = byRegion ? placeOf(entry) : named(entry)
-    const other = byRegion ? (entry.territory ? entry.language : "") : ""
-    const detail = [other, own && own.toLowerCase() !== name.toLowerCase() ? own : ""].filter(Boolean).join(" · ")
-    const first = byRegion ? name : String(entry.language || entry.locale || "")
-    return { value: entry.locale, name: name, detail: detail, first: first, rank: byRegion ? 0 : rank(entry.locale, likely) }
-  })
-  out.sort(function (a, b) {
-    return a.first.localeCompare(b.first) || a.rank - b.rank || a.name.localeCompare(b.name)
-      || a.detail.localeCompare(b.detail) || a.value.localeCompare(b.value)
-  })
-  return out.map(function (c) { return { value: c.value, name: c.name, detail: c.detail } })
+    const beside = [byRegion && entry.territory ? entry.language : "", own.toLowerCase() === name.toLowerCase() ? "" : own]
+    return {
+      value: entry.locale, name: name, detail: beside.filter(Boolean).join(" · "),
+      first: byRegion ? name : entry.language || entry.locale, rank: byRegion ? 0 : rank(entry.locale, likely)
+    }
+  }).sort((a, b) => a.first.localeCompare(b.first) || a.rank - b.rank || a.name.localeCompare(b.name)
+    || a.detail.localeCompare(b.detail) || a.value.localeCompare(b.value))
+    .map(({ value, name, detail }) => ({ value, name, detail }))
 }
 
-// What is set now and not what the session started with: { language,
-// region }, each true where they differ. Apps the session started keep the
-// old one until the next login. glibc's names are compared as it compares
-// them, the codeset's case and dash aside.
-function changed(locale) {
-  if (!locale || !locale.session) return { language: false, region: false }
-  const plain = function (name) {
-    return String(name || "").replace(/\.([^@]*)/, function (all, codeset) { return "." + codeset.toLowerCase().replace(/-/g, "") })
+// What the page says while something is set that the session did not start
+// with: glibc takes a codeset's name in any case, with and without dashes.
+function pendingText(info) {
+  const plain = name => String(name || "").replace(/\.[^@]*/, codeset => codeset.toLowerCase().replace(/-/g, ""))
+  const differs = which => {
+    const now = info && info[which] && info[which].locale
+    return !!now && !!info.session && plain(now) !== plain(info.session[which])
   }
-  const language = locale.language && locale.language.locale
-  const region = locale.region && locale.region.locale
-  return { language: !!language && plain(language) !== plain(locale.session.language),
-    region: !!region && plain(region) !== plain(locale.session.region) }
-}
-
-function pending(locale) {
-  const now = changed(locale)
-  return now.language || now.region
-}
-
-// What the page says while a login is due, naming what changed; "" while
-// none is.
-function pendingText(locale) {
-  const now = changed(locale)
-  if (now.language && now.region) return "Apps you open from now on use the new language and formats; log out to have them everywhere."
-  if (now.language) return "Apps you open from now on use the new language; log out to have it everywhere."
-  if (now.region) return "Apps you open from now on use the new formats; log out to have them everywhere."
-  return ""
+  const what = [differs("language") ? "language" : "", differs("region") ? "formats" : ""].filter(Boolean).join(" and ")
+  return what === "" ? "" : "Apps you open from now on use the new " + what + ". Log out to have " + (what === "language" ? "it" : "them") + " everywhere."
 }

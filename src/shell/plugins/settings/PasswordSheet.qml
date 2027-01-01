@@ -4,6 +4,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
+// Changes the account's password, and the login keyring's with it
+// (src/account). The passwords go to the helper alone, and the fields are
+// emptied as they do.
 SettingsSheet {
   id: root
 
@@ -12,6 +15,8 @@ SettingsSheet {
   property alias repeatedPassword: repeated.text
   property bool busy: false
   property string error: ""
+  // What is left to do once it is changed, which the helper says.
+  property string note: ""
   // The helper that makes the change; a test names one that is not there.
   property var helper: ["nova-password-change"]
   signal changed()
@@ -26,6 +31,7 @@ SettingsSheet {
     if (busy) return
     wipe()
     error = ""
+    note = ""
     opened = true
     current.forceActiveFocus()
   }
@@ -60,13 +66,14 @@ SettingsSheet {
     if (!busy) return
     busy = false
     wipe()
-    var result = {}
-    try { result = JSON.parse(output) } catch (e) {}
+    let result = {}
+    try { result = JSON.parse(output) } catch (none) {}
     if (exitCode === 0 && result.ok === true) {
-      opened = false
+      note = result.note || ""
+      opened = note !== ""
       changed()
     } else {
-      error = String(result.error || "Could not change the password.").slice(0, 160)
+      error = String(result.error || "Could not change the password.")
       current.forceActiveFocus()
     }
   }
@@ -92,7 +99,7 @@ SettingsSheet {
 
   Text {
     width: parent.width
-    text: "Change Password"
+    text: root.note !== "" ? "Password changed" : "Change Password"
     textFormat: Text.PlainText
     color: Commons.Color.foreground
     font.family: Style.font.family
@@ -113,27 +120,39 @@ SettingsSheet {
     placeholderText: "New password again"
     onAccepted: root.submit()
   }
-  Text {
+  Caption {
     width: parent.width
-    visible: root.busy || root.error.length > 0
-    text: root.busy ? "Changing…" : root.error
-    textFormat: Text.PlainText
-    elide: Text.ElideRight
-    color: root.error ? Commons.Color.urgent : Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.bodySmall
+    visible: text !== ""
+    text: root.busy ? "Changing…" : root.error || root.note
+    color: root.error !== "" ? Commons.Color.urgent : Commons.Color.foreground
+    Accessible.role: Accessible.AlertMessage
   }
   Row {
     anchors.right: parent.right
-    spacing: Style.space(10)
-    Button { text: "Cancel"; bordered: true; tabStop: true; enabled: !root.busy; opacity: enabled ? 1 : 0.5; onClicked: root.cancel() }
-    Button { text: "Change"; bordered: true; tabStop: true; enabled: !root.busy; opacity: enabled ? 1 : 0.5; onClicked: root.submit() }
+    spacing: Style.space(8)
+    opacity: root.busy ? 0.5 : 1
+    Button {
+      text: root.note !== "" ? "Done" : "Cancel"
+      bordered: true
+      tabStop: true
+      onClicked: root.cancel()
+    }
+    Button {
+      visible: root.note === ""
+      text: "Change"
+      bordered: true
+      selected: true
+      tabStop: true
+      onClicked: root.submit()
+    }
   }
 
   // A password's field: dots for what is typed, shut while the change runs.
   component Secret: TextField {
     width: parent.width
+    visible: root.note === ""
     echoMode: TextInput.Password
     enabled: !root.busy
+    Accessible.name: placeholderText
   }
 }
