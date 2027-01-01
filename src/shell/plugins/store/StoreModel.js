@@ -328,6 +328,9 @@ function licence(text) {
   var said = String(text || "")
   if (said === "") return null
   if (/LicenseRef-proprietary/i.test(said)) return { value: "Proprietary", detail: "Its source is not public" }
+  // Open source is what anybody may use for anything.
+  if (said.split(/ AND | OR | WITH /i).every(function (one) { return /^LicenseRef-|-N[CD]\b/i.test(one) }))
+    return { value: "Its own terms", detail: said.replace(/=[^ ]*/g, "").replace(/LicenseRef-/gi, "") }
   return {
     value: "Open source",
     detail: said.replace(/LicenseRef-[^ ]*/g, "Other").replace(/ AND /gi, " and ").replace(/ OR /gi, " or ").replace(/ WITH /gi, " with ")

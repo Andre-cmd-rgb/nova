@@ -89,6 +89,8 @@ ShellRoot {
     same([said(null, repo, null, none)[1], said(null, repo, {}, none)[1]], ["Size: …", "Size: Unknown"], "a size asked for, and one nobody knows")
     same(said(null, aur, null, none).slice(0, 2), ["Source: AUR: Nobody checks it!", "Access: Not sandboxed: Can use all your files"], "the AUR's, with a warning")
     same([Model.licence("LicenseRef-proprietary").value, Model.licence("")], ["Proprietary", null], "a licence that is none")
+    same(["LicenseRef-Source-First-1.1=https://x.test/LICENSE", "CC-BY-NC-SA-4.0", "MIT AND CC-BY-NC-3.0"].map(text => { var l = Model.licence(text); return l.value + ": " + l.detail }),
+      ["Its own terms: Source-First-1.1", "Its own terms: CC-BY-NC-SA-4.0", "Open source: MIT and CC-BY-NC-3.0"], "one with conditions of its own is not open source")
     same(Model.details({ developer: "VideoLAN" }, null, { kind: "repo", version: "3-1", with: ["vlc-plugins-all"] }).map(row => row.label + ": " + row.value), ["Version: 3-1", "Developer: VideoLAN", "Installed with it: vlc-plugins-all"], "the rest")
 
     // ---- jobs ----
