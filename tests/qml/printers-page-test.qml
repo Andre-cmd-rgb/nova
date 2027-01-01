@@ -283,7 +283,9 @@ ShellRoot {
       same([page.addSheet.name, driverLine().detail], ["Acme_Laser", "Works without a driver"], "one that works without a driver: named, and IPP Everywhere")
       page.addSheet.add()
     },
+    until(() => find(page, item => item.label === "Adding “Acme_Laser”…" && item.visible) !== null, "while CUPS asks the printer what it is, the page says so"),
     until(() => ran().length === 1, "the printer is added"),
+    until(() => page.adding === "", "and it is over"),
     () => {
       same(ran()[0], "add Acme_Laser dnssd://Acme%20Laser._ipp._tcp.local/?uuid=1 everywhere", "add runs with the name, the device and -m everywhere")
       same([page.wantName, page.addSheet.opened], ["Acme_Laser", false], "and it is chosen once CUPS lists it")

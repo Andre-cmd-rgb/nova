@@ -5,7 +5,7 @@
 # there is to add (no driver for "Nothing Known"; a failure for "Broken", and
 # for every driver once $HOME/pr-drivers-fail is there), and every other
 # command is noted in $HOME/pr-ran, a line each, and succeeds, unless
-# $HOME/pr-fail holds words to say with its failure.
+# $HOME/pr-fail holds words to say with its failure. `add` takes a moment.
 case $1 in
   list)
     if [ -f "$HOME/pr-list" ]; then
@@ -59,6 +59,7 @@ JSON
     fi
     ;;
   *)
+    [ "$1" != add ] || sleep 0.5
     echo "$*" >>"$HOME/pr-ran"
     if [ -s "$HOME/pr-fail" ]; then
       cat "$HOME/pr-fail" >&2

@@ -41,6 +41,9 @@ Column {
   property string wantName: ""
   // Printing was got or turned on here: the printers near come next.
   property bool begun: false
+  // The printer being added: CUPS lists it at once, and asks it only then what
+  // it is, which takes a while and may fail.
+  readonly property string adding: actor.running && actor.command[1] === "add" ? actor.command[2] : ""
   onArgsChanged: {
     if (!args.printer) return
     wantName = String(args.printer)
@@ -128,7 +131,7 @@ Column {
     command: ["nova-printers", "follow"]
     stdout: SplitParser { onRead: soon.restart() }
   }
-  Timer { id: soon; interval: 200; onTriggered: root.refresh() }
+  Timer { id: soon; interval: 200; onTriggered: if (root.adding === "") root.refresh() }
 
   // ---- changes, one at a time and in order
 
@@ -307,8 +310,8 @@ Column {
     }
 
     ListRow {
-      visible: root.loaded && !root.off && root.printers.length === 0
-      label: "No printers"
+      visible: root.loaded && !root.off && (root.adding !== "" || root.printers.length === 0)
+      label: root.adding !== "" ? "Adding “" + root.adding + "”…" : "No printers"
     }
 
     footer: [
