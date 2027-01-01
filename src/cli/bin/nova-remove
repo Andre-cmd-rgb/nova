@@ -19,6 +19,8 @@ state=/var/lib/nova/install
 screen=/etc/systemd/system/display-manager.service
 
 say() { printf '  %s\n' "$*"; }
+# To the terminal from as_root, which goes on when that is closed.
+tell() { { "$@" >&3; } 2>/dev/null || true; }
 before() { cat "$state/$1" 2>/dev/null || true; }
 
 # Nova's packages, and the apps install.sh chose for a computer that had none.
@@ -81,7 +83,7 @@ alone() {
 }
 
 packages() {
-  local mine guarded=() units files failed=''
+  local mine guarded=() units files failed='' whole=()
   # What was here before Nova stays, also where nothing asks for it any more:
   # as if installed by hand, for as long as this takes.
   while mapfile -t mine < <(going | grep -xFf <(before packages)) && ((${#mine[@]})); do
@@ -94,8 +96,9 @@ packages() {
   # Enabled by the first charge limit somebody set.
   ! systemctl -q is-enabled nova-battery-limit.service 2>/dev/null || units+=(nova-battery-limit.service)
   ((${#units[@]} == 0)) || systemctl disable "${units[@]}" || true
-  # In a session of its own: no Ctrl+C or closed window leaves half of it.
-  setsid -w pacman -Rnsu --noconfirm "${list[@]}" || failed=yes
+  [[ ! -d /run/systemd/system ]] || whole=(systemd-inhibit --what=shutdown:sleep:handle-lid-switch
+    --who=Nova --why='Removing packages')
+  setsid -w "${whole[@]}" pacman -Rnsu --noconfirm "${list[@]}" || failed=yes
   ((${#guarded[@]} == 0)) || pacman -D --asdeps "${guarded[@]}"
   [[ -n $failed ]] || return 0
   ((${#units[@]} == 0)) || systemctl enable "${units[@]}"
@@ -145,12 +148,15 @@ homes() {
   while IFS=: read -r name _ uid gid _ home _ <&4; do
     # systemd-homed's people end at 60513.
     ((uid >= 1000 && uid < 60514)) && [[ -d $home/.local/state/nova ]] || continue
-    as() { setpriv --reuid="$uid" --regid="$gid" --init-groups env -i PATH=/usr/bin HOME="$home" "$@"; }
+    as() { setpriv --reuid="$uid" --regid="$gid" --init-groups env -i PATH="$tools:/usr/bin" HOME="$home" "$@"; }
     if notes=$(as bash "$tools/nova-home" restore 2>&1); then
       as rm -rf -- "$home/.local/state/nova" || true
       as rmdir -- "$home/.local/state" "$home/.local" 2>/dev/null || true
     fi
-    [[ -z $notes ]] || { [[ $uid == "${SUDO_UID:-0}" ]] || say "$name:"; sed 's/^/  /' <<<"$notes"; } >&3
+    if [[ -n $notes ]]; then
+      [[ $uid == "${SUDO_UID:-0}" ]] || tell say "$name:"
+      tell sed 's/^/  /' <<<"$notes"
+    fi
     as find "$home/.config/systemd/user" -type l -name 'nova-*' -delete 2>/dev/null || true
     [[ -z $purge || $uid != "${SUDO_UID:-}" ]] || as rm -rf -- "$home/.config/nova" "$home/.local/share/nova"
   done 4< <(getent passwd)
@@ -172,19 +178,25 @@ as_root() {
   tools=$(mktemp -d /run/nova-remove.XXXXXX)
   chmod 755 "$tools"
   chmod 644 "$log"
-  cp "$bin/nova-home" "$tools/"
+  # nova-home's own needs may go with Nova.
+  cp "$bin/nova-home" /usr/bin/{diff,cmp,patch} "$tools/"
   exec 3>&1 >>"$log" 2>&1
-  trap ':' INT HUP
-  echo >&3
-  say 'Removing the packages' >&3
+  # No Ctrl+C or closed window leaves half of it.
+  trap '' INT HUP
+  trap ':' PIPE
+  tell echo
+  tell say 'Removing the packages'
   mapfile -t list < <(targets)
   if ! LC_ALL=C packages; then
-    { echo; say "${bad}Nova is still here: its packages could not be removed.${off}"; } >&3
-    { grep '^error:' "$log" | tail -n 1 | sed 's/^/  /'; say "${soft}Details: $log${off}"; echo; } >&3
+    tell echo
+    tell say "${bad}Nova is still here: its packages could not be removed.${off}"
+    tell say "$(grep '^error:' "$log" | tail -n 1 || true)"
+    tell say "${soft}Details: $log${off}"
+    tell echo
     rm -rf "$tools"
     exit 3
   fi
-  say 'Putting everything back' >&3
+  tell say 'Putting everything back'
   sweep
   homes
   repository
@@ -195,7 +207,7 @@ as_root() {
 }
 
 main() {
-  local yes='' purge='' root='' arg list status=0 login app
+  local yes='' purge='' root='' arg list status=0 login apart=(setsid -w) app
   local apps=(firefox vscode zed t3code)
   for arg; do
     case $arg in
@@ -219,9 +231,13 @@ main() {
   # is a Nova to take them out.
   for app in "${apps[@]}"; do "${bin%/bin}/theme.d/$app" || true; done
   login=$(readlink "$screen" || true)
-  if ((EUID == 0)); then "$0" --agreed $purge || status=$?; else
+  # Seen through once it has begun: sudo kills what it started when its window
+  # closes, and the end of this session would be that of everything in it.
+  trap '' INT
+  [[ ! -d /run/systemd/system ]] || apart=(systemd-run --quiet --scope setsid -w)
+  if ((EUID == 0)); then "${apart[@]}" "$0" --agreed $purge || status=$?; else
     echo
-    sudo -p "  Password for $(id -un): " "$0" --agreed $purge || status=$?
+    sudo -p "  Password for $(id -un): " "${apart[@]}" "$0" --agreed $purge || status=$?
   fi
   if ((status)); then
     # Nova is still here, and so its look in the apps.
