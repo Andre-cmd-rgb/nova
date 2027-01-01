@@ -49,13 +49,13 @@ hl.config({
 -- Things come in about 200 ms and leave in 130, and nothing bounces.
 -- https://wiki.hypr.land/Configuring/Advanced-and-Cool/Animations/
 
--- What changes place moves on a spring, which starts from rest and can be sent
--- elsewhere on its way. Damping just under critical, twice the stiffness's
--- square root: it stops without passing its place, and without a slow creep.
+-- A window that changes place moves on a spring, which starts from rest and can
+-- be sent elsewhere on its way. Damping just under critical, twice the
+-- stiffness's square root: it stops without passing its place, and without a
+-- slow creep.
 hl.curve("settle", { type = "spring", mass = 1, stiffness = 900, damping = 57 })
--- The same, slower, for a whole workspace's way across the screen.
-hl.curve("glide", { type = "spring", mass = 1, stiffness = 289, damping = 32.5 })
--- What only appears or changes colour.
+-- What appears, goes or changes colour; and a workspace, which fingers let go
+-- at speed: a spring would start it again from rest.
 hl.curve("ease", { type = "bezier", points = { { 0.25, 1 }, { 0.5, 1 } } })
 
 -- The last word on how workspaces move, yours included, for `at_once` below.
@@ -68,7 +68,7 @@ end
 
 -- Speeds are in tenths of a second; a spring has its own, but must name one.
 local function animate(leaf, speed, curve, style)
-  local kind = (curve == "settle" or curve == "glide") and "spring" or "bezier"
+  local kind = curve == "settle" and "spring" or "bezier"
   hl.animation({ leaf = leaf, enabled = true, speed = speed, [kind] = curve, style = style })
 end
 
@@ -85,7 +85,7 @@ animate("layersIn", 2, "ease", "fade")
 animate("layersOut", 1.3, "ease", "fade")
 animate("fadeLayersIn", 1.5, "ease")
 animate("fadeLayersOut", 1.3, "linear")
-animate("workspaces", 1, "glide", "slide")
+animate("workspaces", 2.5, "ease", "slide")
 animate("specialWorkspaceIn", 1, "settle", "slidefadevert 10%")
 animate("specialWorkspaceOut", 1.3, "ease", "slidefadevert 10%")
 

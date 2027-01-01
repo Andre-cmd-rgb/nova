@@ -748,6 +748,22 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
   done
 }
 
+# Hyprland starts a spring from rest wherever the fingers let go: what followed
+# them at speed would stand still, and set off again. A curve that is fast from
+# its first frame carries the workspace on.
+@test "a workspace let go in a swipe goes on, and does not set off again from rest" {
+  run hypr '
+    local curves, workspaces = {}, nil
+    hl.curve = function(name, curve) curves[name] = curve end
+    hl.animation = function(spec) if spec.leaf == "workspaces" then workspaces = spec end end
+    hl.config, hl.on = function() end, function() end
+    require("default.hypr.look")
+    local curve = assert(curves[workspaces.bezier or ""], "a spring starts from rest")
+    local first = curve.points[1]
+    print(first[2] / first[1] >= 2 and "goes on" or "starts slowly")'
+  [ "$status" -eq 0 ] && [ "$output" = "goes on" ] || { echo "$output"; false; }
+}
+
 # look.lua with a stand-in that notes the animation workspaces have, its
 # handlers, and its timers, which run when the test says.
 MOTION='
