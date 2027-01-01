@@ -54,7 +54,7 @@ Item {
   // SPACE held: the region is moved, not sized.
   property bool carrying: false
 
-  // The shot in the corner, and the last one, for its key.
+  // The shot in the corner, and the last screenshot, for its key.
   property var shot: null
   property var last: null
 
@@ -219,12 +219,12 @@ Item {
   // ---- the corner -----------------------------------------------------------
 
   function show(still, file) {
-    last = { still: still, file: file }
-    shot = last
+    shot = { still: still, file: file }
+    if (/\.png$/.test(file)) last = shot
   }
 
   function markup() {
-    if (!last || !/\.png$/.test(last.file)) return
+    if (!last) return
     const cut = last.file.lastIndexOf("/")
     Quickshell.execDetached(["nova-image-edit", last.still, "", last.file.slice(0, cut), last.file.slice(cut + 1)])
     shot = null

@@ -234,6 +234,8 @@ ShellRoot {
           const at = path.lastIndexOf("/")
           same(read("nova-image-edit").trim().split("\n"), [still, "", path.slice(0, at), path.slice(at + 1)], "the copy no app sees, saved beside the file")
           same(capture.shot, null, "and it leaves the corner")
+          capture.show(still, path.replace(".png", ".mp4"))
+          same(capture.last.file, path, "after a recording, the key still marks up the last screenshot")
           capture.show(still, path)
           waiter.when(() => capture.corner && capture.corner.up, "back in the corner", drawRegion)
         })
