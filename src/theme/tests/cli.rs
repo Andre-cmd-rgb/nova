@@ -209,15 +209,6 @@ fn said(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-/// Waits for what nova-theme left running.
-fn soon(what: &str, done: impl Fn() -> bool) {
-    let started = Instant::now();
-    while !done() {
-        assert!(started.elapsed() < Duration::from_secs(10), "never: {what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 /// A photo of 64 by 36 pixels, the top five rows of one color and the rest of
 /// another.
 fn ppm(top: [u8; 3], rest: [u8; 3]) -> Vec<u8> {
@@ -317,15 +308,8 @@ fn a_login_sets_the_first_theme_then_only_what_has_changed() {
     assert_eq!(s.ok(&["current"]), "catppuccin\n");
     assert_eq!(s.switches(), 1);
 
-    // Nothing new: the apps are looked after, the theme stays as it is.
-    let applied = || {
-        s.log("nova-theme-apply")
-            .lines()
-            .filter(|l| l.is_empty())
-            .count()
-    };
+    // Nothing new: the theme stays as it is.
     s.ok(&["refresh"]);
-    soon("the apps told at login", || applied() == 2);
     assert_eq!(s.switches(), 1);
 
     // An update brings a new template, the user a theme file of their own.
@@ -336,6 +320,10 @@ fn a_login_sets_the_first_theme_then_only_what_has_changed() {
     assert_eq!(s.switches(), 2);
     let rendered = fs::read_to_string(s.theme("foot.ini")).unwrap();
     assert!(rendered.contains("# new in this update"));
+    // The apps were told of the two, and not at the login between, whose bar
+    // their scripts would slow: data/hypr/autostart.lua tells them later.
+    let told = s.log("nova-theme-apply");
+    assert_eq!(told.lines().filter(|l| l.is_empty()).count(), 2, "{told}");
     s.file("home/.config/nova/themes/catppuccin/btop.theme", "mine\n");
     s.ok(&["refresh"]);
     assert_eq!(s.switches(), 3);

@@ -29,4 +29,8 @@ hl.on("hyprland.start", function()
   -- shell starts in it; never for long, as a hook of yours may hang.
   hl.exec_cmd("timeout -k 2 15 nova-theme refresh; exec nova-launch-shell")
   hl.exec_cmd("sleep 2 && nova-hook post-boot")
+  -- An app installed since the last login takes the theme, and every app one
+  -- set in another desktop. Not at once: its hundred small programs would have
+  -- the processor the bar needs to come up.
+  hl.exec_cmd("sleep 2 && nova-theme-apply")
 end)
