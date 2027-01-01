@@ -255,7 +255,7 @@ cmd_list() {
 # password for all of it, which systemctl alone would ask for twice.
 cmd_start() {
   if ((EUID == 0)); then exec systemctl enable --now cups.socket; fi
-  exec pkexec systemctl enable --now cups.socket
+  exec nova-as-root systemctl enable --now cups.socket
 }
 
 # A line each time something happens in CUPS, until it is stopped.

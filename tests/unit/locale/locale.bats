@@ -3,7 +3,7 @@
 # nova locale and its root half, nova-locale-apply: the language apps use and
 # the region's formats, in Nova's own file, and a locale glibc supports made
 # ready when none is. glibc's tree, /etc/locale.gen, the archive (`locale
-# -a`, localedef) and pkexec are the test's own: nothing here touches this
+# -a`, localedef) and nova-as-root are the test's own: nothing here touches this
 # computer's locales.
 
 load ../test_helper
@@ -37,7 +37,7 @@ name=${!#}
 [[ -n ${MAKES_NONE:-} ]] || echo "${name/.UTF-8/.utf8}" >>"$MADE"
 exit 1
 STUB
-  printf '#!/bin/bash\necho "pkexec $*" >>"$CALLS"\nexec "$@"\n' >"$SCRATCH/bin/pkexec"
+  printf '#!/bin/bash\necho "nova-as-root $*" >>"$CALLS"\nexec "$@"\n' >"$SCRATCH/bin/nova-as-root"
   printf '#!/bin/bash\necho "dbus $*" >>"$CALLS"\n' >"$SCRATCH/bin/dbus-update-activation-environment"
   chmod +x "$SCRATCH"/bin/*
   : >"$CALLS"
@@ -81,7 +81,7 @@ own() { grep -v '^#' "$HOME/.config/nova/locale.conf"; }
   [ "$(own | head -n 2)" = "$(printf 'LANG=en_US.UTF-8\nLC_TIME=en_US.UTF-8')" ]
   # Arch's /etc/profile.d/locale.sh reads this one, for every session.
   [ ! -e "$HOME/.config/locale.conf" ]
-  fails grep -q pkexec "$CALLS"
+  fails grep -q nova-as-root "$CALLS"
 }
 
 @test "the region sets every format and leaves the language, and the other way round" {
@@ -100,7 +100,7 @@ own() { grep -v '^#' "$HOME/.config/nova/locale.conf"; }
 @test "a locale that is not there yet is made, and it alone, listed for glibc's updates" {
   run locale_ language it_IT.UTF-8
   [ "$status" -eq 0 ]
-  grep -qx "pkexec $NOVA_LOCALE_APPLY it_IT.UTF-8" "$CALLS"
+  grep -qx "nova-as-root $NOVA_LOCALE_APPLY it_IT.UTF-8" "$CALLS"
   [ "$(grep localedef "$CALLS")" = "localedef -i it_IT -c -f UTF-8 -A /usr/share/locale/locale.alias it_IT.UTF-8" ]
   # Its line out of the comments, the rest as it was.
   [ "$(cat "$NOVA_LOCALE_GEN")" = "$(printf '#de_DE.UTF-8 UTF-8  \n#de_DE ISO-8859-1  \nen_US.UTF-8 UTF-8  \nit_IT.UTF-8 UTF-8  ')" ]

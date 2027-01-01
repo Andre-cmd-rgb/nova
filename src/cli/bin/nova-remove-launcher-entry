@@ -70,7 +70,7 @@ if package=$(pacman -Qqo -- "$desktop_file" 2>/dev/null); then
   if ! reason=$(pacman -Rs --print --print-format '%n' -- "$package" 2>&1); then
     failed "$reason"
   fi
-  if ! reason=$(pkexec pacman -Rns --noconfirm -- "$package" 2>&1); then
+  if ! reason=$(nova-as-root pacman -Rns --noconfirm -- "$package" 2>&1); then
     failed "${reason:-Authentication was cancelled or removal failed.}"
   fi
   removed

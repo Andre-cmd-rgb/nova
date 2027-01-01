@@ -104,7 +104,7 @@ set_locale() { # language|region name
   local name=$2 variable lines=() language territory
   supported | grep -xF -- "$name" >/dev/null || fail "no locale '$name'; nova locale list has them"
   # glibc lists it_IT.UTF-8 as it_IT.utf8.
-  locale -a | grep -xF -- "${name/.UTF-8/.utf8}" >/dev/null || pkexec "$APPLY" "$name" ||
+  locale -a | grep -xF -- "${name/.UTF-8/.utf8}" >/dev/null || nova-as-root "$APPLY" "$name" ||
     fail "could not make $name ready"
   if [[ $1 == language ]]; then lines=("LANG=$name"); else lines=("LANG=$(language)"); fi
   [[ $1 == region ]] || name=$(region)

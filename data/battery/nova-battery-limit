@@ -216,7 +216,7 @@ main() {
     esac
   done
   if [[ -n $asked ]]; then
-    if ((EUID == 0)); then set_limit "$asked"; else pkexec "$SELF" set "$asked"; fi
+    if ((EUID == 0)); then set_limit "$asked"; else nova-as-root "$SELF" set "$asked"; fi
     # The bar says 100% for a battery resting full, but not for one a limit holds.
     nova-shell -q battery limitChanged >/dev/null 2>&1 || true
   fi
