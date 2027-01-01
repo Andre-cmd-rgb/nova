@@ -13,7 +13,7 @@ nova theme set nord    # use one
 
 There are twelve: Adaptive, Catppuccin, Catppuccin Latte, Everforest, Flexoki Light, Gruvbox, Kanagawa, Miasma, Nord, Rosé Pine, Tokyo Night and White.
 
-Most apps change while they are open. A few take the new colours only when you open them again. In KDE or GNOME on the same computer, everything keeps the look it has there.
+Most apps change while they are open. A few take the new colours only when you open them again: GNOME's newer ones do, when you go from one dark theme to another.
 
 ## Adaptive
 
@@ -63,3 +63,15 @@ A theme can also bring files that are programs, such as `hyprland.lua`. A `color
 ## Fonts and sizes
 
 Settings → Appearance has the font, and the size of text everywhere. `nova font set "<name>"` and `nova display text size <pixels>` do the same.
+
+## Your apps in Nova and in KDE
+
+The look of your apps is kept apart: their colours, fonts, icons, cursor and text size are Nova's in Nova, and in KDE or GNOME on the same computer everything keeps the look it has there. Everything else you set in an app is the same everywhere, and stays if you remove Nova. Only btop has a second set of settings in Nova, which starts as a copy of yours.
+
+A terminal you have set up yourself keeps what you set there, and has the rest from Nova: this goes for Kitty, Alacritty, Ghostty and Konsole. foot reads either your file or Nova's. To have both, in KDE too, make this the first line of `~/.config/foot/foot.ini`, and take it out again before you remove Nova:
+
+```ini
+include=~/.local/state/nova/look/etc/foot/foot.ini
+```
+
+Apps from Flatpak are light or dark with the theme, and have the nearest of GNOME's accents. KDE's from Flatpak keep the colours they have in KDE.
