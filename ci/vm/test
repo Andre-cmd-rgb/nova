@@ -279,7 +279,7 @@ def look_round(vm):
 
 
 def from_the_menu(vm):
-    """Log Out, as the System menu has it."""
+    """Log out, as the System menu has it."""
     vm.press("System menu")
     vm.type("log out")
     vm.shot("log out in the menu")
