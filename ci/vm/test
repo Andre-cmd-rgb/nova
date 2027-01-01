@@ -889,6 +889,48 @@ TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": (
          "console": ("bare", console.console), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
          "more": ("bare", odd.more), "pictures": ("bare", pictures)}
 
+def way_out(vm):
+    """The power went between the new kernel and the menu that knows its checksum."""
+    vm.install(picture=False)
+    _, older = older_kernel(vm)
+    vm.run("for kernel in /boot/*/linux-cachyos/vmlinuz; do echo another >>$kernel; done; sync -f /boot; sync /boot")
+    vm.pull_the_plug()
+    vm.start()
+    time.sleep(25)
+    vm.shot("what the computer says", still=False)
+    vm.key("enter", 2)
+    vm.key("x", 1)
+    vm.shot("back in the menu", still=False)
+    for key in ("down", "enter", "down", "enter", "down"):
+        vm.key(key, 0.7)
+    vm.shot("a snapshot in it", still=False)
+    vm.key("enter")
+    vm.booted()
+    runs = vm.run("cat /proc/cmdline; uname -r")
+    vm.check("a snapshot starts from there", "" if ".snapshots" in runs else runs)
+    vm.log_in()
+    time.sleep(10)
+    close_all(vm)
+    button(vm, "restore now", 1)
+    opens(vm, 1, "a terminal")
+    vm.still(20)
+    vm.type(PASSWORD + "\n")
+    time.sleep(8)
+    vm.type("r\n")
+    time.sleep(3)
+    vm.type("\n")
+    time.sleep(15)
+    vm.shot("restored, whether to restart")
+    vm.type("y\n")
+    vm.booted()
+    runs = vm.run("cat /proc/cmdline; uname -r")
+    vm.check("restored, the system itself starts again", "" if ".snapshots" not in runs else runs)
+    vm.log_in()
+    vm.well("after the way out")
+
+
+TESTS["way-out"] = ("bare", way_out)
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:
         print(TESTS[sys.argv[2]][0])
