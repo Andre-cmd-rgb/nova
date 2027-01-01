@@ -196,7 +196,6 @@ ShellRoot {
         same([win.place, win.recent.map(r => r.label)], [test.home, ["Downloads", "Documents"]], "the place it is in, and the folders used last, each once")
         click("Photo.PNG", Qt.ControlModifier)
       },
-      run("swaymsg -q '[title=.*] floating enable'"),
       picture("picker-open"),
       () => {
         same(win.chosenPaths.length, 2, "Ctrl adds a file")

@@ -497,6 +497,18 @@ FloatingWindow {
     onClicked: win.navigate(modelData.path)
   }
 
+  // A button beside the path, as tall as the field there.
+  component Tool: Button {
+    required property string says
+    property string keys: ""
+    Layout.preferredWidth: findField.implicitHeight
+    Layout.preferredHeight: findField.implicitHeight
+    tabStop: true
+    opacity: enabled ? 1 : 0.4
+    tooltipText: says + (keys !== "" ? " (" + keys + ")" : "")
+    Accessible.name: says
+  }
+
   FocusScope {
     anchors.fill: parent
     focus: true
@@ -567,23 +579,19 @@ FloatingWindow {
           Layout.fillWidth: true
           spacing: Style.space(4)
 
-          Button {
+          Tool {
+            says: "Back"
+            keys: "Alt + Left"
             iconText: Model.glyph("back")
-            tabStop: true
             enabled: win.past.length > 0
-            opacity: enabled ? 1 : 0.4
-            tooltipText: "Back (Alt + Left)"
-            Accessible.name: "Back"
             onClicked: win.goBack()
           }
 
-          Button {
+          Tool {
+            says: "Forward"
+            keys: "Alt + Right"
             iconText: Model.glyph("forward")
-            tabStop: true
             enabled: win.future.length > 0
-            opacity: enabled ? 1 : 0.4
-            tooltipText: "Forward (Alt + Right)"
-            Accessible.name: "Forward"
             onClicked: win.goForward()
           }
 
@@ -629,22 +637,19 @@ FloatingWindow {
             onAccepted: win.open(win.at)
           }
 
-          Button {
+          Tool {
+            says: "Hidden files"
+            keys: "Ctrl + H"
             iconText: Model.glyph(win.hidden ? "shown" : "hidden")
-            tabStop: true
             lit: win.hidden
-            tooltipText: (win.hidden ? "Hide" : "Show") + " hidden files (Ctrl + H)"
-            Accessible.name: "Hidden files"
             onClicked: win.hidden = !win.hidden
           }
 
-          Button {
+          Tool {
             visible: win.saves || win.picksFolders
+            says: "New Folder"
             iconText: Model.glyph("plus")
-            tabStop: true
             bordered: true
-            tooltipText: "New Folder"
-            Accessible.name: "New Folder"
             onClicked: win.startNaming()
           }
         }
@@ -866,7 +871,7 @@ FloatingWindow {
                 case "locked": return "You don’t have permission to look in this folder."
                 }
                 if (lister.lines.length > 0) return "Nothing here is called “" + findField.text + "”."
-                return filter && filter.globs.length > 0 && !filter.globs.includes("*") ? "Nothing of the kind asked for is here."
+                return filter && filter.globs.length > 0 && !filter.globs.includes("*") ? "Nothing here matches “" + filter.name + "”."
                   : win.saves || win.picksFolders ? "This folder is empty." : "This folder is empty. Choose another place."
               }
             }
@@ -941,8 +946,10 @@ FloatingWindow {
         }
 
         RowLayout {
+          id: foot
           Layout.fillWidth: true
           spacing: win.gap
+          readonly property int line: Math.ceil(cancelButton.implicitHeight)
 
           Flow {
             Layout.fillWidth: true
@@ -966,6 +973,7 @@ FloatingWindow {
                 Dropdown {
                   visible: choice.listed
                   width: Style.space(170)
+                  rowHeight: foot.line
                   options: choice.modelData.options.map(o => ({ value: o.id, label: o.label }))
                   value: win.values[choice.modelData.id] ?? ""
                   onChanged: v => win.setChoice(choice.modelData.id, v)
@@ -973,7 +981,8 @@ FloatingWindow {
 
                 Toggle {
                   visible: !choice.listed
-                  width: Style.space(280)
+                  width: Style.space(260)
+                  height: foot.line
                   label: choice.modelData.label
                   checked: win.values[choice.modelData.id] === "true"
                   onClicked: win.setChoice(choice.modelData.id, checked ? "false" : "true")
@@ -984,6 +993,7 @@ FloatingWindow {
             Dropdown {
               visible: win.filters.length > 1
               width: Style.space(190)
+              rowHeight: foot.line
               options: win.filters.map((f, i) => ({ value: String(i), label: f.name }))
               value: String(win.filterIndex)
               onChanged: v => win.chooseFilter(Number(v))
@@ -991,7 +1001,9 @@ FloatingWindow {
           }
 
           Button {
+            id: cancelButton
             Layout.alignment: Qt.AlignBottom
+            Layout.preferredHeight: foot.line
             text: "Cancel"
             tabStop: true
             bordered: true
@@ -1000,6 +1012,7 @@ FloatingWindow {
 
           Button {
             Layout.alignment: Qt.AlignBottom
+            Layout.preferredHeight: foot.line
             text: win.request ? win.request.accept : ""
             tabStop: true
             bordered: true

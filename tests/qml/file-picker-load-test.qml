@@ -91,8 +91,10 @@ ShellRoot {
   function huge() {
     const globs = ["*.jpg", "*.png"]
     for (let i = 0; i < 510; i++) globs.push("*a*.x" + i)
-    pick(home + "/huge", [{ name: "Images", globs: globs }], () => {
+    // The window is up first: how long it takes to come is not the folder's.
+    pick(home, [{ name: "Images", globs: globs }], () => waiter.when(() => win.count() === 2, "the folder above", () => {
       start()
+      win.navigate(home + "/huge")
       waiter.when(() => win.count() === 25001, "all of 25,000 files", () => {
         const took = Date.now() - since
         check(took < 3000, "25,000 files are there in " + took + " ms, sorted and by a filter of 512 globs")
@@ -113,7 +115,7 @@ ShellRoot {
             hang()
           }))
       })
-    })
+    }))
   }
 
   function hang() {

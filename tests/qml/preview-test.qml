@@ -26,7 +26,7 @@ ShellRoot {
   }
 
   Preview.Preview { id: preview }
-  readonly property var window: Array.prototype.find.call(preview.data, item => item && item.contentItem !== undefined)
+  property var window: null
   readonly property string home: Quickshell.env("HOME")
 
   Waiter {
@@ -103,7 +103,9 @@ ShellRoot {
     check(preview.pictureSource.startsWith("file://" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/preview/"), what)
   }
 
-  Component.onCompleted: run(`cd "$1"; printf 'first\\tline\\nsecond\\n' >notes.txt
+  Component.onCompleted: {
+    window = Array.prototype.find.call(preview.data, item => item && item.contentItem !== undefined)
+    run(`cd "$1"; printf 'first\\tline\\nsecond\\n' >notes.txt
     magick -size 4000x3000 gradient:orange-navy large.png; magick -size 300x200 gradient:teal-white small.png; magick small.png small.pbm
     magick -size 120x120 xc:red xc:blue -set delay 10 moving.gif
     magick -density 72 -size 595x842 gradient:white-lightblue page.pdf
@@ -136,7 +138,8 @@ ShellRoot {
       ["song.mp3", { kind: "audio", mime: "audio/mpeg" }, () => preview.pictured, () => made("a song by its cover")]
     ]
     go()
-  })
+    })
+  }
 
   function tell() {
     preview.tell("Select", 5)
