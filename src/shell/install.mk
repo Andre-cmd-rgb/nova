@@ -20,6 +20,9 @@ install-shell:
 	tools/plugin-index src/shell/plugins >"$(DESTDIR)$(NOVA_SHARE)/shell/plugins/index.json.new"
 	chmod 644 "$(DESTDIR)$(NOVA_SHARE)/shell/plugins/index.json.new"
 	mv "$(DESTDIR)$(NOVA_SHARE)/shell/plugins/index.json.new" "$(DESTDIR)$(NOVA_SHARE)/shell/plugins/index.json"
+# Settings reads its pages itself where Quickshell is not there to do it now.
+	index="$(DESTDIR)$(NOVA_SHARE)/shell/plugins/settings/search-index.json"; \
+	  { command -v qs && tools/settings-index >"$$index" && chmod 644 "$$index"; } >/dev/null || rm -f "$$index"
 	install -d $(DESTDIR)$(NOVA_BIN)
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.desktop $(DESTDIR)$(PREFIX)/share/applications/nova-calculator.desktop
 	install -Dm644 src/shell/plugins/calculator/nova-calculator.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova-calculator.svg

@@ -189,9 +189,10 @@ ShellRoot {
   IpcHandler {
     target: "image-picker"
 
+    // The last two say nothing any more; the picker still sends them.
     function open(imageDirs: string, rowsBase64: string, selectedImage: string, selectionFile: string, doneFile: string, showLabels: string, filterable: string): string {
       var imageRows = Util.decodeBase64(rowsBase64)
-      var request = { imageDirs, imageRows, selectedImage, selectionFile, doneFile, showLabels, filterable }
+      var request = { imageDirs, imageRows, selectedImage, selectionFile, doneFile }
       return nova.panels.summon("nova.image-picker", JSON.stringify(request)) ? "ok" : "unknown"
     }
   }

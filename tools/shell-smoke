@@ -319,7 +319,8 @@ session() { # <desktop or locked> <theme> <width> <height> <scale>
 
   local session_env
   mapfile -t session_env <"$WORK/session.env"
-  session_env+=(LD_PRELOAD="$NOVA_LIB/libnova_shell_alloc.so")
+  # As nova-launch-shell starts it.
+  session_env+=(LD_PRELOAD="$NOVA_LIB/libnova_shell_alloc.so" QT_QPA_PLATFORMTHEME=gtk3)
   if [[ $1 == desktop ]]; then
     start "the first time, with nothing in its cache"
     until_ok answers ok shell ping || true

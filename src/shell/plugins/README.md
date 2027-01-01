@@ -125,7 +125,6 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Nova update | `nova.system-update` | service `bar/widgets/SystemUpdateCheck.qml`, widget `bar/widgets/SystemUpdate.qml` | a mark while an update waits; a click opens Settings |
 | System tray | `nova.tray` | widget `bar/widgets/Tray.qml` | an icon for each app that has one, any of which can be hidden |
 | Workspaces | `nova.workspaces` | widget `bar/widgets/Workspaces.qml` | Hyprland's workspaces |
-| [Battery Life](batterylife/README.md) | `nova.batterylife` | service `batterylife/Service.qml`, widget `batterylife/BarWidget.qml` | how long the battery lasts; its page is `settings/BatteryLifeView.qml` |
 | Calculator | `nova.calculator` | panel `calculator/Panel.qml` | the Calculator's window (`nova calculator`); `calculator/Calculator.js` and `Qalc.qml` work out a sum for it and for the menu |
 | [Calendar](calendar/README.md) | `nova.calendar` | service `calendar/Service.qml`, panel `calendar/Panel.qml` | the calendar's events and tasks, behind its window and the clock's card (`nova calendar`) |
 | Screenshots | `nova.capture` | overlay `capture/Capture.qml` | the still of the screen that a screenshot, a recording or text to copy is picked on, and what was taken, in the corner (below) |
@@ -149,7 +148,7 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Polkit Agent | `nova.polkit` | service `polkit/PolkitAgent.qml` | the password card when an app needs root (below) |
 | Prompts | `nova.prompts` | service `prompts/Prompts.qml` | the card nova-sessiond asks on: an encrypted drive's passphrase, a Bluetooth pairing's code, a network's password (below) |
 | [Readouts](readouts/README.md) | `nova.readouts` | service `readouts/Service.qml`, widgets `readouts/Cpu.qml`, `Graphics.qml`, `Memory.qml` | how busy the processor and graphics card are and how much memory is in use, on the bar (off until switched on) |
-| Battery | `nova.battery` | service `services/battery/Service.qml` | the low-battery warning, and the power mode |
+| Battery | `nova.battery` | service `services/battery/Service.qml` | the low-battery warning, the power mode, and the record of how long the battery lasts (`nova battery`), which `settings/BatteryLifeView.qml` shows |
 | Idle | `nova.idle` | service `services/idle/Service.qml` | the lock after `idle.lock` in `shell.json`, and Caffeine |
 | Volume and brightness keys | `nova.keys` | service `services/keys/Service.qml` | the volume, brightness and keyboard light keys, and the microphone's mute light |
 | Media | `nova.media` | service `services/media/Service.qml`, widget `services/media/BarWidget.qml` | the MPRIS players, and what plays |
@@ -175,7 +174,9 @@ puts what was saved in the corner. A recording starts once the stills are gone.
 `nova theme` opens it with the IPC target `image-picker` (`shell.qml`): rows of
 a path and its thumbnail's. The chosen path is written to the answer file, and
 then the done file is made, which the caller waits for; a request dismissed or
-replaced gets its done file alone.
+replaced gets its done file alone. Picking a background, it also sets what the
+theme takes its colours from, gives one screen a picture of its own, and adds or
+drops a folder of pictures (`folders.sh`).
 
 ### Lock screen
 
@@ -203,11 +204,10 @@ Cancel. Two ask on it:
 
 ### Settings' search
 
-It finds a page, a section or a row by its words. `tools/settings-index` reads
-them from the pages' QML into `settings/search-index.json`, which is committed:
-run it after changing a page. A page whose rows come as it runs names a command
-that lists them (`searchCommand`), and a page's other words are its
-`settings.<page>` aliases in `menu.jsonc`.
+It finds a page, a section or a row by its words, which `tools/settings-index`
+reads from the pages' QML into `settings/search-index.json` as Nova is built. A
+page whose rows come as it runs names a command that lists them
+(`searchCommand`), and a page's other words are in `settings/pages.json`.
 
 ### Welcome
 

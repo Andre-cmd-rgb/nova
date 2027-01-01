@@ -30,7 +30,7 @@ function title(pluggedIn) {
 function lasts(pluggedIn) {
   return pluggedIn
     ? "While plugged in, and every time it is plugged in again."
-    : "On battery, until it is plugged in. Every unplug starts in Power Saver."
+    : "On battery, until it is plugged in. Every unplug starts in the mode set in Settings."
 }
 
 // `nova-power-profile list --active-state`: a mode, a tab, and 1 on the one in use.

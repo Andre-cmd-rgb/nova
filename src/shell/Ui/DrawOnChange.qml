@@ -108,8 +108,9 @@ Item {
       gate.syncs++
       // The first frame of a window mapped before it is ready has no change.
       if (!gate.dirty || !gate.ready) return
-      gate.dirty = false
+      // In this order, or it is still for a moment before the frame is there.
       gate.owed = gate.syncs
+      gate.dirty = false
     }
     function onFrameSwapped() { gate.swaps++ }
     function onSceneGraphAboutToStop() { gate.resync() }

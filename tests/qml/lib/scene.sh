@@ -52,7 +52,7 @@ EOF
   cat >"$bin/nova-input" <<'EOF'
 #!/bin/sh
 [ "$1" = --json ] || exit 0
-echo '{"layouts":["us","de:nodeadkeys"],"switch":"alts","repeat":{"delay":250,"rate":40},"speed":0,"naturalScroll":{"mouse":false,"touchpad":true},"tapToClick":true,"touchpad":true}'
+echo '{"layouts":["us","de:nodeadkeys"],"switch":"alts","caps":"caps-lock","repeat":{"delay":250,"rate":40},"mouse":{"speed":0,"acceleration":true,"natural":false,"leftHanded":false},"touchpad":{"speed":0,"natural":true,"tap":true,"corner":false,"swipe":3},"nonLatin":[]}'
 EOF
   printf '#!/bin/sh\necho '\''{"kind":"threshold","limit":80,"on":true,"start":75,"lowest":50,"highest":99}'\''\n' >"$bin/nova-battery-limit"
   # A computer with one thing wrong, not what is wrong with CI's.
@@ -69,7 +69,9 @@ EOF
 scene_day() { date -d "today $1 day" +%Y%m%d; }
 
 scene_home() {
-  local home=$1 calendar=$1/.local/share/nova/calendar state=$1/.local/state/nova picture
+  local home=$1 calendar=$1/.local/share/nova/calendar state=$1/.local/state/nova picture name
+  # The days and hours are the session's.
+  local -x TZ=Europe/Zurich
   mkdir -p "$home/.config/nova" "$calendar" "$state/settings" "$home/Pictures/Wallpapers" "$home/Projects" "$home/Downloads" "$home/Documents"
   printf '{"name":"Zurich","latitude":47.3769,"longitude":8.5417}\n' >"$state/settings/weather.json"
   picture=$(find "$root/usr/share/nova/wallpapers" -name '*.jpg' 2>/dev/null | LC_ALL=C sort | sed -n 1p)
@@ -148,7 +150,7 @@ EOF
   # The battery, as the kernel gives it, and its last six hours: a run, a
   # charge, and the run now.
   local supply=$home/power/BAT0 full=52500000 now ts step energy
-  mkdir -p "$supply" "$home/.local/state/nova-batterylife/days"
+  mkdir -p "$supply" "$state/batterylife"
   now=$(date +%s)
   for step in type:Battery present:1 status:Discharging capacity:84 energy_now:44100000 energy_full:$full \
     energy_full_design:57000000 power_now:6800000 voltage_now:15900000 cycle_count:142; do
@@ -157,8 +159,15 @@ EOF
   for ((step = 180; step >= 1; step--)); do
     ts=$((now - step * 120))
     if ((step > 120)); then energy=$((full - (180 - step) * 210000)); elif ((step > 36)); then energy=$((full - (step - 36) * 150000)); else energy=$((44100000 + step * 230000)); fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$ts" "$( ((step > 120 || step <= 36)) && echo D || echo C)" $((energy * 100 / full)) "$energy" "$full" \
-      $((6400000 + step % 6 * 380000)) >>"$home/.local/state/nova-batterylife/days/$(date -d "@$ts" +%F).tsv"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t120\n' "$ts" "$( ((step > 120 || step <= 36)) && echo D || echo C)" $((energy * 100 / full)) "$energy" "$full" \
+      $((6400000 + step % 6 * 380000)) >>"$state/batterylife/$(date -d "@$ts" +%F).tsv"
+  done
+  # And what used the processor in those hours, in microseconds.
+  for ((step = 5; step >= 0; step--)); do
+    ts=$((now - step * 3600))
+    for name in '.all 900' '.desktop 150' 'firefox 420' 'foot 90'; do
+      printf '%s\t%s\t%s000000\n' "$(date -d "@$ts" +%-H)" "${name% *}" "${name#* }" >>"$state/batterylife/$(date -d "@$ts" +%F).apps"
+    done
   done
 }
 
@@ -171,7 +180,7 @@ scene_env() {
     HOME="$home" XDG_RUNTIME_DIR="$run" LANG=C.UTF-8 TZ=Europe/Zurich
     PATH="$bin:$root/usr/lib/nova/bin:$root/usr/bin:/usr/bin"
     NOVA_PATH="$root/usr/share/nova" NOVA_BIN="$root/usr/lib/nova/bin" NOVA_LIB="$root/usr/lib/nova" NOVA_SANDBOXED="$bin/nova-sandboxed"
-    NOVA_POWER_SOURCE="$run/no-power-source" NOVA_POWER_SUPPLY="$home/power" BATTERYLIFE_POWER_SUPPLY_DIR="$home/power"
+    NOVA_POWER_SOURCE="$run/no-power-source" NOVA_POWER_SUPPLY="$home/power"
     NOVA_RFKILL_PATH="$home/sys/rfkill" NOVA_DMI_PATH="$home/sys/dmi"
     DBUS_SYSTEM_BUS_ADDRESS="unix:path=$run/system-bus" HYPRLAND_INSTANCE_SIGNATURE=nova
     LIBGL_ALWAYS_SOFTWARE=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 QS_DISABLE_CRASH_HANDLER=1

@@ -25,6 +25,7 @@ answer() {
     "garbled(1)") echo "garbled(1) = 1" ;;
     "1÷0") printf 'warning: Division by zero.\n1 / 0 = 1 / 0\n' ;;
     "255 to hex") echo "255 = 0xFF" ;;
+    "100 USD to EUR") echo "100 dollars ≈ 87.72 €" ;;
     "sin(30)")
       if [ $angle = deg ]; then echo "sin(30 degrees) = 1/2 = 0.5"; else echo "sin(30 radians) ≈ −0.9880316241"; fi
       ;;

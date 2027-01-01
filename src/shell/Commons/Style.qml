@@ -188,7 +188,7 @@ QtObject {
     readonly property int leave: reduced ? 0 : 130
     readonly property int pop: enter
     // The whole screen's look: the bar's shade, the background.
-    readonly property int fade: reduced ? 0 : 400
+    readonly property int fade: reduced ? 0 : 320
     // One round of what goes on and on.
     readonly property int beat: 900
     // How long something may take before it says that it is working.
