@@ -21,7 +21,7 @@ setup() {
   # Only the tools the commands need, so that nothing this computer has
   # (browsers, a real nova) is in the answers.
   local tool
-  for tool in bash cat jq sed awk grep df find uname sort head tail tac cut tr mkdir mv mktemp dirname readlink rm env timeout; do
+  for tool in bash cat jq sed awk grep df find uname sort head tail cut tr mkdir mv mktemp dirname readlink rm env timeout; do
     ln -s "$(command -v "$tool")" "$SCRATCH/sys/$tool"
   done
   for tool in nova-settings nova-idle-lock nova-idle-screen-off nova-shell-config nova-hw-battery nova-hyprland-toggle-enabled \

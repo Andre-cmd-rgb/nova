@@ -71,7 +71,7 @@ function outline(text) {
     return words[at].fresh && !/^[-+*\/%=<>&|?:,.!]$/.test(word(-1)) && !/^[-+*\/%=<>&|?:,.]$/.test(said)
   }
 
-  const object = () => {
+  function object() {
     const made = { type: word().split(".").pop(), props: {}, options: [], conditional: false, children: [], root: null }
     if (!root) {
       root = made
@@ -84,7 +84,7 @@ function outline(text) {
     return made
   }
 
-  const statement = owner => {
+  function statement(owner) {
     if (isObject()) return owner.children.push(object())
     if (word() === "component") {
       const name = word(1)
@@ -115,7 +115,7 @@ function outline(text) {
     value(owner, name, words.slice(from, at).map(one => one.text))
   }
 
-  const value = (owner, name, said) => {
+  function value(owner, name, said) {
     if (/(?:^|\.)on[A-Z]/.test(name)) return
     if (name === "visible") owner.conditional = said.join("") !== "true"
     else if (name === "searchCommand") owner.props[name] = said.filter(quoted).map(plain)

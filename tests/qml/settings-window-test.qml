@@ -103,11 +103,14 @@ ShellRoot {
   // nova-bar has no such widget.
   function fails() {
     const section = part => { while (part && part.framed === undefined) part = part.parent; return part }
-    hand.mouseClick(row("CPU"))
-    same(row("CPU").checked, true, "a click shows the change at once")
-    waiter.when(() => row("CPU") && !row("CPU").checked && section(row("CPU")).failure !== "", "one that fails goes back, and says so under its section", () => {
-      same(section(row("Transparent")).failure, "", "and under no other")
-      unread()
+    const top = label => row(label).mapToItem(null, 0, 0).y
+    waiter.when(() => top("CPU") > top("Transparent"), "its rows one under another", () => {
+      hand.mouseClick(row("CPU"))
+      same(row("CPU").checked, true, "a click shows the change at once")
+      waiter.when(() => row("CPU") && !row("CPU").checked && section(row("CPU")).failure !== "", "one that fails goes back, and says so under its section", () => {
+        same(section(row("Transparent")).failure, "", "and under no other")
+        unread()
+      })
     })
   }
 

@@ -211,7 +211,7 @@ read_about() {
     --arg disk "$(df -B1 --output=size,avail / | tail -n 1)" \
     --arg kernel "$(uname -r)" --arg hostname "$(cat "$PROC/sys/kernel/hostname")" \
     --arg system "$(sed -n -E 's/^PRETTY_NAME="?([^"]*)"?$/\1/p' "$OS_RELEASE")" \
-    --arg updated "$(tac "$PACMAN_LOG" 2>/dev/null | grep -m 1 'starting full system upgrade' | cut -c 2-11)" \
+    --arg updated "$(awk '/starting full system upgrade/ { day = substr($1, 2, 10) } END { print day }' "$PACMAN_LOG" 2>/dev/null)" \
     --arg packages "$(pacman -Q nova hyprland quickshell qt6-base 2>/dev/null)" \
     "$JQ"' ($packages | lines | map(split(" ") | {key: .[0], value: (.[1] | sub("^[0-9]+:"; "") | sub("-[0-9.]+$"; ""))})
       | from_entries) as $packages

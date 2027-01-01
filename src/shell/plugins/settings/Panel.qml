@@ -23,7 +23,11 @@ Item {
   // ---- pages
 
   property var allPages: []
-  Component.onCompleted: allPages = JSON.parse(searchIndex.text("pages.json"))
+  Component.onCompleted: readPages()
+
+  function readPages() {
+    if (allPages.length === 0) allPages = JSON.parse(searchIndex.text("pages.json"))
+  }
 
   // The pages this computer has a use for; the same list until that changes,
   // so that the sidebar is not made anew at each read.
@@ -87,6 +91,7 @@ Item {
 
   // Opens on the page asked for, or the first: never on the one shown last.
   function open(payloadJson) {
+    readPages()
     let asked = {}
     try {
       asked = JSON.parse(String(payloadJson || "{}")) || {}
