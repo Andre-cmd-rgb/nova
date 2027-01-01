@@ -129,7 +129,7 @@ ShellRoot {
       files: "apps.org.gnome.Nautilus", calc: "apps.nova-calculator", writer: "apps.libreoffice-writer", office: "apps.libreoffice-writer",
       vsc: "apps.code", vscode: "apps.code", "studio code": "apps.code", gimp: "apps.org.gimp.GIMP", pdf: "apps.org.kde.okular", dota: "apps.steam:570",
       "app center": "apps.nova-app-store", store: "apps.nova-app-store", terminal: "apps.foot",
-      wifi: "settings.wifi", "wi-fi": "settings.wifi", "wi fi": "settings.wifi", network: "settings.wifi", bluetooth: "settings.bluetooth", display: "settings.displays", "second screen": "settings.displays",
+      wifi: "settings.wifi", "wi-fi": "settings.wifi", "wi fi": "settings.wifi", network: "settings.wifi", bluetooth: "settings.bluetooth", display: "settings.displays", "second screen": "settings.displays", time: "settings.date-time", timer: "toggle.timer", countdown: "toggle.timer",
       volume: "settings.sound", audio: "settings.sound", "dark mode": "settings.appearance", update: "settings.updates", "time zone": "settings.date-time",
       screenshot: "capture.screenshot", record: "capture.screenrecord", "stop recording": "capture.screenrecord", emoji: "capture.emoji", clipboard: "capture.clipboard", lock: "system.lock", sleep: "system.suspend",
       restart: "system.reboot", "shut down": "system.shutdown", "Shut Down…": "system.shutdown", "power off": "system.shutdown", "log out": "system.logout",

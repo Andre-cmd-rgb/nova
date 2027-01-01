@@ -37,7 +37,7 @@
   "toggle.caffeine": {"icon": "󰅶", "label": "Caffeine", "aliases": ["keep awake", "no sleep"], "fact": "caffeine", "action": "nova-caffeine toggle"},
   "toggle.notifications": {"icon": "󰂛", "label": "Do Not Disturb", "aliases": ["silence"], "fact": "doNotDisturb", "action": "nova-toggle-notification-silencing"},
   "toggle.nightlight": {"icon": "󰔎", "label": "Night Light", "aliases": ["blue light"], "fact": "nightLight", "action": "nova-toggle-nightlight"},
-  "toggle.timer": {"icon": "󰔛", "label": "Timer", "aliases": ["countdown", "alarm", "remind me"], "action": "nova-timer"},
+  "toggle.timer": {"icon": "󰔛", "label": "Start Timer", "aliases": ["timer", "countdown", "alarm", "remind me"], "action": "nova-timer"},
   "toggle.bar": {"icon": "󰍜", "label": "Show Menu Bar", "checked": "[[ ! -e \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/toggles/bar-off\" ]]", "action": "nova-toggle-bar"},
   "toggle.window-gaps": {"icon": "", "label": "Window Gaps", "checked": "! nova-hyprland-toggle-enabled window-no-gaps", "action": "nova-hyprland-window-gaps-toggle"},
   "toggle.laptop-display": {"icon": "󰛧", "label": "Laptop Display", "when": "nova-hw-laptop", "once": true, "checked": "! nova-hyprland-toggle-enabled internal-monitor-disable", "action": "nova-hyprland-monitor-internal toggle"},
