@@ -40,10 +40,11 @@ icons=$(icon_theme)
 
 # An app in Flatpak's sandbox finds a theme only among Flatpak's extensions: GTK
 # 3 has no other way to be dark there. One that is open keeps the themes it was
-# started with.
+# started with. It is there before the first such app is, which a link may open
+# a moment after it was installed.
 flatpak=${XDG_DATA_HOME:-$HOME/.local/share}/flatpak
 sandboxed=$flatpak/extension/org.gtk.Gtk3theme.$gtk
-if [[ -d $themes/$gtk && ! -d $sandboxed ]] && [[ -d $flatpak/repo || -d /var/lib/flatpak/repo ]] && nova-home adopt "$sandboxed"; then
+if [[ -d $themes/$gtk && ! -d $sandboxed ]] && command -v flatpak >/dev/null && nova-home adopt "$sandboxed"; then
   new=$(mktemp -d "$themes/.new.XXXXXX")
   mkdir -p "$new/$(uname -m)/3.22"
   cp -R "$themes/$gtk/gtk-3.0" "$new/$(uname -m)/3.22"

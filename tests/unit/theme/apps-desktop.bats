@@ -232,7 +232,9 @@ fake_icons() {
     mkdir -p "$NOVA_GTK_THEMES/$name"/gtk-{3,4}.0
     echo "/* $name */" >"$NOVA_GTK_THEMES/$name/gtk-3.0/gtk.css"
   done
-  mkdir -p "$flatpak/repo"
+  # Before any app of Flatpak's is there: a link opens one light, or dark, as
+  # soon as it is installed.
+  stub flatpak
   for palette in tokyo-night catppuccin-latte; do
     render "$palette"
     "$desktop/gtk" "$theme"
@@ -243,7 +245,7 @@ fake_icons() {
     [ "$(nova-home list | grep -c Gtk3theme)" = 1 ]
   done
   nova-home restore
-  [ "$(ls "$flatpak")" = repo ]
+  [ ! -e "$flatpak" ]
 }
 
 @test "folders take the accent, and the last theme's stay for open apps" {
