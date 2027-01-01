@@ -99,7 +99,7 @@ session() {
 # area it touched. All of it runs, whatever fails, so that one push says
 # everything.
 area() {
-  local name=$1 base=$2 failed=() areas=() crates=() units=() qmls=() files='' file
+  local name=$1 base=$2 failed=() areas=() crates=() units=() qmls=() owned='' file
   attempt() { say "$*"; "$@" || failed+=("$*"); }
   if [[ $name == all ]]; then
     mapfile -t areas < <(ci/areas.py touched "$base")
@@ -109,18 +109,18 @@ area() {
   fi
   attempt lint
   for name in "${areas[@]}"; do
-    files+=$(ci/areas.py files "$name")$'\n'
+    owned+=$(ci/areas.py files "$name")$'\n'
     while IFS= read -r file; do
       case $file in *.bats) units+=("$file") ;; *.qml) qmls+=("$file") ;; esac
     done < <(ci/areas.py tests "$name")
   done
   while IFS= read -r file; do
     [[ $file != */Cargo.toml ]] || crates+=("$(sed -n 's/^name = "\(.*\)"/\1/p' "$file" | head -1)")
-  done <<<"$files"
+  done <<<"$owned"
   ((${#crates[@]} == 0)) || attempt rust "${crates[@]}"
   attempt bats_files "${units[@]}"
   attempt qml_files "${qmls[@]}"
-  if grep -qE '^src/shell/|^theme/|^data/defaults/' <<<"$files"; then
+  if grep -qE '^src/shell/|^theme/|^data/defaults/' <<<"$owned"; then
     attempt windows
     attempt session
   fi
