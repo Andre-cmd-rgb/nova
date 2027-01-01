@@ -93,10 +93,12 @@ UNIT
 }
 
 boot() {
+  # How long it has been on, as its clocks have it: SOAK_UPTIME, in seconds.
+  local on=$((${SOAK_UPTIME:-0} ? SOAK_UPTIME - $(cut -d. -f1 /proc/uptime) : 0))
   mkdir -p /sys/fs/cgroup/soak
   (
     echo "$BASHPID" >/sys/fs/cgroup/soak/cgroup.procs
-    exec unshare --pid --fork --mount --cgroup --uts --ipc --propagation private bash -c '
+    exec unshare --pid --fork --mount --cgroup --uts --ipc --time --monotonic="$on" --boottime="$on" --propagation private bash -c '
       mount -t proc proc /proc
       umount -R /sys/fs/cgroup && mount -t cgroup2 cgroup2 /sys/fs/cgroup
       mount -t tmpfs -o mode=755 tmpfs /run
@@ -113,12 +115,12 @@ boot() {
     fi
     sleep 0.2
   done
-  echo "the computer is $(inside systemctl is-system-running || true)"
+  echo "the computer is $(inside systemctl is-system-running || true), $(inside uptime -p)"
   inside systemctl list-units --failed --plain --no-legend
   inside udevadm trigger --subsystem-match=drm --settle
 }
 
-inside() { nsenter -t "$(<"$pid_file")" -m -p -u -i -C -- "$@"; }
+inside() { nsenter -t "$(<"$pid_file")" -m -p -u -i -C -T -- "$@"; }
 
 up() {
   local tree=$1 card

@@ -38,6 +38,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/ready
       - name: The computer
+        env:
+          # A count of milliseconds overflows 31 bits after 25 days and 32 after
+          # 50: here within the second minute, as menus open, and as it locks.
+          SOAK_UPTIME: ${{ matrix.group == 'desk' && 2147408 || matrix.group == 'lock' && 4294935 || 0 }}
         run: ci/soak/machine up /tmp/nova-root
       - name: ${{ matrix.group }}
         env:
