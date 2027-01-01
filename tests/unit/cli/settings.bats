@@ -50,15 +50,9 @@ why() { nova-settings state "$1" | jq -r ".failed.$1"; }
 
 config() { echo "$1" >"$HOME/.config/nova/shell.json"; }
 
-battery() { # <name> [<file> <value>]...
-  local folder=$NOVA_POWER_SUPPLY/$1
-  shift
-  mkdir -p "$folder"
-  echo Battery >"$folder/type"
-  while (($#)); do
-    echo "$2" >"$folder/$1"
-    shift 2
-  done
+battery() { # <name>
+  mkdir -p "$NOVA_POWER_SUPPLY/$1"
+  echo Battery >"$NOVA_POWER_SUPPLY/$1/type"
 }
 
 # ---- the answer
@@ -168,37 +162,15 @@ battery() { # <name> [<file> <value>]...
 
 # ---- the battery
 
-@test "state: the battery's health, cycles, charge limit, lid and power button" {
-  battery BAT0 energy_full 81000000 energy_full_design 100000000 cycle_count 586
-  # A mouse's is not the computer's.
-  battery hidpp_battery_0 scope Device cycle_count 9
-  stub nova-battery-limit 'echo "{\"kind\":\"threshold\",\"limit\":80,\"on\":true}"'
-  stub nova-battery '[[ $* == "empty --json" ]] && echo "{\"percent\":11}"'
-  stub nova-power-lid 'echo lock'
-  stub nova-power-button 'echo sleep'
-  stub nova-power-hibernate 'echo 4h'
-  [ "$(nova-settings state battery | jq -c '[.battery, .failed]')" = \
-    '[{"present":true,"health":81,"cycles":[586],"limit":{"kind":"threshold","limit":80,"on":true},"empty":{"percent":11},"lid":"lock","powerButton":"sleep","hibernate":"4h"},{}]' ]
-}
-
-@test "state: two batteries' health together, and each one's cycles" {
-  battery BAT0 energy_full 20000000 energy_full_design 24000000 cycle_count 312
-  battery BAT1 energy_full 45600000 energy_full_design 57000000 cycle_count 120
-  [ "$(state battery '[.health, .cycles]')" = '[80,[312,120]]' ]
-  # One that counts charge, alone.
-  rm -r "$NOVA_POWER_SUPPLY"/BAT*
-  battery CMB0 charge_full 4000000 charge_full_design 5000000
-  [ "$(state battery '[.health, .cycles]')" = '[80,[]]' ]
-}
-
-@test "state: a computer that cannot hibernate has no such choice, and none without a battery has a lid's" {
+@test "state: the charge limit, the lid and the power button; without a battery, the button alone" {
   battery BAT0
-  stub nova-power-hibernate 'echo "nova-power-hibernate: this computer cannot hibernate" >&2; exit 1'
-  [ "$(state battery '[.health, .hibernate]')" = '[null,""]' ]
-  [[ $(why battery) != *hibernate* ]]
-  rm -r "$NOVA_POWER_SUPPLY/BAT0"
+  stub nova-battery-limit 'echo "{\"kind\":\"threshold\",\"limit\":80,\"on\":true}"'
+  stub nova-power-lid 'echo lock'
   stub nova-power-button 'echo menu'
-  [ "$(nova-settings state battery | jq -c '[.battery.present, .battery.powerButton, .battery.lid, .failed]')" = '[false,"menu","",{}]' ]
+  [ "$(nova-settings state battery | jq -c '[.battery, .failed]')" = \
+    '[{"limit":{"kind":"threshold","limit":80,"on":true},"lid":"lock","powerButton":"menu"},{}]' ]
+  rm -r "$NOVA_POWER_SUPPLY/BAT0"
+  [ "$(nova-settings state battery | jq -c '[.battery, .failed]')" = '[{"limit":{},"lid":"","powerButton":"menu"},{}]' ]
 }
 
 # ---- the shell's settings
