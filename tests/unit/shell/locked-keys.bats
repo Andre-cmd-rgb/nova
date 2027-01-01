@@ -22,6 +22,8 @@ SAFE=(
   nova:keyboard-up nova:keyboard-down nova:keyboard-cycle
   # The shell's media service: the player it shows, and the next player.
   nova:media-play-pause nova:media-next nova:media-previous nova:media-next-player
+  # The shell's network service: Wi-Fi, and the OSD.
+  nova:wifi
   'nova-toggle-touchpad'            # the touchpad, and the OSD
   'nova-toggle-touchpad on'
   'nova-toggle-touchpad off'
