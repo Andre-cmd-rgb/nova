@@ -25,7 +25,7 @@ BorderSurface {
   readonly property bool lit: index === menu.cursor
   readonly property color inkNow: lit ? look.cursorInk : look.ink
   readonly property color quietInk: Commons.Color.quieter(inkNow, lit ? look.cursorPaper : look.paper, 0.6)
-  readonly property bool app: kind === "app"
+  readonly property bool app: kind === "app" || kind === "window" && appIcon !== ""
   readonly property bool pictured: glyph !== "" || app
 
   width: ListView.view ? ListView.view.width : 0

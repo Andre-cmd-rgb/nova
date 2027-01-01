@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -151,6 +152,21 @@ Item {
       if (again) Qt.callLater(source.askGuards)
       again = false
     }
+  }
+
+  // -------------------------------------------------------------- windows
+
+  // The windows open now, to be found by name from any workspace. Not the
+  // shell's own: what opens one in the menu brings it here.
+  function windows() {
+    return MenuModel.windowItems(Hyprland.toplevels.values.filter(window => window.wayland && window.title && window.wayland.appId !== "org.quickshell").map(window => {
+      const name = window.wayland.appId
+      const entry = DesktopEntries.heuristicLookup(name)
+      const app = (apps ? apps.apps : []).find(app => app.id === (entry ? entry.id : name))
+      const desk = window.workspace ? window.workspace.name : ""
+      return { address: window.address, title: window.title, app: app ? app.name : name, icon: app ? app.icon : "",
+        place: desk.startsWith("special") ? "the scratchpad" : "workspace " + desk }
+    }))
   }
 
   // ---------------------------------------------------------------- files

@@ -29,7 +29,7 @@ Windows tile: a new one takes its share of the screen beside the others, and the
 
 <img src="images/menu.jpg" alt="The Nova menu in the middle of the screen: a search field over Apps, Capture, Toggle, Style, Power Mode, Settings, App Center and System" width="720">
 
-Super+Space opens it, and the star at the left of the bar does too. Type to search, or go through the list with the arrows. It works out sums and conversions as you type them: `15% of 80`, `5 km in miles`. Return copies the answer.
+Super+Space opens it, and the star at the left of the bar does too. Type to search, or go through the list with the arrows. It finds the windows you have open too, by their title, on whichever workspace they are. It works out sums and conversions as you type them: `15% of 80`, `5 km in miles`. Return copies the answer.
 
 Super+Esc opens its last entry, **System**: lock, sleep, log out, restart, shut down.
 
@@ -61,7 +61,7 @@ The files in `hypr/` are Hyprland's own language, described in [Hyprland's wiki]
 
 ## Every day
 
-- **Pictures of the screen.** Print freezes the screen: click a window, or drag over a part of it. Alt+Print records it, and stops again; where `gpu-screen-recorder` is missing, it says how to get it.
+- **Pictures of the screen.** Print freezes the screen: click a window, or drag over a part of it. Alt+Print records it, and stops again. Super+Ctrl+Print copies the words in a picture. What one of these still needs, it offers to install.
 - **Copy and paste.** Super+C, Super+V and Super+X work in every window, in a terminal too. Super+Ctrl+V brings back what you copied before.
 - **Look at a file.** In Nautilus, the file manager of GNOME, the space bar shows a picture, a PDF or a text without opening it.
 - **USB sticks and disks.** One you plug in is ready at once, and a notification offers to open it. Eject it before you pull it out: there, or beside its name in your files.

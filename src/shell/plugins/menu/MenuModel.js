@@ -7,8 +7,8 @@
 //
 // An item is { id, parent, kind, icon, label, line, title, command, aliases,
 // when, checked, fact, once, unsearched } and what a search reads of it
-// (findable). kind is "menu", "action", "app" or "file"; an app or a file also
-// has `run`, the words that open it. A catalog is { items, kids }: items a Map
+// (findable). kind is "menu", "action", "app", "window" or "file"; an app or a
+// file also has `run`, the words that open it, a window its `address`. A catalog is { items, kids }: items a Map
 // from id to item in their order, kids a Map from a menu's id to its items.
 
 // ---------------------------------------------------------------- menu.jsonc
@@ -115,6 +115,15 @@ function appItems(apps) {
     id: "apps." + app.id, parent: "apps", kind: "app", icon: "", appIcon: app.icon,
     label: app.name, line: app.line, title: "", command: "", run: app.run, aliases: app.words
   }, app.line ? [app.line] : []))
+}
+
+// The open windows ([{ address, title, app, icon, place }]) as items that only a
+// search from the top has: by the title, or by the app's name.
+function windowItems(windows) {
+  return windows.map(window => findable({
+    id: "window:" + window.address, parent: "root", kind: "window", icon: "\u{F05B2}", appIcon: window.icon,
+    label: window.title, line: "Open on " + window.place, title: "", command: "", address: window.address, aliases: []
+  }, [window.app]))
 }
 
 // The power modes as the Power Mode menu's items, the one in use marked:
@@ -247,8 +256,9 @@ const MOST = 50
 // well it fits; then what is used most; then an app, then the shallower, then
 // the earlier. What was picked for these words before goes first of all.
 // Nothing under a menu that its when: hides is found, nor an item of
-// search: false, which only its menu shows.
-function searchRows(catalog, menuId, query, answers, memory) {
+// search: false, which only its menu shows. <windows> (windowItems) are found
+// from the top, after what is no window and fits as well.
+function searchRows(catalog, menuId, query, answers, memory, windows) {
   const words = wordsOf(query)
   if (words.length === 0) return []
   const reached = []
@@ -258,6 +268,9 @@ function searchRows(catalog, menuId, query, answers, memory) {
     if (!shows(catalog, item, answers) || menus.some(menu => menu.when && answers.when.get(menu.id) === false)) continue
     reached.push({ item: item, menus: menus, at: reached.length, uses: memory ? memory.uses.get(item.id) || 0 : 0 })
   }
+  if (menuId === "root") {
+    for (const item of windows || []) reached.push({ item: item, menus: above(catalog, item), at: reached.length, uses: 0 })
+  }
   const found = how => {
     for (const find of reached) find.fit = how(find)
     return reached.filter(find => find.fit >= 0)
@@ -265,11 +278,11 @@ function searchRows(catalog, menuId, query, answers, memory) {
   let finds = found(find => fit(find.item.find, words, find.menus))
   if (finds.length === 0) finds = found(find => nearly(find.item.find, words))
   const picked = pickFor(memory, words, finds)
-  const kind = find => find.item.kind === "app" ? 0 : 1
+  const kind = find => find.item.kind === "app" ? 0 : find.item.kind === "window" ? 2 : 1
   finds.sort((a, b) => (b === picked) - (a === picked) || a.fit - b.fit || b.uses - a.uses
     || kind(a) - kind(b) || a.menus.length - b.menus.length || a.at - b.at)
   return finds.slice(0, MOST).map(find =>
-    listRow(find.item, answers, find.item.kind === "app" ? find.item.line || "App" : placeOf(catalog, find.item), ""))
+    listRow(find.item, answers, find.item.line || (find.item.kind === "app" ? "App" : placeOf(catalog, find.item)), ""))
 }
 
 // ------------------------------------------------------------------ learning

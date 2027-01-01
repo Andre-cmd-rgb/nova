@@ -77,6 +77,16 @@ ShellRoot {
     }
     check(wrong(firsts).length === 0, "a word finds first what a person means by it (" + wrong(firsts).join("; ") + ")")
 
+    const open = MenuModel.windowItems([
+      { address: "1a", title: "Budget 2027 — LibreOffice Calc", app: "LibreOffice Calc", icon: "calc", place: "workspace 4" },
+      { address: "2b", title: "Physics course — Mozilla Firefox", app: "Firefox", icon: "firefox", place: "workspace 2" }])
+    const seen = query => MenuModel.searchRows(catalog, "root", query, MenuModel.noAnswers(), null, open).map(row => row.key)
+    check(seen("budget")[0] === "window:1a" && seen("physics")[0] === "window:2b", "an open window is found by its title")
+    check(seen("firefox")[0] === "apps.org.mozilla.firefox" && seen("firefox")[1] === "window:2b", "and by its app's name, after the app")
+    const found = MenuModel.searchRows(catalog, "root", "budget", MenuModel.noAnswers(), null, open)[0]
+    check(found.line === "Open on workspace 4" && found.item.address === "1a", "with where it is")
+    check(!MenuModel.menuRows(catalog, "root", MenuModel.noAnswers()).some(row => row.kind === "window"), "and is in no menu")
+
     const typos = { firefix: "apps.org.mozilla.firefox", frefox: "apps.org.mozilla.firefox", ifrefox: "apps.org.mozilla.firefox", spotfy: "apps.com.spotify.Client", telegarm: "apps.org.telegram.desktop",
       calcualtor: "apps.nova-calculator", bluetoth: "settings.bluetooth", screnshot: "capture.screenshot", blutooth: "settings.bluetooth", terminla: "apps.foot", settigns: "settings" }
     check(wrong(typos).length === 0, "a slip of a finger is forgiven (" + wrong(typos).join("; ") + ")")
