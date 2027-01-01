@@ -1,0 +1,122 @@
+#!/bin/bash
+# The computer the soak tests use: CI's container, with Nova installed where
+# pacman puts it and a systemd of its own, so that the login, the units, the
+# journal and logind are the real ones. Its display is vkms, a display card
+# without the card, which Mesa draws for on the processor; its sleep takes a
+# second and puts nothing to sleep.
+#
+#   ci/soak/machine up <tree>     as root in a privileged container; <tree> is what ci/run install made
+#   ci/soak/machine in <command>  runs it there, as root
+set -euo pipefail
+
+pid_file=/var/tmp/soak.pid
+person=ada
+
+# Hyprland opens a display card and nothing less, and vkms is the one a runner can have.
+display_card() {
+  local path major minor
+  modprobe vkms
+  for path in /sys/class/drm/card*; do
+    [[ -e $path/dev ]] || continue
+    IFS=: read -r major minor <"$path/dev"
+    mkdir -p /dev/dri
+    [[ -e /dev/dri/${path##*/} ]] || mknod "/dev/dri/${path##*/}" c "$major" "$minor"
+    [[ $(readlink -f "$path") != */vkms/* ]] || echo "/dev/dri/${path##*/}"
+  done
+}
+
+settle_system() { # card
+  local unit
+  useradd -m -u 1100 -c 'Ada Soak' "$person"
+  echo "$person:soak" | chpasswd
+  echo "$person ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/soak
+
+  # What a container must not do to the computer it is on, and what has nothing to do here.
+  for unit in tmp.mount getty@tty1.service systemd-sysctl.service systemd-udev-trigger.service \
+    systemd-coredump.socket systemd-networkd.service systemd-networkd.socket systemd-resolved.service \
+    systemd-timesyncd.service greetd.service; do
+    ln -sf /dev/null "/etc/systemd/system/$unit"
+  done
+  for unit in suspend hibernate hybrid-sleep suspend-then-hibernate; do
+    mkdir -p "/etc/systemd/system/systemd-$unit.service.d"
+    printf '[Service]\nExecStart=\nExecStart=/usr/bin/sleep 1\n' >"/etc/systemd/system/systemd-$unit.service.d/soak.conf"
+  done
+  ln -sf /usr/lib/systemd/system/multi-user.target /etc/systemd/system/default.target
+  mkdir -p /etc/systemd/system.conf.d /etc/systemd/user.conf.d /var/tmp/soak/cores
+  printf '[Manager]\nDefaultLimitCORE=infinity\n' | tee /etc/systemd/system.conf.d/soak.conf >/etc/systemd/user.conf.d/soak.conf
+  chmod 1777 /var/tmp/soak/cores
+  echo /var/tmp/soak/cores/%e.%p >/proc/sys/kernel/core_pattern
+
+  # Anybody may be any service: the tests stand in for NetworkManager and the rest.
+  cat >/etc/dbus-1/system.d/soak.conf <<'BUS'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><policy context="default"><allow own="*"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>
+BUS
+
+  # The login: what the login screen runs, on the first terminal of the first seat.
+  printf '%s\n' 'auth required pam_permit.so' 'account required pam_permit.so' \
+    'session required pam_systemd.so' >/etc/pam.d/soak-login
+  printf '%s\n' LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock LIBGL_ALWAYS_SOFTWARE=1 "AQ_DRM_DEVICES=$1" >/etc/environment.d/soak.conf
+  cat >/etc/systemd/system/soak-seat.service <<UNIT
+[Service]
+Environment=SEATD_VTBOUND=0
+ExecStart=/usr/bin/seatd -u $person
+UNIT
+  cat >/etc/systemd/system/soak-login.service <<UNIT
+[Unit]
+Requires=soak-seat.service
+After=soak-seat.service systemd-user-sessions.service systemd-logind.service
+StartLimitIntervalSec=0
+[Service]
+User=$person
+PAMName=soak-login
+WorkingDirectory=~
+EnvironmentFile=/etc/environment.d/soak.conf
+EnvironmentFile=-/run/soak.env
+Environment=XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=Nova LANG=en_US.UTF-8
+ExecStart=$(sed -n 's/^Exec=//p' /usr/share/wayland-sessions/nova.desktop | sed 's|^env |/usr/bin/env |')
+TimeoutStopSec=20
+UNIT
+}
+
+boot() {
+  mkdir -p /sys/fs/cgroup/soak
+  (
+    echo "$BASHPID" >/sys/fs/cgroup/soak/cgroup.procs
+    exec unshare --pid --fork --mount --cgroup --uts --ipc --propagation private bash -c '
+      mount -t proc proc /proc
+      umount -R /sys/fs/cgroup && mount -t cgroup2 cgroup2 /sys/fs/cgroup
+      mount -t tmpfs -o mode=755 tmpfs /run
+      exec env -i container=docker PATH=/usr/bin /usr/lib/systemd/systemd'
+  ) </dev/null &>/var/tmp/soak/boot.log &
+  local i first=''
+  for ((i = 0; i < 300; i++)); do
+    first=$(pgrep -P "$!" | head -1) || true
+    [[ -z $first ]] || echo "$first" >"$pid_file"
+    case $(inside systemctl is-system-running 2>/dev/null) in running | degraded) break ;; esac
+    sleep 0.2
+  done
+  inside systemctl list-units --failed --plain --no-legend
+  inside udevadm trigger --subsystem-match=drm --settle
+  inside systemctl is-system-running || true
+}
+
+inside() { nsenter -t "$(<"$pid_file")" -m -p -u -i -C -- "$@"; }
+
+up() {
+  local tree=$1 card
+  card=$(display_card | head -1)
+  [[ -n $card ]] || { echo "soak: this kernel has no vkms" >&2; exit 1; }
+  pacman -Sy --noconfirm --needed wl-clipboard wtype hyprsunset hyprpicker xdg-desktop-portal-gtk \
+    xdg-desktop-portal-hyprland pipewire-pulse brightnessctl foot python-dbusmock >/dev/null
+  rsync -rlpt --omit-dir-times --chown=root:root --chmod=D755 "$tree"/ /
+  glib-compile-schemas /usr/share/glib-2.0/schemas
+  settle_system "$card"
+  boot
+}
+
+case ${1:-} in
+  up) up "${2:?the tree ci/run install made}" ;;
+  in) shift; inside "$@" ;;
+  *) sed -n '2,/^set/{/^#/s/^# \{0,1\}//p}' "$0" >&2; exit 2 ;;
+esac

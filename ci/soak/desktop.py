@@ -1,0 +1,363 @@
+"""One login of Nova on ci/soak/machine's computer, and what must hold for it."""
+import collections
+import json
+import os
+import pwd
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import time
+
+NAME = "ada"
+PASSWORD = "soak"
+PERSON = pwd.getpwnam(NAME)
+RUNTIME = f"/run/user/{PERSON.pw_uid}"
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORK = "/var/tmp/soak"
+CORES = WORK + "/cores"
+SHELL = "/usr/share/nova/shell"
+
+# What this computer lacks, and says so: no fault of Nova's.
+LACKS = [
+    r"Detected locale",
+    r"rtkit|RTKit|realtime|real-time",
+    r"llvmpipe|libEGL|MESA|Vulkan|vulkan",
+    r"fprintd|Fprint",
+    r"org\.freedesktop\.(UDisks2|ModemManager1|GeoClue2|Avahi|fwupd|hostname1|locale1|timedate1)",
+]
+
+
+class Broken(Exception):
+    """The scenario cannot go on."""
+
+
+def run(*args, timeout=30, **more):
+    try:
+        return subprocess.run([str(a) for a in args], capture_output=True, text=True, errors="replace", timeout=timeout, **more)
+    except subprocess.TimeoutExpired as late:
+        return subprocess.CompletedProcess(args, 124, str(late.stdout or ""), f"no end after {timeout} s")
+
+
+def wait(test, seconds, every=0.05):
+    """What <test> answers once that is something, or its last answer."""
+    until = time.monotonic() + seconds
+    while True:
+        answer = test()
+        if answer or time.monotonic() > until:
+            return answer
+        time.sleep(every)
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as file:
+            return file.read()
+    except OSError:
+        return ""
+
+
+def processes():
+    """The person's processes: {pid: command line}."""
+    found = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != PERSON.pw_uid:
+                continue
+            with open(f"/proc/{pid}/cmdline", "rb") as file:
+                line = file.read().replace(b"\0", b" ").decode(errors="replace").strip()
+            if line:
+                found[int(pid)] = line
+        except OSError:
+            pass
+    return found
+
+
+def pss(pid):
+    found = re.search(r"^Pss:\s+(\d+) kB", read(f"/proc/{pid}/smaps_rollup"), re.M)
+    return int(found[1]) / 1024 if found else 0
+
+
+def files_open(pid):
+    try:
+        return len(os.listdir(f"/proc/{pid}/fd"))
+    except OSError:
+        return 0
+
+
+class Desktop:
+    def __init__(self):
+        self.environment = {}
+        self.signature = ""
+
+    # ------------------------------------------------------------ the login
+
+    def fresh_home(self):
+        shutil.rmtree(PERSON.pw_dir, ignore_errors=True)
+        shutil.copytree("/etc/skel", PERSON.pw_dir, symlinks=True)
+        run("chown", "-R", f"{NAME}:{NAME}", PERSON.pw_dir)
+        os.chmod(PERSON.pw_dir, 0o700)
+
+    def login(self, home=True, wait_for_shell=True, **environment):
+        if home:
+            self.fresh_home()
+        with open("/run/soak.env", "w") as file:
+            file.writelines(f"{name}={value}\n" for name, value in environment.items())
+        self.mark = self.journal_end()
+        run("systemctl", "reset-failed", "soak-login.service")
+        run("systemctl", "start", "soak-login.service")
+        if not wait_for_shell:
+            return
+        if not wait(self.find, 40, 0.1):
+            raise Broken("no desktop 40 s after the login")
+        if not wait(lambda: self.ipc("shell", "ping") == "ok", 40, 0.1):
+            raise Broken("no shell 40 s after the desktop")
+        self.settle()
+
+    def logout(self):
+        """Ends the session, and answers what of it still runs."""
+        if self.environment:
+            self.person("uwsm", "stop", timeout=20)
+        if not wait(lambda: run("systemctl", "is-active", "soak-login.service").stdout.strip() != "active", 15, 0.1):
+            run("systemctl", "kill", "-s", "KILL", "soak-login.service")
+        run("systemctl", "stop", "soak-login.service")
+        self.environment, self.signature = {}, ""
+        allowed = r"systemd|\(sd-pam\)|dbus|pipewire|wireplumber|gnome-keyring|gvfs|dconf|at-spi|xdg-(document|permission)"
+
+        def left():
+            return {pid: line for pid, line in processes().items() if not re.search(allowed, line)}
+
+        wait(lambda: not left(), 12, 0.2)
+        stay = left()
+        run("loginctl", "terminate-user", NAME)
+        wait(lambda: not processes(), 12, 0.2)
+        for pid in processes():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        return stay
+
+    def find(self):
+        """The session's environment, from the compositor it runs."""
+        for pid, line in processes().items():
+            if not re.match(r"(/usr/bin/)?Hyprland\b", line):
+                continue
+            folders = [f for f in os.listdir(RUNTIME + "/hypr") if os.path.exists(f"{RUNTIME}/hypr/{f}/.socket.sock")] if os.path.isdir(RUNTIME + "/hypr") else []
+            screens = [f for f in os.listdir(RUNTIME) if re.fullmatch(r"wayland-\d+", f)]
+            if not folders or not screens:
+                return False
+            self.hyprland = pid
+            self.signature = max(folders, key=lambda f: os.stat(f"{RUNTIME}/hypr/{f}").st_mtime)
+            own = dict(pair.split("=", 1) for pair in read(f"/proc/{pid}/environ").split("\0") if "=" in pair)
+            own.update(WAYLAND_DISPLAY=screens[0], HYPRLAND_INSTANCE_SIGNATURE=self.signature)
+            own.setdefault("NOVA_PATH", "/usr/share/nova")
+            if "/usr/lib/nova/bin" not in own.get("PATH", ""):
+                own["PATH"] = "/usr/lib/nova/bin:" + own.get("PATH", "/usr/bin")
+            self.environment = own
+            return True
+        return False
+
+    def person(self, *args, env=None, **more):
+        """Runs a command as the person, in the session."""
+        return run(*args, **self.identity(env), **more)
+
+    def start(self, *args, env=None, **more):
+        more.setdefault("stdout", subprocess.DEVNULL)
+        more.setdefault("stderr", subprocess.DEVNULL)
+        return subprocess.Popen([str(a) for a in args], start_new_session=True, **self.identity(env), **more)
+
+    def identity(self, env=None):
+        return {"user": PERSON.pw_uid, "group": PERSON.pw_gid, "extra_groups": [], "cwd": "/",
+                "env": {**self.environment, **(env or {})}}
+
+    # ------------------------------------------------------------ the shell
+
+    def shell(self):
+        """The shell's process, or 0."""
+        for pid, line in processes().items():
+            if re.match(r"(\S*/)?(quickshell|qs) ", line) and SHELL in line and " ipc " not in line:
+                return pid
+        return 0
+
+    def ipc(self, *args, timeout=10):
+        """The shell's answer, and in .took how long it took; None for none."""
+        began = time.monotonic()
+        done = self.person("nova-shell", *args, timeout=timeout, env={"NOVA_SHELL_IPC_TIMEOUT": f"{timeout}s"})
+        self.took = time.monotonic() - began
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    def hypr(self, request):
+        """What the compositor answers on its socket."""
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as line:
+                line.settimeout(10)
+                line.connect(f"{RUNTIME}/hypr/{self.signature}/.socket.sock")
+                line.sendall(request.encode())
+                answer = b""
+                while part := line.recv(65536):
+                    answer += part
+                return answer.decode(errors="replace")
+        except OSError as error:
+            return f"error: {error}"
+
+    def screens(self):
+        try:
+            return json.loads(self.hypr("j/monitors"))
+        except ValueError:
+            return []
+
+    def lock_state(self):
+        try:
+            return json.loads(self.ipc("lock", "status") or "{}")
+        except ValueError:
+            return {}
+
+    def settle(self, seconds=20):
+        """Waits until the shell and its helpers have gone quiet."""
+        def quiet():
+            before = self.work()
+            time.sleep(0.5)
+            return self.work() - before < 5
+        wait(quiet, seconds, 0.1)
+
+    @staticmethod
+    def work():
+        """The processor time the person's processes have used, in ticks."""
+        total = 0
+        for pid in processes():
+            fields = read(f"/proc/{pid}/stat").rpartition(")")[2].split()
+            if len(fields) > 12:
+                total += int(fields[11]) + int(fields[12])
+        return total
+
+    def type(self, text, enter=True):
+        """Types as a keyboard would."""
+        return self.person("wtype", "-d", "15", text, *(["-k", "Return"] if enter else []), timeout=20)
+
+    def key(self, name):
+        return self.person("wtype", "-k", name, timeout=20)
+
+    def picture(self, path):
+        self.person("grim", "-t", "jpeg", path, timeout=20)
+
+    # ------------------------------------------------------------ the journal
+
+    @staticmethod
+    def journal_end():
+        out = run("journalctl", "-n", "1", "-o", "json", "--output-fields=MESSAGE").stdout
+        return json.loads(out)["__CURSOR"] if out.strip() else ""
+
+    def journal(self, mark):
+        """The lines since <mark> that are the person's, as (who, priority, words)."""
+        lines = []
+        out = run("journalctl", "-q", "-o", "json", "--all", "--after-cursor", mark, timeout=60).stdout
+        for line in out.splitlines():
+            entry = json.loads(line)
+            if entry.get("_UID") != str(PERSON.pw_uid) and "nova" not in str(entry.get("SYSLOG_IDENTIFIER")):
+                continue
+            words = entry.get("MESSAGE") or ""
+            if isinstance(words, list):
+                words = bytes(words).decode(errors="replace")
+            lines.append((entry.get("SYSLOG_IDENTIFIER") or entry.get("_COMM") or "?", int(entry.get("PRIORITY", 6)), words))
+        return lines
+
+
+class Watch:
+    """What must hold over a scenario: looked at before it, and after."""
+
+    def __init__(self, desktop, allow=(), new_shell=False, grows=30):
+        self.desktop, self.new_shell, self.grows = desktop, new_shell, grows
+        self.allow = [re.compile(pattern) for pattern in (*LACKS, *allow)]
+        self.mark = desktop.journal_end()
+        self.before = self.look()
+
+    def look(self):
+        shell = self.desktop.shell()
+        return {"shell": shell, "hyprland": self.desktop.hyprland, "memory": pss(shell), "files": files_open(shell),
+                "processes": collections.Counter(processes().values())}
+
+    def end(self):
+        """What does not hold, a line each, and the numbers."""
+        desktop, wrong = self.desktop, []
+        answers = []
+        for _ in range(20):
+            if desktop.ipc("shell", "ping", timeout=5) != "ok":
+                wrong.append("the shell does not answer")
+                break
+            answers.append(desktop.took * 1000)
+        slowest = sorted(answers)[-2] if len(answers) > 1 else 0
+        if slowest > 200:
+            wrong.append(f"the shell takes {slowest:.0f} ms to answer")
+        if self.before["hyprland"] not in processes():
+            wrong.append("Hyprland is gone")
+
+        def settled():
+            now = self.look()
+            left = now["processes"] - self.before["processes"]
+            grown = now["memory"] - self.before["memory"]
+            return None if left or grown > self.grows else now
+        now = wait(settled, 20, 1) or self.look()
+        if now["shell"] != self.before["shell"] and not self.new_shell:
+            wrong.append("the shell is another process than before")
+        if not now["shell"]:
+            wrong.append("no shell runs")
+        for line, count in (now["processes"] - self.before["processes"]).items():
+            if now["shell"] != self.before["shell"] and (SHELL in line or "wl-paste" in line):
+                continue
+            wrong.append(f"left running: {count} × {line[:160]}")
+        grown = now["memory"] - self.before["memory"]
+        if grown > self.grows and not self.new_shell:
+            wrong.append(f"the shell grew by {grown:.0f} MB, {self.before['memory']:.0f} to {now['memory']:.0f}")
+        files = now["files"] - self.before["files"]
+        if files > 8 and not self.new_shell:
+            wrong.append(f"the shell keeps {files} more files open than before")
+        for core in sorted(os.listdir(CORES)):
+            wrong.append(f"crashed: {core}")
+        said = collections.Counter()
+        for who, priority, words in desktop.journal(self.mark):
+            if priority <= 4 and not any(pattern.search(words) for pattern in self.allow):
+                said[f"{who}: {words.strip()[:300]}"] += 1
+        for words, count in said.most_common(25):
+            wrong.append(f"in the log{f', {count} times' if count > 1 else ''}: {words}")
+        numbers = f"shell {self.before['memory']:.0f} → {now['memory']:.0f} MB, {self.before['files']} → {now['files']} files, answers in {slowest:.0f} ms"
+        return wrong, numbers
+
+
+class Eye:
+    """ci/soak/eye.py beside a scenario."""
+
+    def __init__(self, desktop, folder):
+        self.folder = folder
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder)
+        self.process = subprocess.Popen(["python3", HERE + "/eye.py", f"{RUNTIME}/{desktop.environment['WAYLAND_DISPLAY']}", folder])
+        self.flag("keep", True)
+
+    def flag(self, name, on):
+        path = f"{self.folder}/{name}"
+        if on:
+            open(path, "w").close()
+        elif os.path.exists(path):
+            os.remove(path)
+
+    def forbid(self, on=True):
+        """While on, no frame may show the desktop."""
+        self.flag("forbid", on)
+
+    def report(self):
+        return json.loads(read(self.folder + "/eye.json") or '{"screens": {}, "seen": []}')
+
+    def close(self):
+        ended_itself = self.process.poll() is not None
+        self.process.terminate()
+        self.process.wait()
+        for name in os.listdir(self.folder):
+            if name.endswith(".ppm"):
+                path = f"{self.folder}/{name}"
+                run("magick", path, "-quality", "80", path[:-4] + ".jpg")
+                os.remove(path)
+        report = self.report()
+        report["ended"] = ended_itself
+        return report
