@@ -19,6 +19,9 @@ for stub in systemctl dbus-update-activation-environment loginctl powerprofilesc
   systemd-inhibit nmcli bluetoothctl rfkill brightnessctl ddcutil hyprctl uwsm nova-launch lspci curl; do
   printf '#!/bin/sh\nexit 0\n' >"$work/bin/$stub"
 done
+# The clipboard's watchers wait for a copy. Without a seat, as here, the real
+# one ends at once, and would be started again every second.
+printf '#!/bin/sh\nexec sleep infinity\n' >"$work/bin/wl-paste"
 chmod +x "$work/bin"/*
 
 printf 'output HEADLESS-1 resolution 1920x1080\n' >"$work/sway.conf"
