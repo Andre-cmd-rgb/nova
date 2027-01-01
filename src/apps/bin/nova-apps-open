@@ -22,7 +22,7 @@ case $1 in
     entry=${3:-}
     applications=${NOVA_APPLICATIONS:-/usr/share/applications}
     if [[ -z $entry || $entry == */* || ! -e $applications/$entry ]]; then
-      entry=$(pacman -Qlq -- "$2" | sed -nE 's|^/usr/share/applications/([^/]+\.desktop)$|\1|p' | head -n 1)
+      entry=$(pacman -Qlq -- "$2" | sed -nE 's|^/usr/share/applications/([^/]+\.desktop)$|\1|p' | sed -n 1p)
     fi
     [[ -n $entry ]] || { echo "nova-apps-open: $2 has nothing to open" >&2; exit 1; }
     exec nova-launch -- "$entry"

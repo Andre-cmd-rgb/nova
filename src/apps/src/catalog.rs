@@ -349,9 +349,11 @@ fn squeezed(text: &str) -> String {
 
 /// A package's name without what says how it was built or packed.
 fn stem(package: &str) -> String {
-    let short = ["-bin", "-fresh", "-desktop", "-gtk", "-qt", "-ui", "-client"]
-        .iter()
-        .find_map(|end| package.strip_suffix(end));
+    let short = [
+        "-bin", "-fresh", "-desktop", "-gtk", "-qt", "-ui", "-client",
+    ]
+    .iter()
+    .find_map(|end| package.strip_suffix(end));
     squeezed(short.unwrap_or(package))
 }
 
@@ -568,10 +570,7 @@ pub const POPULAR: &str = "popular";
 fn place_featured(shelf: &mut Shelf, featured: &[(String, String)]) {
     let mut taken: HashMap<&str, usize> = HashMap::new();
     for (key, id) in featured {
-        let Some(at) = id_keys(id)
-            .iter()
-            .find_map(|k| shelf.by_id.get(k).copied())
-        else {
+        let Some(at) = id_keys(id).iter().find_map(|k| shelf.by_id.get(k).copied()) else {
             continue;
         };
         let app = &mut shelf.apps[at];
@@ -878,7 +877,11 @@ mod tests {
     }
 
     fn inputs() -> Inputs {
-        let mut gimp = flathub("org.gimp.GIMP", "GNU Image Manipulation Program", "Graphics");
+        let mut gimp = flathub(
+            "org.gimp.GIMP",
+            "GNU Image Manipulation Program",
+            "Graphics",
+        );
         gimp.runtime = "org.gnome.Platform/x86_64/51".into();
         gimp.shots = vec![Shot {
             url: "https://x/a.png".into(),
@@ -972,13 +975,20 @@ mod tests {
         let mut i = inputs();
         for (id, name) in [
             ("org.libreoffice.LibreOffice", "LibreOffice"),
-            ("com.super_productivity.SuperProductivity", "Super Productivity"),
+            (
+                "com.super_productivity.SuperProductivity",
+                "Super Productivity",
+            ),
             ("org.example.Notes", "Notes"),
         ] {
             i.flathub.push(flathub(id, name, "Office"));
         }
         for (id, name, package) in [
-            ("libreoffice-startcenter.desktop", "LibreOffice", "libreoffice-fresh"),
+            (
+                "libreoffice-startcenter.desktop",
+                "LibreOffice",
+                "libreoffice-fresh",
+            ),
             ("sp.desktop", "Super Productivity", "super-productivity"),
             ("notes.desktop", "Notes", "sticky-notes"),
         ] {
@@ -1000,7 +1010,8 @@ mod tests {
     #[test]
     fn packages_the_app_lists_do_not_know_are_apps_too() {
         let mut i = inputs();
-        i.flathub.push(flathub("com.brave.Browser", "Brave", "Network"));
+        i.flathub
+            .push(flathub("com.brave.Browser", "Brave", "Network"));
         i.known = parse_known(
             "gimp prefer flathub\n\
              gimp with gimp-help gimp-gone # only what the repositories have\n\

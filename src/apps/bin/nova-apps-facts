@@ -21,7 +21,6 @@ usage() {
 for name in "${@:2}"; do
   [[ $name =~ ^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$ ]] || usage
 done
-export LC_ALL=C
 kind=$1
 shift
 
@@ -39,7 +38,7 @@ sizes() {
 case $kind in
   repo)
     if pacman -Q -- "$1" >/dev/null 2>&1; then
-      pacman -Qi -- "$1" | sizes
+      LC_ALL=C pacman -Qi -- "$1" | sizes
       exit 0
     fi
     # An extra no repository has is left out, as nova-apps-apply does.
@@ -50,7 +49,7 @@ case $kind in
     mapfile -t names < <(pacman -Sp --needed --print-format %n -- "${wanted[@]}" 2>/dev/null)
     ((${#names[@]})) || exit 1
     # A package in two repositories is listed twice: the first is taken.
-    pacman -Si -- "${names[@]}" 2>/dev/null |
+    LC_ALL=C pacman -Si -- "${names[@]}" 2>/dev/null |
       awk '/^Name / { wanted = !seen[$3]++ } wanted' | sizes
     ;;
   flathub)

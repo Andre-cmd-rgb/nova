@@ -354,9 +354,7 @@ pub fn gather(dir: &Path) -> Result<Inputs, String> {
         refs: refs.unwrap_or_default(),
         arch: arch?,
         packages,
-        featured: catalog::parse_featured(
-            &fs::read_to_string(featured_file()).unwrap_or_default(),
-        ),
+        featured: catalog::parse_featured(&fs::read_to_string(featured_file()).unwrap_or_default()),
         known: catalog::parse_known(&fs::read_to_string(packages_file()).unwrap_or_default())
             .map_err(|e| format!("{}: {e}", packages_file().display()))?,
         ..Default::default()

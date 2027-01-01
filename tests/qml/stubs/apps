@@ -1,102 +1,152 @@
-#!/bin/sh
-# The App Center's helpers, as the store's window test needs them, by the
-# name each is called by:
-#   nova-apps-catalog    a list of seven apps in brief, made in $HOME with the
-#                        page of one of them (GIMP's, whose Krita's is not
-#                        there), the list's path
-#   nova-apps-installed  $HOME/installed.json, or Firefox from Arch and foot,
-#                        part of Nova
-#   nova-apps-run        noted in $HOME/stub-calls, as `record` notes a
-#                        call; an install from Flathub then says it is
-#                        under way in status.json, and a moment later done,
-#                        with the app installed
-#   nova-apps-behind     $HOME/behind.json, or nothing behind; each call is
-#                        noted in $HOME/stub-calls, with --refresh
-#   nova-apps-autoupdate $HOME/autoupdate, or on; on or off written there,
-#                        and noted
-#   nova-apps-refresh, nova-apps-shots, nova-apps-size: nothing to say
+#!/bin/bash
+# The App Center's helpers on a made-up computer, by the name each is called
+# by; what a test wants otherwise it writes into $HOME first.
+#   nova-apps-catalog     a list of apps, with icons, and the page of each but
+#                         Krita's; or $HOME/list.json as it is
+#   nova-apps-installed   $HOME/installed.json, or Firefox, Foot, which is
+#                         Nova's, and two of Flathub's
+#   nova-apps-facts       sizes and what a sandbox lets through
+#   nova-apps-shots       pictures, drawn here
+#   nova-apps-aur         a search's answer: nothing for "nothing", a failure
+#                         for "offline"
+#   nova-apps-job         a line for each step, as the real one writes them:
+#                         Flathub's run to their end, the repositories' fail
+#                         for an old system, the set-up goes on
+#   nova-apps-autoupdate  $HOME/autoupdate, or off
+#   nova                  `nova update check --json`: $HOME/updates.json, or
+#                         two of each
+# The calls that change something, and nova-apps-open's, are noted in
+# $HOME/stub-calls.
 name=$(basename "$0")
+jobs=$XDG_RUNTIME_DIR/nova/apps/jobs
+
+note() { echo "$name $*" >>"$HOME/stub-calls"; }
+say() { mkdir -p "${jobs%/*}" && jq -nc --arg id "$1" --arg action "$2" --arg kind "$3" --arg state "$4" \
+  --argjson progress "$5" --arg text "$6" --arg error "$7" --argjson update "${8:-false}" \
+  '{$id, $action, $kind, name: $id, $state, $progress, $text, $error, $update}' >>"$jobs"; }
+
+# id|name|summary|category|colour|sources|featured|popular|spotlight|keywords
+apps='org.gimp.GIMP|GIMP|Create images and edit photographs|create|8d6e53|repo:gimp flathub:org.gimp.GIMP|1|4|3|photoshop paint
+org.inkscape.Inkscape|Inkscape|Draw freely with lines and shapes|create|3c4f76|flathub:org.inkscape.Inkscape|2|0|2|vector
+org.blender.Blender|Blender|Model, animate and render in three dimensions|create|e87d0d|repo:blender flathub:org.blender.Blender|3|0|0|3d
+org.kde.krita|Krita|Paint, sketch and draw comics|create|b0549f|flathub:org.kde.krita|0|0|1|paint
+org.libreoffice.LibreOffice|LibreOffice|Write, calculate and present|work|18a303|repo:libreoffice-fresh flathub:org.libreoffice.LibreOffice|1|3|0|office word
+md.obsidian.Obsidian|Obsidian|Notes that link to each other, in plain files|work|7c3aed|flathub:md.obsidian.Obsidian|2|0|4|notes
+com.valvesoftware.Steam|Steam|Buy, install and play games|play|1b4f72|repo:steam flathub:com.valvesoftware.Steam|1|2|0|games
+net.supertuxkart.SuperTuxKart|SuperTuxKart|Race karts with Tux and friends|play|c0392b|repo:supertuxkart|2|0|0|racing
+org.mozilla.firefox|Firefox|Browse the web fast and in private|internet|e66000|repo:firefox flathub:org.mozilla.firefox|1|1|0|browser
+com.google.Chrome|Google Chrome|The browser built by Google|internet|4285f4|aur:google-chrome|0|0|0|browser
+org.videolan.VLC|VLC|Plays almost every film and song there is, from a disk, a drive or the network|media|f58220|repo:vlc flathub:org.videolan.VLC|1|5|0|video
+foot|Foot|A fast, small terminal|utilities|607d8b|repo:foot|0|0|0|terminal'
+
+icon() { # <colour> <letter>
+  printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="3" y="3" width="58" height="58" rx="14" fill="#%s"/><path d="M3 30Q32 42 61 22V47a14 14 0 0 1-14 14H17A14 14 0 0 1 3 47z" fill="#fff" fill-opacity=".14"/><text x="32" y="44" font-family="sans-serif" font-weight="bold" font-size="34" text-anchor="middle" fill="#fff">%s</text></svg>' "$1" "$2"
+}
+
+picture() { # <colour> <width>
+  printf '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="500" viewBox="0 0 %d 500"><rect width="100%%" height="100%%" fill="#%s"/><rect x="40" y="40" width="%d" height="420" rx="12" fill="#fff"/><rect x="40" y="40" width="%d" height="36" rx="12" fill="#ddd"/><rect x="60" y="100" width="160" height="340" rx="6" fill="#eee"/><circle cx="%d" cy="270" r="110" fill="#%s"/></svg>' \
+    "$2" "$2" "$1" $(($2 - 80)) $(($2 - 80)) $(($2 / 2 + 100)) "$1"
+}
+
 case $name in
   nova-apps-catalog)
-    # What `--list` prints: the apps in brief, and the folder of the pages.
-    # Krita's page is not there, as when one cannot be read.
-    mkdir -p "$HOME/pages"
-    cat >"$HOME/pages/org.gimp.GIMP.json" <<'EOF'
-{"id":"org.gimp.GIMP","name":"GIMP","summary":"Create images and edit photographs","developer":"The GIMP team","category":"create","keywords":"photoshop paint","license":"GPL-3.0+ AND LGPL-3.0+","homepage":"https://www.gimp.org/","description":["GIMP edits pictures.","• Layers"],"shots":[{"url":"https://dl.flathub.org/media/gimp.png"}],
- "sources":[{"kind":"arch","package":"gimp","repo":"extra","version":"3.0.4-1"},{"kind":"flathub","app":"org.gimp.GIMP","ref":"app/org.gimp.GIMP/x86_64/stable","version":"3.0.4","download":100000000,"installed":300000000,"runtime":"org.gnome.Platform/x86_64/48","verified":true}],
- "featured":"create","position":0,"rank":1085,
- "runtimes":{"org.gnome.Platform/x86_64/48":{"download":300000000,"installed":900000000}}}
-EOF
-    cat >"$HOME/list.json" <<EOF
-{"format":1,"built":1,"flathub":true,"arch":true,"pages":"$HOME/pages",
- "apps":[
-  {"id":"org.gimp.GIMP","name":"GIMP","summary":"Create images and edit photographs","category":"create","keywords":"photoshop paint","page":"org.gimp.GIMP.json",
-   "sources":[{"kind":"arch","package":"gimp"},{"kind":"flathub","app":"org.gimp.GIMP"}],
-   "featured":"create","position":0,"rank":1085},
-  {"id":"org.inkscape.Inkscape","name":"Inkscape","summary":"Vector graphics editor","category":"create","page":"org.inkscape.Inkscape.json",
-   "sources":[{"kind":"flathub","app":"org.inkscape.Inkscape"}],
-   "featured":"create","position":1,"rank":1020},
-  {"id":"org.kde.krita","name":"Krita","summary":"Digital painting","category":"create","keywords":"paint","page":"org.kde.krita.json",
-   "sources":[{"kind":"flathub","app":"org.kde.krita"}],
-   "rank":40},
-  {"id":"com.google.Chrome","name":"Google Chrome","summary":"The browser built by Google","category":"internet","desktop":"google-chrome.desktop","iconName":"google-chrome","page":"com.google.Chrome.json",
-   "sources":[{"kind":"nova","package":"google-chrome"}],
-   "featured":"internet","position":0,"popular":1,"rank":1060},
-  {"id":"org.mozilla.firefox","name":"Firefox","summary":"Fast, private and safe web browser","category":"internet","desktop":"firefox.desktop","page":"org.mozilla.firefox.json",
-   "sources":[{"kind":"arch","package":"firefox","desktop":"firefox.desktop"},{"kind":"flathub","app":"org.mozilla.firefox"}],
-   "featured":"internet","position":1,"rank":1065},
-  {"id":"com.valvesoftware.Steam","name":"Steam","summary":"Launcher for the Steam software distribution service","category":"play","page":"com.valvesoftware.Steam.json",
-   "sources":[{"kind":"flathub","app":"com.valvesoftware.Steam"}],
-   "featured":"play","position":0,"popular":2,"rank":1000},
-  {"id":"foot","name":"Foot","summary":"Fast, lightweight and minimalistic Wayland terminal emulator","category":"utilities","desktop":"foot.desktop","page":"foot.json",
-   "sources":[{"kind":"arch","package":"foot","desktop":"foot.desktop"}],
-   "rank":25}
- ]}
-EOF
+    if [[ ! -f $HOME/list.json ]]; then
+      mkdir -p "$HOME/pages" "$HOME/icons"
+      while IFS='|' read -r id app _ _ colour _; do icon "$colour" "${app:0:1}" >"$HOME/icons/$id.svg"; done <<<"$apps"
+      jq -nc --arg apps "$apps" --arg home "$HOME" '
+        {flathub: true, repo: true, pages: "\($home)/pages", apps: [$apps | split("\n")[] | split("|") |
+          {id: .[0], name: .[1], summary: .[2], category: .[3], icon: "\($home)/icons/\(.[0]).svg", iconName: "",
+           desktop: "\(.[0]).desktop", keywords: .[9], page: "\(.[0]).json", shot: "https://pictures.test/\(.[4])/900",
+           sources: [.[5] | split(" ")[] | split(":") | {kind: .[0]} + (if .[0] == "flathub" then {app: .[1]} else {package: .[1]} end)],
+           featured: (.[6] | tonumber), popular: (.[7] | tonumber), spotlight: (.[8] | tonumber)}
+          | .rank = (if .featured > 0 then 1000 else 40 end)]}' >"$HOME/list.new"
+      jq -c '.apps[] | select(.id != "org.kde.krita") | . as $app | . + {
+          developer: "The \(.name) team", license: "GPL-3.0-or-later AND LGPL-3.0-or-later", homepage: "https://\(.name | ascii_downcase).test/",
+          description: ["\(.name) has been made by volunteers all over the world for more than twenty years, and is free for anybody to use, for work and for play.",
+            "• Opens what other programs save", "• Keeps your work if the power goes", "• Speaks eighty languages",
+            "New to it? The guide on its website takes an afternoon, and starts with a blank page."],
+          shots: [{url: .shot, caption: "A new picture"}, {url: (.shot | sub("900"; "700")), caption: "The tools, arranged for a small screen"}, {url: (.shot | sub("900"; "901")), caption: ""}],
+          sources: [.sources[] | . + (if .kind == "flathub" then
+              {version: "3.0.4", download: 100000000, installed: 300000000, runtime: "org.gnome.Platform/x86_64/48", runtimeDownload: 300000000, runtimeInstalled: 900000000, verified: ($app.id != "org.videolan.VLC")}
+            elif .kind == "aur" then {version: "142.0-1"}
+            else {repo: "extra", version: "3.0.4-1", with: (if .package == "vlc" then ["vlc-plugins-all"] else [] end)} end)]}' \
+        "$HOME/list.new" | while IFS= read -r page; do
+        printf '%s\n' "$page" >"$HOME/pages/$(jq -r .id <<<"$page").json"
+      done
+      mv "$HOME/list.new" "$HOME/list.json"
+    fi
     echo "$HOME/list.json"
     ;;
   nova-apps-installed)
-    if [ -f "$HOME/installed.json" ]; then
-      cat "$HOME/installed.json"
-    else
-      echo '{"flatpak":[],"runtimes":[],"pacman":{"firefox":"145.0-1","foot":"1.24.0-1"},"explicit":["firefox"],"nova":["foot"]}'
-    fi
+    [[ ! -f $HOME/installed-calls ]] || echo asked >>"$HOME/installed-calls"
+    cat "$HOME/installed.json" 2>/dev/null ||
+      echo '{"flatpak":[{"app":"org.inkscape.Inkscape","scope":"system","version":"1.4"},{"app":"md.obsidian.Obsidian","scope":"system","version":"1.8"}],"runtimes":[],"pacman":{"firefox":"145.0-1","foot":"1.24.0-1"},"leaves":["firefox"],"nova":["foot"],"helper":"paru","missing":[]}'
     ;;
-  nova-apps-run)
-    printf '%s' "$name" >>"$HOME/stub-calls"
-    for word in "$@"; do printf ' %s' "$word" >>"$HOME/stub-calls"; done
-    printf '\n' >>"$HOME/stub-calls"
-    if [ "$1 $3 $4" = "install --from flathub" ]; then
-      dir=$XDG_RUNTIME_DIR/nova/apps
-      mkdir -p "$dir"
-      now=$(date +%s)
-      printf '{"%s":{"action":"install","source":"flathub","state":"running","progress":40,"text":"Downloading","error":"","time":%s}}\n' "$2" "$now" >"$dir/status.json.part"
-      mv -f "$dir/status.json.part" "$dir/status.json"
-      (
-        sleep 1
-        printf '{"flatpak":[{"app":"%s","installation":"user","version":"3.0.4"}],"runtimes":["org.gnome.Platform/x86_64/48"],"pacman":{"firefox":"145.0-1","foot":"1.24.0-1"},"explicit":["firefox"],"nova":["foot"]}\n' "$2" >"$HOME/installed.json"
-        printf '{"%s":{"action":"install","source":"flathub","state":"done","progress":100,"text":"","error":"","time":%s}}\n' "$2" "$(date +%s)" >"$dir/status.json.part"
-        mv -f "$dir/status.json.part" "$dir/status.json"
-      ) >/dev/null 2>&1 &
-    fi
+  nova-apps-facts)
+    if [[ $1 == repo ]]; then echo '{"download":41000000,"installed":152000000}'
+    else echo '{"files":"some","network":true,"devices":false}'; fi
     ;;
-  nova-apps-size) echo "0 0" ;;
-  nova-apps-behind)
-    echo "$name${1:+ $*}" >>"$HOME/stub-calls"
-    if [ -f "$HOME/behind.json" ]; then
-      cat "$HOME/behind.json"
-    else
-      echo '{"apps":[],"unreachable":[]}'
-    fi
+  nova-apps-shots)
+    mkdir -p "$HOME/shots"
+    for url; do
+      file=$HOME/shots/$(tr -c 'a-z0-9\n' - <<<"${url#*//}").svg
+      IFS=/ read -r _ _ _ colour width <<<"$url"
+      picture "$colour" "$width" >"$file"
+      printf '%s\t%s\n' "$url" "$file"
+    done
+    ;;
+  nova-apps-aur)
+    [[ $1 == search ]] || { note "$@"; exit 0; }
+    case $2 in
+      nothing) echo '[]' ;;
+      offline) exit 1 ;;
+      *)
+        jq -nc --argjson now "$(date +%s)" '[
+          {package: "gimp-git", version: "3.1.r120-1", summary: "GNU Image Manipulation Program, as its makers have it today", votes: 84, updated: ($now - 400000), outdated: false, orphaned: false},
+          {package: "firefox", version: "1-1", summary: "", votes: 1, updated: ($now - 40), outdated: false, orphaned: false},
+          {package: "paint-old", version: "0.9-3", summary: "A program to paint with", votes: 3, updated: ($now - 90000000), outdated: true, orphaned: true}]'
+        ;;
+    esac
+    ;;
+  nova-apps-job)
+    note "$@"
+    case $1 in
+      setup) say setup setup setup running 30 "Downloading" "" ;;
+      cancel) say "$2" install flathub cancelled -1 "" "" ;;
+      *)
+        if [[ $4 == repo && $1 != remove ]]; then
+          say "$2" "$1" repo failed -1 "" "This computer is behind its package lists. Update the system first, then try again." true
+          exit 0
+        fi
+        say "$2" "$1" "$4" running 40 "Downloading" ""
+        while [[ -f $HOME/hold ]]; do sleep 0.05; done
+        now=$("$(dirname "$0")/nova-apps-installed")
+        case $1 in
+          install) jq -c --arg app "$5" '.flatpak += [{$app, scope: "system", version: "3.0.4"}]' <<<"$now" ;;
+          remove) jq -c --arg app "$5" '.flatpak |= map(select(.app != $app)) | del(.pacman[$app])' <<<"$now" ;;
+          *) printf '%s\n' "$now" ;;
+        esac >"$HOME/installed.new"
+        mv "$HOME/installed.new" "$HOME/installed.json"
+        say "$2" "$1" "$4" "done" 100 "" ""
+        ;;
+    esac
     ;;
   nova-apps-autoupdate)
-    if [ $# -eq 0 ]; then
-      cat "$HOME/autoupdate" 2>/dev/null || echo on
-    else
-      echo "$name $*" >>"$HOME/stub-calls"
+    if (($#)); then
+      note "$@"
       echo "$1" >"$HOME/autoupdate"
-    fi
+    else cat "$HOME/autoupdate" 2>/dev/null || echo off; fi
     ;;
-  *) ;;
+  nova-apps-open) note "$@" ;;
+  nova)
+    [[ $* != *--refresh* ]] || note "$@"
+    cat "$HOME/updates.json" 2>/dev/null || echo '{"error":null,"updates":[
+      {"name":"firefox","old":"145.0-1","new":"146.0-1","size":70000000,"kind":"app"},
+      {"name":"foot","old":"1.24.0-1","new":"1.25.0-1","size":300000,"kind":"app"},
+      {"name":"linux-cachyos","old":"7.4.0-5","new":"7.4.0-6","size":150000000,"kind":"system"},
+      {"name":"mesa","old":"26.3.1-1","new":"26.3.2-1","size":12000000,"kind":"system"},
+      {"name":"Inkscape","old":"1.4","new":"1.4.2","size":110000000,"kind":"flatpak"},
+      {"name":"Obsidian","old":"1.8","new":"1.8","size":92000000,"kind":"flatpak"},
+      {"name":"Freedesktop Platform","old":"25.08","new":"25.08","size":40000000,"kind":"flatpak"}]}'
+    ;;
 esac
-exit 0
