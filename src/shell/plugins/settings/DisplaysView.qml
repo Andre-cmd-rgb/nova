@@ -142,7 +142,8 @@ Column {
 
   Caption {
     width: parent.width
-    visible: root.displays.length === 0
+    // Not where they could not be read, which the page says.
+    visible: root.info.displays !== undefined && root.displays.length === 0
     text: "No displays found"
   }
 
@@ -165,6 +166,12 @@ Column {
         still = name === "" ? null : Model.fit(root.boxes, width, height, name)
         held = name
         landing = null
+      }
+
+      // Unplugged with the hand on it.
+      Connections {
+        target: root
+        function onBoxesChanged() { if (!root.boxes.some(one => one.name === desk.held)) desk.hold("") }
       }
 
       width: parent.width
