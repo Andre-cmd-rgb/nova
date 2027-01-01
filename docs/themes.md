@@ -1,6 +1,6 @@
 # Themes
 
-One theme colours everything: the bar, the menu, the lock screen, the terminal, your apps, your browser and your editor.
+One theme colours everything: the bar, the menu, the lock screen, the terminal, your apps, Firefox, VS Code and Zed.
 
 <img src="images/themes.jpg" alt="Settings at Appearance in four themes: Adaptive, Tokyo Night, Catppuccin Latte and Gruvbox" width="100%">
 
