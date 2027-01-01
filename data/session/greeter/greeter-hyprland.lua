@@ -15,6 +15,13 @@ hl.monitor({
   position = "auto",
   scale = "auto",
 })
+-- At the scale and the rate the session gives it: neither the size of things
+-- nor the display's mode changes as one logs in. Without that the login screen
+-- still starts.
+pcall(function()
+  package.path = "/usr/share/nova/?.lua;" .. package.path
+  require("default.hypr.displays").settle()
+end)
 
 hl.config({
   general = {
