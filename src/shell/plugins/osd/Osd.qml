@@ -30,7 +30,8 @@ Item {
     words: wordsRun.advanceWidth,
     gap: card.gap,
     bar: card.barLength,
-    wordsMax: card.wordsMax
+    // No wider than the screen.
+    wordsMax: Math.min(card.wordsMax, (window.screen ? window.screen.width : Infinity) - 2 * Style.gapsOut - card.inset.left - card.inset.right - card.inkMax - card.gap)
   })
 
   // A request as Face.parse takes it, as JSON; one that is not is dropped.
