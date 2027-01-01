@@ -6,6 +6,7 @@ import time
 from desktop import NAME, PERSON, run
 
 from . import check_screens, close_all, open_each, panels, plug, scenario, unplug
+from .failures import RELAUNCH, kill_shell
 from .screens import GONE
 
 HOME = PERSON.pw_dir
@@ -97,9 +98,13 @@ def small_disk(desk):
     run("chown", "-R", f"{NAME}:{NAME}", HOME)
 
 
+def fill():
+    run("dd", "if=/dev/zero", f"of={HOME}/full", "bs=64k", user=PERSON.pw_uid)
+
+
 def full_disk(desk):
     small_disk(desk)
-    run("dd", "if=/dev/zero", f"of={HOME}/full", "bs=64k")
+    fill()
 
 
 def read_only(desk):
@@ -126,12 +131,50 @@ def full(desk, trial):
     desk.person("pkill", "-x", "wl-copy")
 
 
+@scenario("a disk that fills up, and a shell that starts on it", new_shell=True, allow=NO_SPACE + RELAUNCH, login={"home": False}, prepare=small_disk, restore=own_disk)
+def fills(desk, trial):
+    looked_so = desk.person("nova-theme", "current").stdout
+    fill()
+    desk.person("nova-theme", "set", "nord", timeout=60)
+    time.sleep(2)
+    trial.picture(desk, "another-theme")
+    kill_shell(desk, trial)
+    time.sleep(3)
+    trial.picture(desk, "after")
+    trial.note(f"the theme was {looked_so.strip()}, and is {desk.person('nova-theme', 'current').stdout.strip()}")
+    open_each(desk)
+    os.remove(HOME + "/full")
+    done = desk.person("nova-theme", "set", "catppuccin", timeout=60)
+    trial.check(done.returncode == 0, "no theme can be set once there is room again: " + done.stderr.strip()[-200:])
+
+
 @scenario("a login with a home that cannot be written", allow=NO_SPACE, login={"home": False}, prepare=read_only, restore=own_disk, grows=100)
 def readonly(desk, trial):
     open_each(desk, trial)
     time.sleep(1)
     trial.picture(desk, "desktop")
     close_all(desk)
+
+
+def letters(desk):
+    """A menu of plain words, as pixels, without the bar and its clock."""
+    shot = "/tmp/soak-letters.ppm"
+    desk.ipc("shell", "summon", "nova.menu", '{"menu":"system"}')
+    time.sleep(1.5)
+    desk.person("grim", "-g", "0,100 1024x600", "-t", "ppm", shot)
+    desk.ipc("shell", "hide", "nova.menu")
+    with open(shot, "rb") as file:
+        return file.read()
+
+
+ENGLISH = []
+
+
+@scenario("in English")
+def english(desk, trial):
+    ENGLISH.append(letters(desk))
+    fonts = {lang: desk.person("fc-match", "monospace", "family", env={"FC_LANG": lang}).stdout.strip() for lang in ("en", "ru", "ar", "he", "hi", "th", "ja", "ko", "zh-cn")}
+    trial.note(f"monospace, by language: {fonts}")
 
 
 @scenario("in German", login={"LANG": "de_DE.UTF-8"}, grows=100)
@@ -141,6 +184,9 @@ def german(desk, trial):
 
 @scenario("in Arabic", login={"LANG": "ar_EG.UTF-8"}, grows=100)
 def arabic(desk, trial):
+    if ENGLISH:
+        other = sum(abs(one - two) > 60 for one, two in zip(ENGLISH[0], letters(desk)))
+        trial.check(other < 2000, f"the same words look another way than in English: {other} of the pixels' colours differ")
     open_each(desk, trial)
 
 

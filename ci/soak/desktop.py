@@ -179,6 +179,9 @@ class Desktop:
     def fresh_home(self):
         shutil.rmtree(PERSON.pw_dir, ignore_errors=True)
         shutil.copytree("/etc/skel", PERSON.pw_dir, symlinks=True)
+        # Nova's welcome, which would cover everything, has been seen.
+        os.makedirs(PERSON.pw_dir + "/.local/state/nova")
+        open(PERSON.pw_dir + "/.local/state/nova/welcomed", "w").close()
         run("chown", "-R", f"{NAME}:{NAME}", PERSON.pw_dir)
         os.chmod(PERSON.pw_dir, 0o700)
 
