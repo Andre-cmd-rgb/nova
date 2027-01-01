@@ -64,7 +64,8 @@ BarWidget {
 
     onExited: code => {
       if (!item) return
-      tray.deaf = Object.assign({}, tray.deaf, { [tray.nameIn(item)]: code === 1 })
+      // One that could not be asked, as it hung, is asked at the next click.
+      if (code !== 2) tray.deaf = Object.assign({}, tray.deaf, { [tray.nameIn(item)]: code === 1 })
       if (code === 2) item.activate()
       else if (code === 1 && at) tray.openMenu(item, at)
     }

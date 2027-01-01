@@ -161,8 +161,8 @@ ShellRoot {
     told = []
     click(tile("discord"))
     waiter.when(() => told.length > 0, "a click reaches the app", () => {
-      click(tile("discord"))
-      same([told, widget.menuOpen], [[["discord", "activate"], ["discord", "activate"]], false], "a click is too, and opens no menu")
+      same([told, widget.menuOpen], [[["discord", "activate"]], false], "a click is too, and opens no menu")
+      same(widget.deaf, {}, "  and one that could not be asked what it does with a click is asked again the next time")
       menus()
     })
   }
