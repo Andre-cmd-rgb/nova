@@ -16,6 +16,7 @@ Before=shutdown.target
 Type=oneshot
 RemainAfterExit=yes
 Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
+TimeoutStartSec=90s
 # It waits for the shell, which starts after the session's units.
 ExecStart=/usr/lib/nova/bin/nova-welcome first
 
