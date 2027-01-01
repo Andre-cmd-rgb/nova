@@ -42,12 +42,15 @@ case $1 in
     [[ -z $behind ]] || die "update the system first: newer versions are out."
     for helper in paru yay; do
       command -v "$helper" >/dev/null || continue
+      # paru shows the recipe by itself; yay asks whether to, and Enter is no.
+      show=()
+      [[ $helper != yay ]] || show=(--diffmenu --answerdiff All)
       # Through with it, a line among the jobs (nova-apps-job) has the App
       # Center look at what is installed.
       # shellcheck disable=SC2016 # the terminal's bash expands it
       exec nova-launch-tui --app-id=org.nova.aur bash -c \
-        '"$1" -S -- "$2"; echo "{\"id\":\"aur $2\",\"state\":\"done\"}" >>"$3"; echo; read -rsn1 -p "Press any key to close."' \
-        aur "$helper" "$2" "$XDG_RUNTIME_DIR/nova/apps/jobs"
+        '"${@:3}" -S -- "$1"; echo "{\"id\":\"aur $1\",\"state\":\"done\"}" >>"$2"; echo; read -rsn1 -p "Press any key to close."' \
+        aur "$2" "$XDG_RUNTIME_DIR/nova/apps/jobs" "$helper" "${show[@]}"
     done
     die "there is no paru and no yay."
     ;;

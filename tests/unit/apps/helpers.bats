@@ -119,11 +119,7 @@ stub() { # name body
 
 @test "the AUR: built by the user's own helper, in a terminal, and the App Center hears of it" {
   stub nova-launch-tui 'shift; "$@" </dev/null'
-  for helper in yay paru; do
-    # A paru of this computer's own is not the test's.
-    [[ $helper == yay ]] || command -v paru >/dev/null || continue
-    stub "$helper" 'echo "helper $*" >>"$CALLS"'
-  done
+  stub paru 'echo "paru $*" >>"$CALLS"'
   export XDG_RUNTIME_DIR=$SCRATCH/run
   mkdir -p "$XDG_RUNTIME_DIR/nova/apps"
   # Never into a system that is behind its package lists.
@@ -133,10 +129,21 @@ stub() { # name body
   [ ! -s "$CALLS" ]
   stub pacman 'echo "linux 7.2-1 -> 7.3-1 [ignored]"'
   run nova-apps-aur install google-chrome
-  grep -qx 'helper -S -- google-chrome' "$CALLS"
+  grep -qx 'paru -S -- google-chrome' "$CALLS"
   [ "$(jq -r .state "$XDG_RUNTIME_DIR/nova/apps/jobs")" = done ]
   run nova-apps-aur install '--root=/'
   [ "$status" -eq 2 ]
+}
+
+@test "the AUR: yay shows the recipe too, without being asked" {
+  ! command -v paru >/dev/null || skip "this computer has a paru, which comes first"
+  stub nova-launch-tui 'shift; "$@" </dev/null'
+  stub pacman ''
+  stub yay 'echo "yay $*" >>"$CALLS"'
+  export XDG_RUNTIME_DIR=$SCRATCH/run
+  mkdir -p "$XDG_RUNTIME_DIR/nova/apps"
+  run nova-apps-aur install google-chrome
+  grep -qx 'yay --diffmenu --answerdiff All -S -- google-chrome' "$CALLS"
 }
 
 @test "open: Flatpak starts its own, a package by the entry it has" {
