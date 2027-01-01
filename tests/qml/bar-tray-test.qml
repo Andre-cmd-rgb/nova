@@ -156,6 +156,9 @@ ShellRoot {
     input.mouseWheel(tile("zoom"), 5, 5, 0, -120)
     same(told, [["steam", "middle"], ["zoom", "scroll", -120, false]], "a middle click and the wheel are the app's")
     told = []
+    for (let i = 0; i < 10; i++) input.mouseWheel(tile("zoom"), 5, 5, 0, 15)
+    same(told, [["zoom", "scroll", 120, false]], "a touchpad's many small turns are a step for each notch")
+    told = []
     click(tile("discord"))
     waiter.when(() => told.length > 0, "a click reaches the app", () => {
       click(tile("discord"))

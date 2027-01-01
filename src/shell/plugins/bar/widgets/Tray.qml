@@ -161,12 +161,23 @@ BarWidget {
         Item {
           anchors.fill: parent
 
+          // In whole notches, as an app takes each turn for a step and a
+          // touchpad's are many and small.
           WheelHandler {
+            property real down: 0
+            property real across: 0
+
+            function turned(carried, delta, sideways) {
+              const turn = Util.wheelSteps(carried, delta)
+              if (turn.steps !== 0) tile.modelData.scroll(turn.steps * 120, sideways)
+              return turn.remainder
+            }
+
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             orientation: Qt.Vertical | Qt.Horizontal
             onWheel: wheel => {
-              if (wheel.angleDelta.y !== 0) tile.modelData.scroll(wheel.angleDelta.y, false)
-              if (wheel.angleDelta.x !== 0) tile.modelData.scroll(wheel.angleDelta.x, true)
+              down = turned(down, wheel.angleDelta.y, false)
+              across = turned(across, wheel.angleDelta.x, true)
             }
           }
         }
