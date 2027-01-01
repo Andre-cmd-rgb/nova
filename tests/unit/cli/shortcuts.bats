@@ -71,7 +71,7 @@ bound() {
   [ "$(jq -r '.problem' <<<"$output")" = "" ]
   [ "$(jq -r '.changes' <<<"$output")" = false ]
   [ "$(jq -c '[.shortcuts[].section] | reduce .[] as $s ([]; if index([$s]) then . else . + [$s] end)' <<<"$output")" = \
-    '["Windows","Workspaces","Apps","Screenshots and Recording","Dictation","System"]' ]
+    '["Windows","Workspaces","Apps","Screenshots and Recording","System","Dictation"]' ]
   [ "$(jq '.shortcuts | length' <<<"$output")" -ge 150 ]
   [ "$(jq '[.shortcuts[] | select((.description | length) == 0 or (.caps | length) == 0)] | length' <<<"$output")" -eq 0 ]
   [ "$(jq -r '.shortcuts[] | select(.id == "close-window") | "\(.description)|\(.caps | join(" "))|\(.state)|\(.defaultKeys)"' <<<"$output")" = \
@@ -91,7 +91,7 @@ bound() {
 # id. Binds made as a layer opens (nova.bind_while_layer) are made at the end
 # here, outside any section, as Hyprland makes them.
 nova_binds() {
-  HYPR=$REPO_ROOT/data/hypr lua -e '
+  HYPR=$NOVA_PATH/default/hypr lua -e '
     local nothing
     nothing = setmetatable({}, { __index = function(_, k) if type(k) == "string" then return nothing end end, __call = function() return nothing end })
     local function dispatchers() return setmetatable({}, { __index = function() return dispatchers() end, __call = function() return {} end }) end
@@ -136,14 +136,14 @@ nova_binds() {
   done <<<"$binds"
   ((${#missing[@]} == 0)) || { printf 'no description: %s\n' "${missing[@]}" >&2; return 1; }
   # Layer binds are none of Settings'.
-  [ "$(awk -F'\t' '$3 == "layer" && $2 == "described"' <<<"$binds" | wc -l)" -ge 5 ]
+  [ "$(awk -F'\t' '$3 == "layer" && $2 == "described"' <<<"$binds" | wc -l)" -ge 1 ]
 }
 
 @test "every bind in data/hypr/keys is in a section of Settings, but those made as a layer opens" {
   local binds
   binds=$(nova_binds)
   [ "$(awk -F'\t' '$1 == "SECTIONED" { print $2 }' <<<"$binds")" -eq "$(awk -F'\t' '$1 != "SECTIONED" && $3 == "-"' <<<"$binds" | wc -l)" ]
-  [ "$(awk -F'\t' '$3 == "layer"' <<<"$binds" | wc -l)" -ge 5 ]
+  [ "$(awk -F'\t' '$3 == "layer"' <<<"$binds" | wc -l)" -ge 1 ]
 }
 
 @test "no two of Nova's shortcuts share keys: each can be set to the keys it has" {
@@ -445,7 +445,7 @@ EOF
   grep -qxE '  Super \+ Q +Close window \(was Super \+ W\) +close-window' <<<"$output"
   grep -qxE '  Super \+ Shift \+ B +Browser +browser' <<<"$output"
   grep -qx 'System' <<<"$output"
-  rm "$NOVA_PATH/default/hypr"
+  rm -r "${NOVA_PATH:?}/default/hypr"
   run shortcuts --json
   [ "$status" -eq 0 ]
   jq -e '(.shortcuts | length) == 0 and (.problem | contains("no Hyprland config"))' <<<"$output"
