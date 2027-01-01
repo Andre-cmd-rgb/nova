@@ -439,10 +439,12 @@ alone() {
 # The boot menu, on the disk at once. Around each pacman run a service writes
 # it anew, with the snapshots in it, to the boot partition, a FAT: if the power
 # goes before that has reached the disk, the computer does not start again.
+# On a FAT sync -f alone leaves it in the disk's own memory, and the menu's
+# file empty; the sync of a folder has the disk empty that too.
 boot_written() {
   local folder
   for folder in /boot /efi /boot/efi; do
-    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || sync -f "$folder" || true
+    [[ $(stat -f -c %T "$folder" 2>/dev/null) != msdos ]] || { sync -f "$folder" && sync "$folder"; } || true
   done
 }
 
@@ -450,10 +452,11 @@ boot_written() {
 # A plain sync would wait for every stick and network drive too.
 settled() {
   local i
-  for ((i = 0; i < 60; i++)); do
+  for ((i = 0; i < 600; i++)); do
     pgrep -f '/limine-snapper-syn[c]' >/dev/null || break
-    sleep 1 || true
+    sleep 0.1 || true
   done
+  boot_written # first: it is quick, and everything else is not
   sync -f / /var || true
   boot_written
 }

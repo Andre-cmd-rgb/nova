@@ -28,13 +28,13 @@ written_out=$REPO_ROOT/src/cli/bin/nova-written-out
   stub work 'sleep 1; echo "$* is done" >>"$CALLS"; exit 7'
   run "$written_out" work "two words"
   [ "$status" -eq 7 ]
-  [ "$(head -n 1 "$CALLS")" = 'sync -f /boot' ]
+  [ "$(head -n 2 "$CALLS")" = $'sync -f /boot\nsync /boot' ]
   # One more of the boot menu may be under way as the command ends.
-  [ "$(tail -n 3 "$CALLS")" = $'the menu is written\nsync -f / /var\nsync -f /boot' ]
+  [ "$(tail -n 6 "$CALLS")" = $'the menu is written\nsync -f /boot\nsync /boot\nsync -f / /var\nsync -f /boot\nsync /boot' ]
 }
 
 @test "a script reads it in, and names the folders it changed besides" {
   run bash -euc "source '$written_out'; [[ ! -e \$CALLS ]]; : >\"\$SCRATCH/menu\"; settled /home"
   [ "$status" -eq 0 ]
-  [ "$(cat "$CALLS")" = $'the menu is written\nsync -f / /var /home\nsync -f /boot' ]
+  [ "$(cat "$CALLS")" = $'the menu is written\nsync -f /boot\nsync /boot\nsync -f / /var /home\nsync -f /boot\nsync /boot' ]
 }
