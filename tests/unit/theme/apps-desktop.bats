@@ -75,6 +75,37 @@ fake_icons() {
   [ "$(nova-home list | sort)" = "$(printf 'added %s\n' "$HOME/.config/dconf/nova" "$HOME/.config/ghostty/config" "$HOME/.config/gtk-4.0/gtk.css")" ]
 }
 
+@test "with Nova gone, the home is as it was to the last file" {
+  export NOVA_GTK_THEMES=$SCRATCH/themes DCONF_PROFILE=/nova/
+  mkdir -p "$NOVA_GTK_THEMES"/adw-gtk3{,-dark}/gtk-{3,4}.0
+  touch "$NOVA_GTK_THEMES"/adw-gtk3{,-dark}/gtk-{3,4}.0/gtk.css
+  write_file "$HOME/.config/gtk-4.0/gtk.css" 'window { color: red; }' # with no line's end
+  write_file "$HOME/.config/gtk-3.0/settings.ini" $'[Settings]\ngtk-theme-name=Breeze\n'
+  write_file "$HOME/.config/kdeglobals" $'[General]\nColorScheme=BreezeLight\n'
+  write_file "$HOME/.config/konsolerc" $'[Desktop Entry]\nDefaultProfile=Mine.profile\n'
+  write_file "$HOME/.config/foot/foot.ini" $'[main]\nfont=Hack:size=12\n'
+  write_file "$HOME/.config/ghostty/config" ''
+  # A dotfile manager's link, one to nothing, and a file nobody is to write.
+  write_file "$HOME/dotfiles/kitty.conf" $'font_size 14\n'
+  mkdir -p "$HOME/.config/kitty" "$HOME/.local/share/flatpak/repo"
+  ln -s ../../dotfiles/kitty.conf "$HOME/.config/kitty/kitty.conf"
+  ln -s ../gone "$HOME/.config/alacritty"
+  write_file "$HOME/.alacritty.toml" $'[window]\nopacity = 1\n'
+  chmod 444 "$HOME/.alacritty.toml"
+  everything() { find "$HOME" -mindepth 1 -path "$state" -prune -o -printf '%P %y %m %l\n' -type f -exec cksum {} +; }
+  everything | sort >"$SCRATCH/before"
+  local palette
+  for palette in tokyo-night catppuccin-latte; do
+    render "$palette"
+    apply
+  done
+  grep -qF "$live" "$HOME/.config/kitty/kitty.conf"
+  grep -qF "$live" "$HOME/.alacritty.toml"
+  fails grep -qF "$live" "$HOME/dotfiles/kitty.conf"
+  nova-home restore
+  everything | sort | diff "$SCRATCH/before" -
+}
+
 @test "GTK's settings are left alone outside Nova's own database" {
   render tokyo-night
   env -u DCONF_PROFILE "$desktop/gtk" "$theme"
