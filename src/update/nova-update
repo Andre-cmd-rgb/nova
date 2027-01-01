@@ -1,0 +1,80 @@
+#!/bin/bash
+
+# nova:summary=Update the computer: Nova, CachyOS and the apps
+# nova:args=[check | run]
+
+# In a terminal: what waits, the password, how far it is, and how it went.
+# `nova update check` only looks, and `nova update run` is for programs.
+
+set -euo pipefail
+
+(($# == 0)) || { echo "Usage: nova update [check | run]" >&2; exit 2; }
+
+bold='' dim='' accent='' bad='' off='' live=false
+if [[ -t 1 ]]; then
+  live=true
+  if [[ -z ${NO_COLOR:-} ]]; then bold=$'\e[1m' dim=$'\e[2m' accent=$'\e[34m' bad=$'\e[31m' off=$'\e[0m'; fi
+fi
+
+# One line, drawn over itself.
+bar() { # percent text
+  local width filled done rest text=$2
+  $live || { echo "$text"; return; }
+  width=$(tput cols 2>/dev/null) || width=80
+  filled=$(($1 * 24 / 100))
+  printf -v done '%*s' "$filled" ''
+  printf -v rest '%*s' $((24 - filled)) ''
+  ((${#text} <= width - 34)) || text=${text:0:width > 40 ? width - 35 : 5}…
+  printf '\r\e[K  %s%s%s%s%s %3d %%  %s' "$accent" "${done// /━}" "$off$dim" "${rest// /━}" "$off" "$1" "$text"
+}
+clear_line() { ! $live || printf '\r\e[K'; }
+
+if ! systemctl --quiet is-active nova-update.service; then
+  ! $live || printf '%sLooking for updates…%s' "$dim" "$off"
+  nova-update-check --json --refresh >/dev/null || true
+  clear_line
+  nova-update-check
+  waiting=$(nova-update-check --json | jq 'if .error then -1 else [.updates[] | select(.kind != "aur")] | length end')
+  ((waiting >= 0)) || exit 1
+  if ((waiting)); then echo; fi
+else
+  waiting=1
+fi
+
+status=0
+if ((waiting)); then
+  trap 'printf "\n%s\n" "The update goes on without this window. nova update shows it again."; exit 130' INT
+  last='' phase=failed text='The update stopped.'
+  while IFS= read -r line; do
+    last=$line
+    IFS=$'\t' read -r phase percent text < <(jq -r '[.phase, .percent, .text] | @tsv' <<<"$line")
+    case $phase in
+      done | failed | cancelled) break ;;
+      password) echo "$text" ;;
+      *) bar "$percent" "$text" ;;
+    esac
+  done < <(nova-update-run --json-progress)
+  clear_line
+  trap - INT
+  if [[ $phase == done ]]; then
+    printf '%s%s%s\n' "$bold" "$text" "$off"
+  else
+    status=1
+    printf '%s%s%s\n' "$bad" "$text" "$off"
+  fi
+  jq -r '(.detail, .back | select(. != "")),
+    (if .pacnew != [] then "New settings to compare with yours (sudo pacdiff): \(.pacnew | join(", "))" else empty end)' <<<"$last"
+  nova-update-check --offline
+fi
+
+# The AUR's are built here, by the person's own helper: nobody checks them.
+if ((status == 0)) && $live && [[ -t 0 ]] && nova-update-check --json | jq -e 'any(.updates[]; .kind == "aur")' >/dev/null; then
+  for helper in paru yay; do
+    command -v "$helper" >/dev/null || continue
+    echo
+    read -r -p "Update the AUR's packages too, with $helper? Nobody checks them but you. [y/N] " answer || answer=''
+    [[ $answer != [yY]* ]] || "$helper" -Sua || status=$?
+    break
+  done
+fi
+exit "$status"

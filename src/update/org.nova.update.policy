@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- A full system update and nothing else: the helper takes no arguments. -->
+<policyconfig>
+  <vendor>Nova</vendor>
+  <action id="org.nova.update">
+    <description>Update the computer</description>
+    <message>Authentication is required to install the updates</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nova/nova-update-system</annotate>
+  </action>
+</policyconfig>

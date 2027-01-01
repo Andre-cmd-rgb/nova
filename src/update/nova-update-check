@@ -1,0 +1,229 @@
+#!/bin/bash
+
+# nova:summary=List the updates waiting, without installing any
+# nova:args=[--json] [--refresh]
+
+# What `nova update` would install: CachyOS's packages, Flatpak's and the
+# AUR's. It needs no password: the package lists are fetched into a copy of its
+# own, as checkupdates does, for new lists without an upgrade would make the
+# next `pacman -S` a partial one.
+#
+# The answer stays in ~/.local/state/nova/updates.json, which the bar watches.
+# It holds for an hour (an error for a minute); once packages changed they are
+# counted again, from the lists that are here. --refresh asks anew.
+
+# For Nova's own units:
+#   --background  nothing on a metered connection, on battery under 30 %, or
+#                 within eleven hours of the last look
+#   --offline     count again, without the network
+
+set -euo pipefail
+export LC_ALL=C.UTF-8
+
+json=false refresh=false background=false offline=false
+for word; do
+  case $word in
+    --json) json=true ;;
+    --refresh) refresh=true ;;
+    --background) background=true ;;
+    --offline) offline=true ;;
+    *) echo "Usage: nova update check [--json] [--refresh]" >&2; exit 2 ;;
+  esac
+done
+
+state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
+out=$state/updates.json
+lists=$state/pacman
+real=$(pacman-conf DBPath)
+real=${real%/}
+root=$(pacman-conf RootDir)
+
+# ---- the answer, for a person
+
+print() {
+  local width=${COLUMNS:-} bold='' dim='' off='' label text
+  [[ -n $width ]] || width=$(tput cols 2>/dev/null) || width=80
+  if [[ -t 1 && -z ${NO_COLOR:-} ]]; then bold=$'\e[1m' dim=$'\e[2m' off=$'\e[0m'; fi
+  while IFS=$'\t' read -r label text; do
+    case $label in
+      '') printf '\n' ;;
+      =) printf '%s%s%s\n' "$bold" "$text" "$off" ;;
+      *)
+        # Long lists continue under their own first word.
+        fold -s -w $((width > 50 ? width - 12 : 40)) <<<"$text" | while IFS= read -r text; do
+          printf '  %s%-8s%s %s\n' "$dim" "$label" "$off" "$text"
+          label=''
+        done
+        ;;
+    esac
+  done < <(jq -r '
+    def size: if . >= 1e9 then "\(. / 1e8 | round / 10) GB" elif . >= 1e6 then "\(. / 1e6 | round) MB" else "\(. / 1e3 | ceil) kB" end;
+    def row($kind; $label; f): [.updates[] | select(.kind == $kind) | f] | unique | select(length > 0) | "\($label)\t\(join(", "))";
+    def change: "\(.name) \(if .old == "" or .old == .new then .new else "\(.old) → \(.new)" end)";
+    def named($n): if length > $n + 2 then .[:$n] + ["and \(length - $n) more"] else . end;
+    (.updates | length) as $n |
+    (if .error then "=\t\(.error)" else empty end),
+    (if $n > 0 then "=\t\($n) update\(if $n == 1 then "" else "s" end)\(if .download > 0 then ", \(.download | size) to download" else "" end)"
+     elif .error then empty else "=\tEverything is up to date." end),
+    row("nova"; "Nova"; change), row("app"; "Apps"; change),
+    ([.updates[] | select(.kind == "system") | .name] | select(length > 0) | "System\t\(named(24) | join(", "))"),
+    row("flatpak"; "Flatpak"; .name), row("aur"; "AUR"; change),
+    (if .restart then "\t", "Then\tThe computer needs a restart." else empty end),
+    (if .news != [] then "\t" else empty end), (.news[] | "News\t\(.title)", "News\t\(.url)")
+  ' "$out")
+}
+
+serve() {
+  if $json; then cat "$out"; elif ! $background && ! $offline; then print; fi
+  exit 0
+}
+
+# ---- whether to look at all
+
+mkdir -p "$state"
+exec 9>"$state/updates.lock"
+flock 9 # a second one waits, and finds the first one's answer
+
+checked=$(jq -r 'select(.error == null) | .checked' "$out" 2>/dev/null) || checked=''
+age=$((EPOCHSECONDS - ${checked:-0}))
+((age >= 0)) || age=$EPOCHSECONDS
+
+if $background; then
+  ((age > 11 * 3600)) || exit 0
+  battery=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true
+  systemd-ac-power || ((${battery:-100} >= 30)) || exit 0
+  # After a sleep or a login the network takes a moment.
+  nm-online -q -t 60 2>/dev/null || exit 0
+  metered=$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager Metered 2>/dev/null) || metered=''
+  [[ $metered != 'u 1' && $metered != 'u 3' ]] || exit 0 # yes, and a guessed yes
+elif $offline; then
+  [[ -s $out && -d $lists/sync ]] || exit 0
+elif ! $refresh; then
+  [[ $out -ot $real/local ]] || ((age >= 3600 && EPOCHSECONDS - $(stat -c %Y "$out") >= 60)) || serve
+  ((age >= 3600)) || offline=true
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+touch plan flatpak flatpak.old aur news
+
+# ---- CachyOS's packages
+
+packages() {
+  if ! $offline; then
+    mkdir -p "$lists"
+    ln -sfn "$real/local" "$lists/local"
+    rm -f "$lists/db.lck"
+    timeout 120 fakeroot -- pacman -Sy --disable-sandbox-filesystem --dbpath "$lists" --logfile /dev/null &>sync.log ||
+      echo "The package servers did not answer." >error
+  fi
+  # As the upgrade would go: with what replaces a package and what is new.
+  # The size is what is still to be downloaded.
+  if pacman -Su --print --print-format '= %r %n %v %s' --noconfirm --dbpath "$lists" >plan.out 2>&1; then
+    grep '^= ' plan.out >plan || true
+    return 0
+  fi
+  LC_ALL=C pacman -Qu --dbpath "$lists" 2>/dev/null | awk '!/\[/ { print "= -", $1, $4, 0 }' >plan || true
+  [[ ! -s error ]] || return 0
+  sed -nE 's/^:: (.*(conflict|breaks|unable to).*)/These updates do not fit together yet: \1./p' plan.out | sed -n '$p' >error
+  [[ -s error ]] || sed -n 's/^error: /pacman stopped: /p' plan.out | sed -n 1p >error
+}
+
+# The installed packages with an app in the menus, of those in the plan.
+apps() {
+  local name old new files=()
+  while read -r _ _ name new _; do
+    old=$(awk -v name="$name" '$1 == name { print $2 }' installed)
+    [[ -z $old || ! -f $real/local/$name-$old/files ]] || files+=("$real/local/$name-$old/files")
+  done <plan
+  ((${#files[@]})) || return 0
+  grep -HoE '^usr/share/applications/[^/]+\.desktop$' -- "${files[@]}" | while IFS=: read -r old name; do
+    grep -qsE '^(NoDisplay|Hidden|Terminal)=true' -- "$root/$name" || { old=${old%/files}; old=${old##*/}; old=${old%-*}; echo "${old%-*}"; }
+  done || true
+}
+
+# ---- Flatpak's, the AUR's, and Arch's news
+
+flatpaks() {
+  local how=()
+  command -v flatpak >/dev/null || return 0
+  ! $offline || how=(--cached)
+  timeout 60 flatpak remote-ls --updates "${how[@]}" --columns=application,name,version,download-size >flatpak 2>/dev/null || true
+  [[ ! -s flatpak ]] || flatpak list --columns=application,version >flatpak.old 2>/dev/null || true
+}
+
+aur() {
+  local helper name old new
+  if $offline; then
+    while read -r name old new; do
+      ! grep -qxF "$name $old" installed || echo "$name $old $new"
+    done < <(jq -r '.updates[] | select(.kind == "aur") | "\(.name) \(.old) \(.new)"' "$out") >aur
+    return
+  fi
+  for helper in paru yay; do
+    command -v "$helper" >/dev/null || continue
+    timeout 60 "$helper" -Qua --color never </dev/null 2>/dev/null | awk '$3 == "->" && !/\[/ { print $1, $2, $4 }' >aur || true
+    return
+  done
+}
+
+# What Arch announced since the last full upgrade: now and then an update
+# needs something done by hand.
+news() {
+  local since
+  ! $offline || { jq -r '.news[] | [.title, .url, .date] | @tsv' "$out" >news; return; }
+  since=$(grep 'starting full system upgrade' "${NOVA_PACMAN_LOG:-/var/log/pacman.log}" 2>/dev/null | tail -n 1) || return 0
+  since=${since#[}
+  since=$(date -d "${since%%]*}" +%s 2>/dev/null) || return 0
+  curl -fsS --max-time 15 https://archlinux.org/feeds/news/ 2>/dev/null |
+    grep -oE '<(title|link|pubDate)>[^<]*' | sed "1,2d; s/^<[^>]*>//; s/&lt;/</g; s/&gt;/>/g; s/&quot;/\"/g; s/&#39;/'/g; s/&amp;/\&/g" |
+    paste -d '\t' - - - | while IFS=$'\t' read -r title url date; do
+      date=$(date -d "$date" '+%s %F' 2>/dev/null) || continue
+      ((${date% *} <= since)) || printf '%s\t%s\t%s\n' "$title" "$url" "${date#* }"
+    done | sed -n 1,3p >news || true
+}
+
+pacman -Q >installed
+packages &
+flatpaks &
+aur &
+news &
+wait
+apps >apps
+
+# What runs until the next start, whatever is installed: the kernel, and
+# NVIDIA's module, which the new driver's libraries do not work with.
+restart=false
+kernel=$(cat "${NOVA_MODULES_DIR:-/usr/lib/modules}/$(uname -r)/pkgbase" 2>/dev/null) || kernel=''
+[[ ! -e ${NOVA_NVIDIA_VERSION_FILE:-/sys/module/nvidia/version} ]] || nvidia=nvidia-utils
+if awk -v kernel="$kernel" -v nvidia="${nvidia:-}" '$3 == kernel || $3 == nvidia { found = 1 } END { exit !found }' plan ||
+  nova-system-restart-needed >/dev/null 2>&1; then
+  restart=true
+fi
+error=$(cat error 2>/dev/null) || error=''
+# The time is that of the last answer from the servers.
+if $offline || [[ -n $error ]]; then checked=$(jq '.checked // 0' "$out" 2>/dev/null) || checked=0; else checked=$EPOCHSECONDS; fi
+
+jq -n --argjson checked "${checked:-0}" --arg error "$error" --argjson restart "$restart" \
+  --rawfile plan plan --rawfile installed installed --rawfile apps apps \
+  --rawfile flatpak flatpak --rawfile flatpakOld flatpak.old --rawfile aur aur --rawfile news news '
+  def rows($by): split("\n") | map(select(. != "") | split($by));
+  def bytes: capture("(?<n>[0-9.]+)\\s*(?<u>[a-zA-Z]+)") // {n: "0", u: "B"} |
+    (.n | tonumber) * ({k: 1e3, K: 1e3, M: 1e6, G: 1e9}[.u[:1]] // 1) | round;
+  (reduce ($installed | rows(" ")[]) as [$name, $version] ({}; .[$name] = $version)) as $old |
+  (reduce ($flatpakOld | rows("\t")[]) as [$id, $version] ({}; .[$id] = $version)) as $flatpakOld |
+  (reduce ($apps | rows(" ")[]) as [$name] ({}; .[$name] = true)) as $isApp |
+  ([$plan | rows(" ")[] | {name: .[2], old: ($old[.[2]] // ""), new: .[3], size: (.[4] | tonumber), repo: .[1],
+     kind: (if .[1] == "nova" or (.[2] | test("^nova(-|$)")) then "nova" elif $isApp[.[2]] then "app" else "system" end)}]
+   + [$flatpak | rows("\t")[] | {name: (if (.[1] // "") == "" then .[0] else .[1] end), old: ($flatpakOld[.[0]] // ""),
+     new: (.[2] // ""), size: ((.[3] // "") | bytes), repo: "flathub", kind: "flatpak"}]
+   + [$aur | rows(" ")[] | {name: .[0], old: .[1], new: .[2], size: 0, repo: "aur", kind: "aur"}]) as $updates |
+  {$checked, updates: ($updates | sort_by({nova: 0, app: 1, system: 2, flatpak: 3, aur: 4}[.kind], .name)),
+   download: ([$updates[].size] | add // 0), $restart,
+   news: [$news | rows("\t")[] | {title: .[0], url: .[1], date: .[2]}],
+   error: (if $error == "" then null else $error end)}' >answer
+mv -f answer "$out.new"
+mv -f "$out.new" "$out"
+serve

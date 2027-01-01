@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for updates
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nova/bin/nova-update-check --background
+TimeoutStartSec=10min
+Nice=19
+IOSchedulingClass=idle

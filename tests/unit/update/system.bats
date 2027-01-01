@@ -1,0 +1,193 @@
+#!/usr/bin/env bats
+
+# The root half of nova update: what it makes of pacman's and Flatpak's words,
+# and what it says when something goes wrong. pacman is the real one, on a
+# computer of the test's own (computer.bash), but for what needs hooks, which
+# it runs in a chroot: there its words are written out.
+
+load ../test_helper
+load computer
+
+setup_file() { make_computer; }
+
+setup() {
+  setup_scratch
+  take_computer
+  stub systemd-inhibit 'while [[ $1 == --* ]]; do shift; done; exec "$@"'
+  stub getent "echo 'me:x:$(id -u):$(id -g):Me:$HOME:/bin/bash'"
+  stub setpriv 'while [[ $1 != -- ]]; do shift; done; shift; echo "$*" >>"$COMPUTER/as-user"; exec "$@"'
+}
+
+teardown() { teardown_scratch; }
+
+system() { "$REPO_ROOT/src/update/nova-update-system" "$@"; }
+update() { system for "$(id -u)"; }
+
+last() { jq -r "$1" "$NOVA_UPDATE_RUN/last"; }
+lines() { jq -r "$1" "$NOVA_UPDATE_RUN/progress"; }
+
+# A pacman that says these lines and exits so, where the real one would be asked to upgrade.
+says() { # status line...
+  printf '%s\n' "${@:2}" >"$COMPUTER/says"
+  mv "$BIN/pacman" "$BIN/pacman.real" 2>/dev/null || true
+  stub pacman "[[ \$1 == -Syu ]] || exec $BIN/pacman.real \"\$@\"; cat $COMPUTER/says; exit $1"
+}
+
+@test "an upgrade: every step said, in order, and a percentage that only rises" {
+  echo 'colour=red' >"$COMPUTER/root/etc/settled.conf"
+  update
+  [ "$(installed nova)" = 2.1.0-1 ]
+  [ "$(installed brushes)" = 3-1 ]
+  [ "$(lines .phase | uniq | paste -sd ' ')" = "check install apps done" ] ||
+    [ "$(lines .phase | uniq | paste -sd ' ')" = "check download install apps done" ]
+  lines .percent | sort -nc
+  [ "$(lines .percent | tail -n 1)" = 100 ]
+  lines .text | grep -x "Installing 6 of 6: .*"
+  # The person's own file is kept, and the new one named.
+  [ "$(last '.pacnew | join(" ")')" = "$COMPUTER/root/etc/settled.conf.pacnew" ]
+  [ "$(last .text)" = "6 packages updated." ]
+  [ "$(last .restart)" = false ]
+  [ "$(tail -n 1 "$NOVA_UPDATE_RUN/progress")" = "$(cat "$NOVA_UPDATE_RUN/last")" ]
+  # What nova-update-run looks for.
+  [[ $(cat "$NOVA_UPDATE_RUN/last") == '{"phase":"done"'* ]]
+}
+
+@test "nothing to install" {
+  pacman -Syu --noconfirm >/dev/null
+  update
+  [ "$(last .text)" = "Everything is up to date." ]
+}
+
+@test "a restart that is needed is said" {
+  stub nova-system-restart-needed 'echo "The kernel was updated"'
+  update
+  [ "$(last .text)" = "6 packages updated. Restart to finish." ]
+  [ "$(last .restart)" = true ]
+}
+
+@test "a download that stops changes nothing, and is said in plain words" {
+  rm "$COMPUTER"/repos/cachyos/painter-*.pkg.tar.gz
+  fails update
+  [ "$(last .phase)" = failed ]
+  [ "$(last .text)" = "The download stopped. Check the connection, then try again." ]
+  [ "$(last .back)" = "" ]
+  [[ $(last .detail) == *painter* ]]
+  [ "$(installed nova)" = 2.0.0-1 ]
+}
+
+@test "servers that do not answer" {
+  rm -r "$COMPUTER/repos"
+  fails update
+  [ "$(last .text)" = "The download stopped. Check the connection, then try again." ]
+}
+
+@test "a file in the way is named" {
+  write_file "$COMPUTER/root/usr/share/painter.bin" mine
+  fails update
+  [ "$(last .text)" = "A file that belongs to no package is in the way." ]
+  [[ $(last .detail) == *"usr/share/painter.bin exists in filesystem"* ]]
+  [ "$(cat "$COMPUTER/root/usr/share/painter.bin")" = mine ]
+}
+
+@test "servers half way through a change" {
+  package "$COMPUTER/repos/cachyos" painter 1:1.2-1 'depend = brushes>=4'
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/painter-1:1.2-1-any.pkg.tar.gz" >/dev/null
+  fails update
+  [ "$(last .text)" = "The package servers are half way through a change. Try again in a few hours." ]
+  [[ $(last .detail) == *brushes* ]]
+}
+
+@test "packages that exclude one another are left to the person" {
+  package "$COMPUTER/repos/cachyos" brushes 4-1 'conflict = steady'
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/brushes-4-1-any.pkg.tar.gz" >/dev/null
+  fails update
+  [[ $(last .text) == "Two packages do not go together"* ]]
+  [[ $(last .detail) == *steady* ]]
+  [ "$(installed steady)" = 1.0-1 ]
+}
+
+@test "a lock left by a power cut is taken away, and one in use is not" {
+  touch "$COMPUTER/db/db.lck"
+  exec 5<"$COMPUTER/db/db.lck"
+  fails update
+  [ "$(last .text)" = "Another program is installing packages. Try again when it is done." ]
+  [ -e "$COMPUTER/db/db.lck" ]
+  exec 5<&-
+  update
+  [ "$(last .phase)" = done ]
+}
+
+@test "a hook that fails after the upgrade: its name, and how to go back" {
+  stub limine-snapper-sync ''
+  says 0 'Packages (2) a-1-1  b-1-1' 'Total Download Size:   8.00 MiB' ':: Retrieving packages...' \
+    'checking keyring...' ':: Running pre-transaction hooks...' '(1/1) Performing snapper pre snapshots for the following configurations...' \
+    '==> root: 41' ':: Processing package changes...' 'upgrading a...' 'installing b...' \
+    ':: Running post-transaction hooks...' '(1/3) Arming ConditionNeedsUpdate...' '(2/3) Building the boot image...' \
+    'error: command failed to execute correctly' '(3/3) Performing snapper post snapshots for the following configurations...' '==> root: 42'
+  update
+  [ "$(last .text)" = "2 packages updated, but this step failed: Building the boot image." ]
+  [ "$(last .back)" = "To go back, restart, open Snapshots in the boot menu and choose number 41." ]
+  [ "$(last .phase)" = done ]
+  lines .text | grep -x "Taking a snapshot"
+  lines .text | grep -x "Installing 2 of 2: b"
+  # Between the packages and the apps.
+  [ "$(lines 'select(.text == "Building the boot image") | "\(.phase) \(.percent)"')" = "finish 90" ]
+}
+
+@test "a failure half way: what pacman said, and how to go back" {
+  says 1 'Packages (1) a-1-1' '==> root: 7' ':: Processing package changes...' 'upgrading a...' \
+    'error: could not extract /usr/lib/"a" (Input/output error)' 'error: problem occurred while upgrading a'
+  fails update
+  [ "$(last .text)" = "pacman stopped: problem occurred while upgrading a." ]
+  [[ $(last .detail) == *'/usr/lib/"a" (Input/output error)'* ]]
+  [ "$(last .back)" = "Snapshot 7 was taken before the update." ]
+}
+
+@test "a packager's key that is not known yet: the keyrings first, then once more" {
+  says 1 'error: a: signature from "B" is unknown trust' 'error: failed to commit transaction (invalid or corrupted package)'
+  stub pacman "case \$1 in
+    -Syu) [[ ! -e $COMPUTER/keys ]] || { echo 'Packages (1) a-1-1'; echo 'upgrading a...'; exit 0; }; cat $COMPUTER/says; exit 1 ;;
+    -Qq) echo archlinux-keyring ;;
+    -Sy) [[ \$* == *' archlinux-keyring' ]] && touch $COMPUTER/keys ;;
+  esac"
+  update
+  [ "$(last .text)" = "1 package updated." ]
+  rm "$COMPUTER/keys"
+  stub pacman "[[ \$1 == -Syu ]] && cat $COMPUTER/says; exit 1"
+  fails update
+  [ "$(last .text)" = "A package could not be verified. Try again in a few hours." ]
+}
+
+@test "Flatpak's apps, the system's and the person's, with the graphics drivers they need" {
+  mkdir -p "$HOME/.local/share/flatpak/repo"
+  stub flatpak 'echo "$FLATPAK_GL_DRIVERS" >>"$COMPUTER/drivers"
+    [[ $* == *--user* ]] || exit 0
+    echo "Updating app/org.example.Draw/x86_64/stable"; echo "Updating runtime/org.example.Platform/x86_64/24.08"'
+  says 0 ' there is nothing to do'
+  update
+  [ "$(last .text)" = "2 Flatpaks updated." ]
+  lines .text | grep -x "Updating org.example.Draw"
+  grep -x "default:host\|.*:default:host" "$COMPUTER/drivers"
+  grep -- "XDG_RUNTIME_DIR=/run/user/$(id -u)" "$COMPUTER/as-user"
+}
+
+@test "it starts once, as a unit of the system's, for who asked" {
+  stub systemctl 'exit 3'
+  stub systemd-run 'echo "$*" >>"$COMPUTER/started"'
+  PKEXEC_UID=1234 system
+  [[ $(cat "$COMPUTER/started") == *"--unit=nova-update "*"/usr/lib/nova/nova-update-system for 1234" ]]
+  [ -e "$NOVA_UPDATE_RUN/progress" ]
+  stub systemctl 'exit 0'
+  PKEXEC_UID=1234 system
+  [ "$(wc -l <"$COMPUTER/started")" -eq 1 ]
+}
+
+@test "pkexec can give it no arguments" {
+  PKEXEC_UID=1234 run system for 0
+  [ "$status" -eq 2 ]
+  run system for me
+  [ "$status" -eq 2 ]
+  run system --help
+  [ "$status" -eq 2 ]
+  [ ! -e "$NOVA_UPDATE_RUN/progress" ]
+}

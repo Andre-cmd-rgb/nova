@@ -1,0 +1,8 @@
+# Packages were changed, or an update ended without changing any.
+[Unit]
+Description=Notice changed packages
+PartOf=nova-session.target
+
+[Path]
+PathChanged=/var/lib/pacman/local
+PathChanged=/run/nova-update/last

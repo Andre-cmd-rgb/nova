@@ -1,0 +1,14 @@
+# nova update: the look at what waits, the update itself, and the session's
+# move onto what was installed.
+
+INSTALL_TARGETS += install-update
+SHELL_SOURCES   += $(wildcard src/update/nova-*)
+
+.PHONY: install-update
+install-update:
+	install -Dm755 -t $(DESTDIR)$(NOVA_BIN) src/update/nova-update src/update/nova-update-check src/update/nova-update-run
+	install -Dm755 -t $(DESTDIR)$(NOVA_LIB) src/update/nova-update-system src/update/nova-update-after
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/polkit-1/actions src/update/org.nova.update.policy
+	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) src/update/units/*
+	install -d $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants
+	ln -sf -t $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants ../nova-update-check.timer ../nova-update-after.path

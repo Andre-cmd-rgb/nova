@@ -1,0 +1,10 @@
+# The bar's count: after the login, when the last look is old, and twice a day.
+[Unit]
+Description=Look for updates twice a day
+PartOf=nova-session.target
+
+[Timer]
+OnActiveSec=3min
+OnCalendar=*-*-* 09,21:00
+RandomizedDelaySec=30min
+AccuracySec=15min
