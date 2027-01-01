@@ -303,13 +303,19 @@ def printer(vm):
     time.sleep(3)
     vm.key("ctrl+p", 5)
     vm.shot("printing the sheet")
-    if "firefox" in str(windows(vm)):  # It has the PDFs beside KDE.
-        vm.click_on("Save to PDF")
+    # Firefox has the PDFs beside KDE. What its dialog's buttons say is not
+    # read from a picture.
+    firefox = "firefox" in str(windows(vm))
+    if firefox:
+        vm.click(1586, 208)  # where to print
         time.sleep(1)
     vm.click_on("School_Printer")
-    time.sleep(2)
+    time.sleep(3)
     vm.shot("the school's printer chosen")
-    vm.key("enter")
+    if firefox:
+        vm.click(1665, 1049)  # Print
+    else:
+        vm.key("enter")
     try:
         vm.wait("ls /tmp/printed/* | grep . && ! lpstat -o | grep .", 60, "the sheet at the printer")
     finally:
