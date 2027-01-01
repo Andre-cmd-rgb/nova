@@ -8,12 +8,14 @@
 
 const KINDS = { camera: "camera", microphone: "microphone", screen: "screen" }
 
+// What a sandboxed app can have: its name, its switch's label, and its word in
+// a sentence where that is another.
 const ASKED = [
   ["camera", "Camera"], ["microphone", "Microphone"], ["location", "Location"], ["screenshot", "Screenshots"],
   ["notifications", "Notifications"], ["background", "Running in the background"], ["wallpaper", "Changing the wallpaper"]
 ]
 const DIRECT = [
-  ["network", "Internet"], ["files", "All your files"], ["devices", "Camera and other devices"], ["sound", "Microphone and sound"]
+  ["network", "Internet"], ["files", "All your files"], ["devices", "Camera and other devices", "camera"], ["sound", "Microphone and sound", "microphone"]
 ]
 
 // "Camera, microphone and screen"
@@ -62,8 +64,8 @@ function rows(listing, nameOf) {
 }
 
 function may(app) {
-  const words = asked(app).concat(direct(app)).filter(one => one.on).map(one => one.label.charAt(0).toLowerCase() + one.label.slice(1))
-  return words.length ? sentence(words) : "Nothing so far"
+  const words = asked(app).concat(direct(app)).filter(one => one.on).map(one => one.word || one.label.charAt(0).toLowerCase() + one.label.slice(1))
+  return words.length ? sentence(words.filter((word, at) => words.indexOf(word) === at)) : "Nothing so far"
 }
 
 // An app's switches, for what it asked for and what it has without asking:
@@ -76,7 +78,7 @@ function asked(app) {
 
 function direct(app) {
   const has = (app || {}).direct || {}
-  return DIRECT.filter(([name]) => has[name] !== undefined).map(([name, label]) => ({ name: name, label: label, on: has[name] === true, detail: "" }))
+  return DIRECT.filter(([name]) => has[name] !== undefined).map(([name, label, word]) => ({ name: name, label: label, word: word, on: has[name] === true, detail: "" }))
 }
 
 // <listing> as it is once <app> may, or may not, use <name>.

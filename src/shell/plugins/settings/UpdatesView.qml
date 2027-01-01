@@ -155,8 +155,8 @@ Column {
       Line {
         id: story
         required property var modelData
-        label: modelData.title
-        detail: "Arch Linux, " + modelData.date
+        label: "Arch Linux, " + Model.day(modelData.date)
+        detail: modelData.title
         Button {
           text: "Read"
           bordered: true
@@ -178,7 +178,7 @@ Column {
         required property var modelData
         Line {
           label: group.modelData.label
-          detail: group.modelData.detail
+          detail: root.versions ? "" : group.modelData.detail
           Caption {
             visible: text !== ""
             text: group.modelData.size

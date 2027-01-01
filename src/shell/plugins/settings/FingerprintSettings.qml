@@ -80,12 +80,7 @@ Section {
       onClicked: enrollment.open()
     }
   }
-  footer: Caption {
-    width: parent.width
-    visible: text !== ""
-    text: root.error
-    color: Commons.Color.urgent
-  }
+  footer: Failure { text: root.error }
 
   FingerprintSheet {
     id: enrollment

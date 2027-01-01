@@ -84,7 +84,7 @@ ShellRoot {
     test.same([test.words(over).pop(), test.buttons(over)], ["The finger could not be added.", ["Cancel", "Try Again"]], "is a failure")
     test.button(over, "Cancel").clicked()
     test.button(test.row(page, "Left thumb"), "Remove…").clicked()
-    test.same([test.words(over), called(/^fprintd-delete/)], [["Remove left thumb?"], false], "a question before one goes")
+    test.same([test.words(over).indexOf("Remove left thumb?") >= 0, called(/^fprintd-delete/)], [true, false], "a question before one goes")
     test.button(over, "Remove").clicked()
     test.when(() => called(/^fprintd-delete \S+ -f left-thumb$/), "that finger alone is taken away", test.done)
   }

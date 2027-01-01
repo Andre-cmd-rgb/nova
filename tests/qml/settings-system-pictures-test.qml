@@ -33,7 +33,8 @@ ShellRoot {
     "nova-network-status": "iface\twlp1s0\ntype\twifi\nip\t192.0.2.20\ngateway\t192.0.2.1\ndns\t9.9.9.9 2620:fe::fe\n",
     "nova-dns": "Custom\n",
     "fprintd-list": " - #0: right-index-finger\n - #1: left-thumb\n",
-    "busctl": "i 8\n"
+    "busctl": "i 8\n",
+    "nova-privacy.--json": JSON.stringify(listing)
   })
 
   readonly property var updates: ({
@@ -67,11 +68,14 @@ ShellRoot {
     { name: "doctor", view: doctorView, show: view => view.take(JSON.stringify({ problems: [
       { id: "portal", title: "Screen sharing does not work", detail: "xdg-desktop-portal-hyprland is not installed.", fix: ["true"] },
       { id: "graphics", title: "The graphics card is not used", detail: "Windows are drawn by the processor. CachyOS's hardware tool can install the driver.", fix: null }] })) },
-    { name: "privacy", view: privacyView, show: apps },
-    { name: "privacy-app", view: privacyView, show: view => { apps(view); view.chosen = "com.discordapp.Discord" } },
+    { name: "privacy", view: privacyView, ready: view => view.listing.apps, show: view => {
+      view.using = { camera: [{ key: "firefox", name: "Firefox", icon: "" }], microphone: [{ key: "firefox", name: "Firefox", icon: "" }], screen: [] }
+      view.recent = [{ kind: "screen", key: "obs", name: "OBS Studio", icon: "", until: Date.now() / 1000 - 1500 }]
+    } },
+    { name: "privacy-app", view: privacyView, ready: view => view.listing.apps, show: view => { view.chosen = "com.discordapp.Discord" } },
     { name: "wifi", view: wifiView, ready: view => test.row(view, "DNS") !== null, show: view => {} },
     { name: "wifi-password", view: wifiView, show: view => { view.askingSsid = view.failedSsid = "Corner Café"; view.failure = "Wrong password" } },
-    { name: "bluetooth", view: bluetoothView, show: view => {} },
+    { name: "bluetooth", view: bluetoothView, show: view => { Commons.BluetoothPower.asked = true } },
     { name: "dns", view: networkView, ready: view => view.provider !== "" && view.there, show: view => test.all(view, item => item.options !== undefined && typeof item.changed === "function")[0].changed("Custom") },
     { name: "notifications", view: notificationsView, show: view => {} },
     { name: "language", view: regionView, show: view => {} },
@@ -93,17 +97,15 @@ ShellRoot {
     } }
   ]
 
-  function apps(view) {
-    view.listing = {
-      store: true,
-      apps: [
-        { id: "com.discordapp.Discord", flatpak: true, direct: { network: true, files: false, devices: true, sound: true }, permissions: { notifications: "yes", background: "yes", screenshot: "ask" } },
-        { id: "org.gnome.Maps", flatpak: true, direct: { network: true }, permissions: { location: "yes" } },
-        { id: "org.gnome.Snapshot", flatpak: true, direct: {}, permissions: { camera: "yes", microphone: "no" } },
-        { id: "org.kde.krita", flatpak: false, direct: {}, permissions: { wallpaper: "yes" } }],
-      location: { service: true, weather: "", nightlight: "Zurich" }
-    }
-  }
+  readonly property var listing: ({
+    store: true,
+    apps: [
+      { id: "com.discordapp.Discord", flatpak: true, direct: { network: true, files: false, devices: true, sound: true }, permissions: { notifications: "yes", background: "yes", screenshot: "ask" } },
+      { id: "org.gnome.Maps", flatpak: true, direct: { network: true }, permissions: { location: "yes" } },
+      { id: "org.gnome.Snapshot", flatpak: true, direct: {}, permissions: { camera: "yes", microphone: "no" } },
+      { id: "org.kde.krita", flatpak: false, direct: {}, permissions: { wallpaper: "yes" } }],
+    location: { service: true, weather: "", nightlight: "Zurich" }
+  })
 
   PageTest { id: test }
 

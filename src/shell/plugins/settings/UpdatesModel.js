@@ -97,6 +97,12 @@ function summary(list, run, began, looking, nova, now) {
   return { label: "Up to date", detail: (nova ? "Nova " + version(nova) + ". " : "") + looked, action: "check", button: "Check Now" }
 }
 
+// "2026-12-30" as "30 December 2026"
+function day(text) {
+  const [year, month, date] = String(text).split("-").map(Number)
+  return Qt.formatDate(new Date(year, month - 1, date), "d MMMM yyyy")
+}
+
 // Arch's announcements since the last update: a page on the web alone.
 function news(list) {
   return (list && Array.isArray(list.news) ? list.news : []).filter(one => /^https:\/\//.test(one.url))

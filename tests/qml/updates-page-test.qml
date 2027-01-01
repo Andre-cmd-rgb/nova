@@ -79,7 +79,7 @@ ShellRoot {
   function follow() {
     test.same(called().sort(), ["nova-update-check --json", "nova-update-run --json-progress --if-running"], "for what waits, and for an update under way")
     page.take(JSON.stringify(list))
-    test.same(test.labels(page), ["5 updates", "mesa needs a hand", "Nova", "Apps", "Apps from Flathub", "System (2)", "From the AUR"], "the page: the news on the web alone, and what will change")
+    test.same(test.labels(page), ["5 updates", "Arch Linux, 30 December 2026", "Nova", "Apps", "Apps from Flathub", "System (2)", "From the AUR"], "the page: the news on the web alone, and what will change")
     test.button(page, "Show Versions").clicked()
     test.same(test.words(page).some(text => /linux-cachyos +7\.0\.1 → 7\.0\.2/.test(text)), true, "the versions, when asked for")
 

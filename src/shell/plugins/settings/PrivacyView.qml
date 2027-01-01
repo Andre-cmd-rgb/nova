@@ -20,6 +20,9 @@ Column {
   property var shell: null
   property Item overlayParent: null
 
+  // Who uses what, and who did; a test has its own.
+  property var using: Privacy.using
+  property var recent: Privacy["recent"]
   // `nova privacy --json`, with the changes made since laid over it.
   property var listing: ({})
   property string failure: ""
@@ -106,7 +109,7 @@ Column {
     title: "CAMERA, MICROPHONE AND SCREEN"
     Repeater {
       id: uses
-      model: Model.uses(Privacy.using, Privacy["recent"], clock.date.getTime() / 1000)
+      model: Model.uses(root.using, root.recent, clock.date.getTime() / 1000)
       Line {
         id: use
         required property var modelData
@@ -184,12 +187,7 @@ Column {
       }
     }
     footer: [
-      Caption {
-        width: parent.width
-        visible: text !== ""
-        text: root.failure
-        color: Commons.Color.urgent
-      },
+      Failure { text: root.failure },
       Caption {
         width: parent.width
         text: "Apps from Flathub ask before they use these. Every other app is part of the system, and can use all of it without asking."

@@ -121,12 +121,7 @@ Section {
       onClicked: Util.execArgv(["nova-system-reboot"])
     }
   }
-  footer: Caption {
-    width: parent.width
-    visible: text !== ""
-    text: root.error
-    color: Commons.Color.urgent
-  }
+  footer: Failure { text: root.error }
 
   SettingsSheet {
     parent: root.overlayParent

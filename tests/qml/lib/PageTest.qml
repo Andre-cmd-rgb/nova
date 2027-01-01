@@ -31,9 +31,11 @@ Waiter {
   function button(under, text) {
     return all(under, item => typeof item.clicked === "function" && item.text === text)[0] || null
   }
-  // The words on <item> that are neither a row's label nor its detail.
+  // The words on <item>, but for its buttons' and what is typed.
   function words(item) {
-    return all(item, one => typeof one.text === "string" && one.wrapMode !== undefined && one.echoMode === undefined).map(one => one.text)
+    if (!item || !item.visible || typeof item.clicked === "function" && item.label === undefined) return []
+    return Array.from(item.children).reduce((found, child) => found.concat(words(child)),
+      typeof item.text === "string" && item.wrapMode !== undefined && item.echoMode === undefined ? [item.text] : [])
   }
   // Those that do not fit.
   function cut(item) {

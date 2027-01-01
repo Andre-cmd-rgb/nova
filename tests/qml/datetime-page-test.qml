@@ -81,7 +81,7 @@ ShellRoot {
 
     page.sections = { clock: { format: "dddd h:mm AP" }, bar: { shown: ["nova.clock"] } }
     sheet = clockSheet()
-    test.same([fields(sheet).map(one => one.text), test.row(sheet, "Time").detail], [["2026-12-03", "10:40 PM"], "Hours, minutes and AM or PM"], "on 12 hours, as the bar shows it")
+    test.same([fields(sheet).map(one => one.text), test.row(sheet, "Time").detail], [["2026-12-03", "10:40 PM"], "Hours, minutes, AM or PM"], "on 12 hours, as the bar shows it")
     fields(sheet)[1].text = "7:05 pm"
     test.button(sheet, "Set").clicked()
     test.same(took()[0][0], "nova-time set 2026-12-03 19:05", "and sent on 24")

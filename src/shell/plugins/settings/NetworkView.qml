@@ -118,12 +118,7 @@ Section {
       }
     }
   }
-  footer: Caption {
-    width: parent.width
-    visible: text !== ""
-    text: root.trouble
-    color: Commons.Color.urgent
-  }
+  footer: Failure { text: root.trouble }
 
   SettingsSheet {
     id: sheet

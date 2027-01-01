@@ -2,7 +2,7 @@ import QtQuick
 import qs.Ui
 import "../../Commons/ClockFormat.js" as ClockFormat
 
-// Do Not Disturb: its switch, and the hours it holds by itself every day.
+// Do Not Disturb: its switch, and when it holds by itself.
 // The shell's notifications do the switching, and a switch by hand holds
 // until the schedule's next turn.
 Section {
@@ -53,5 +53,14 @@ Section {
     from: root.info.from || "22:00"
     to: root.info.to || "07:00"
     onPicked: (end, time) => root.run(["nova-notification-schedule", end, time], null)
+  }
+
+  Toggle {
+    visible: !root.off
+    width: parent.width
+    label: "While the screen is shared"
+    detail: "And while a game, a film or a presentation has all of it"
+    checked: root.info.automatic !== false
+    onClicked: root.run(["nova-notification-schedule", "automatic", checked ? "off" : "on"], { automatic: !checked })
   }
 }

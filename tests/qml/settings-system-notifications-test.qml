@@ -49,12 +49,14 @@ ShellRoot {
     test.same(took(), [["nova-shell shell setPluginEnabled nova.notifications true", null]], "and has them back")
 
     nova.service = notifications
-    test.same(test.labels(page), ["Do Not Disturb", "Every day"], "on, there is Do Not Disturb")
+    test.same(test.labels(page), ["Do Not Disturb", "Every day", "While the screen is shared"], "on, there is Do Not Disturb")
     test.row(page, "Do Not Disturb").clicked()
     test.same([notifications.doNotDisturb, test.row(page, "Do Not Disturb").checked], [true, true], "which the switch turns at once")
 
     page.info = { schedule: "hours", from: "22:00", to: "07:00" }
-    test.same(test.rows(page).length, 3, "with hours set, they are there to change")
+    test.same(test.rows(page).length, 4, "with hours set, they are there to change")
+    test.row(page, "While the screen is shared").clicked()
+    test.same(took(), [["nova-notification-schedule automatic off", { automatic: false }]], "a shared screen quiets them, unless switched off")
     test.done()
   }
 }

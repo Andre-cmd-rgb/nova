@@ -215,7 +215,7 @@ Column {
 
       Line {
         label: "Time"
-        detail: root.twentyFour ? "Hours and minutes, on a 24-hour clock" : "Hours, minutes and AM or PM"
+        detail: root.twentyFour ? "Hours and minutes" : "Hours, minutes, AM or PM"
         TextField {
           id: hour
           width: Style.space(140)
@@ -225,12 +225,7 @@ Column {
       }
     }
 
-    Caption {
-      width: parent.width
-      visible: text !== ""
-      text: clockSheet.problem
-      color: Commons.Color.urgent
-    }
+    Failure { text: clockSheet.problem }
 
     Row {
       anchors.right: parent.right
