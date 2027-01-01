@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   packages: read
 
@@ -33,7 +34,11 @@ jobs:
       - name: A laptop's daemons, and Nova in its place
         run: ci/perf/prepare
       - name: Measure
-        run: ci/perf/probe
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p /tmp/nova-shots
+          ci/perf/probe || true
+          ci/perf/measure /tmp/nova-shots 60
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: shots, path: /tmp/nova-shots, if-no-files-found: ignore, retention-days: 5 }

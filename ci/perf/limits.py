@@ -1,0 +1,51 @@
+"""Nova's numbers, and the most each may be. A runner is slower than a laptop
+and draws on its processor, so times have air; what is counted has little."""
+import statistics
+
+
+def nova(rows):
+    return [row for row in rows if row["nova"]]
+
+
+def wakes(still):
+    """Times a second any thread of Nova's was woken."""
+    return sum(row["times"] for row in nova(still["wakes"])) / still["seconds"]
+
+
+def megabytes(rows):
+    return sum(row["mb"] for row in nova(rows))
+
+
+def started(still):
+    return len(still["started"])
+
+
+# name: (what it says, unit, the most it may be, why that much, how it is taken from what was measured)
+LIMITS = [
+    ("Bar drawn, from the shell's start", "ms", 1200, "a third of it is drawing without a GPU; 400 on a laptop",
+     lambda found: statistics.median(found["hands"]["bar"])),
+    ("Menu drawn, from the key, the first time", "ms", 250, "its window is made then",
+     lambda found: found["hands"]["open"]["menu"]["first"]),
+    ("Menu drawn, from the key", "ms", 120, "80 on a laptop; people feel 100",
+     lambda found: found["hands"]["open"]["menu"]["again"]),
+    ("The slowest panel drawn, from the key", "ms", 250, "a panel is there before a finger is off the key",
+     lambda found: max(row["again"] for name, row in found["hands"]["open"].items() if name != "settings")),
+    ("Settings drawn, from the ask, the first time", "ms", 1500, "the largest window there is",
+     lambda found: found["hands"]["open"]["settings"]["first"]),
+    ("Theme on everywhere", "s", 4, "the slowest of three; every app is told at once",
+     lambda found: max(row["done"] for row in found["hands"]["theme"])),
+    ("Nova's memory after login", "MB", 250, "the shell and all its helpers",
+     lambda found: megabytes(found["hands"]["memory"]["start"])),
+    ("Nova's memory once all was opened", "MB", 320, "what Qt keeps of windows made once",
+     lambda found: megabytes(found["hands"]["memory"]["opened"])),
+    ("Nova's memory gained in 200 openings", "MB", 25, "more is a leak: the heap breathes by about ten",
+     lambda found: megabytes(found["hands"]["memory"]["after"]) - megabytes(found["hands"]["memory"]["opened"])),
+    ("Wake-ups of Nova's, left alone", "a second", 2, "a still screen needs the clock, once a minute",
+     lambda found: wakes(found["quiet"])),
+    ("Wake-ups of Nova's, locked and dark", "a second", 1, "nothing is shown, so nothing has to run",
+     lambda found: wakes(found["night"])),
+    ("Programs started, left alone", "", 0, "nothing happens, so nothing has to start",
+     lambda found: started(found["quiet"])),
+    ("Programs started, locked and dark", "", 0, "nothing happens, so nothing has to start",
+     lambda found: started(found["night"])),
+]

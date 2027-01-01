@@ -1,43 +1,19 @@
 #!/usr/bin/env python3
-import os, pathlib, subprocess, sys, time, traceback
+import pathlib, subprocess, sys, time, traceback
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from computer import Computer, host
-from tracing import Trace
-sh = lambda c: print(f"$ {c}\n" + subprocess.run(c, shell=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout, flush=True)
-def attempt(what, *a, **k):
-    print(f"\n== {getattr(what, '__name__', what)} {a}", flush=True)
-    try:
-        out = what(*a, **k); print(out, flush=True); return out
-    except Exception: traceback.print_exc(file=sys.stdout)
-sh("cd /sys/kernel/tracing; cat available_events | grep -E 'sched_wak|process_exec|hrtimer_exp|timerfd'; cat events/sched/sched_waking/format; cat available_filter_functions | grep -E '^inotify_(read|handle)'; cat options/event-fork; cat buffer_size_kb")
-sh("nproc; free -m; cat /proc/cpuinfo | grep 'model name' | head -1; df -h /")
+from computer import Computer
 a = Computer("a")
 a.start()
+def sh(c): print(f"$ {c}\n" + subprocess.run(c, shell=True, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout[-9000:], flush=True)
 try:
-    print("bar", a.wait("openlayer>>nova-bar", timeout=20) - a.started)
-    time.sleep(5)
-    for event in a.events: print(round(event[0] - a.started, 3), event[1])
-    for p in a.processes(): print(*p)
-    attempt(a.root, "systemctl", "--failed", "--no-pager", check=False)
-    attempt(a.user, "systemctl --user --failed --no-pager; hyprctl monitors; hyprctl layers; env", check=False)
-    for _ in range(3):
-        at = a.keyboard.press("super+space")
-        attempt(lambda: a.wait("openlayer>>nova-menu", at) - at)
-        time.sleep(1)
-        at = a.keyboard.press("escape")
-        attempt(lambda: a.wait("closelayer>>nova-menu", at) - at)
-        time.sleep(1)
-    attempt(a.user, "grim /tmp/shot.png", check=False)
-    for chord in ("super+ctrl+a", "super+ctrl+b", "super+ctrl+w", "super+ctrl+p", "super+ctrl+d", "super+ctrl+e", "super+escape", "super+k"):
-        n = len(a.events); a.keyboard.press(chord); time.sleep(1.2); a.keyboard.press("escape"); time.sleep(0.8)
-        print(chord, [(round(t - a.started, 3), e) for t, e in a.events[n:]])
-    t = Trace(a); t.start(); time.sleep(20); t.stop()
-    import collections
-    names = {int(x.name): (pid, line[:60]) for pid, line, _ in a.processes() for x in pathlib.Path(f"/proc/{pid}/task").glob("*")}
-    for k, n in collections.Counter((names.get(w.thread, "gone"), w.name, w.by) for w in t.wakes).most_common(60): print(n, k)
-    print(*t.starts, t.file_events, sep="\n")
-    sh("mkdir -p /tmp/nova-shots; cp /perf/a/changes/tmp/*.png /tmp/nova-shots/; ls -l /tmp/nova-shots")
+    a.settle(3)
+    at = a.keyboard.press("super+space")
+    try: print("menu", a.wait("openlayer>>nova-menu", at, 2) - at)
+    except Exception as e: print(e)
+    print(a.user("hyprctl devices; hyprctl globalshortcuts; hyprctl configerrors; hyprctl binds | head -40", check=False))
+    sh(f"grep -iE 'input|keyboard|seat' {a.hypr}/hyprland.log | head -60")
+    print(a.root("sh", "-c", "ls -l /dev/input /run/udev /run/udev/data | head -40; udevadm info /dev/input/event*; cat /proc/bus/input/devices | tail -30", check=False))
+    sh("ls -l /run/udev | head; cat /run/udev/data/c13:*; cat /proc/mounts | grep -E 'udev|/run'")
 finally:
-    sh("cat /tmp/perf-a.log | tail -40")
-    attempt(a.root, "journalctl", "--no-pager", "-b", "-o", "short-monotonic", check=False)
-    sh("cat /perf/a/run/user/*/hypr/*/hyprland.log | tail -80")
+    sh("tail -40 /tmp/perf-a.log")
+    a.save(pathlib.Path("/tmp/nova-shots"))

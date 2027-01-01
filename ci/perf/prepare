@@ -17,7 +17,8 @@ pacman -Sy --noconfirm --needed --noprogressbar $(sed 's/#.*//' ci/perf/packages
 cp -a --no-preserve=ownership "$root"/. /
 useradd -m -k /usr/share/nova/skel -G video,input sam
 echo sam:lantern | chpasswd
-echo 'hl.monitor({ output = "Virtual-1", mode = "1920x1200@60", position = "0x0", scale = 1.25 })' >>/home/sam/.config/nova/hypr/monitors.lua
+echo 'hl.monitor({ output = "", mode = "1920x1200@60", position = "0x0", scale = 1.25 })' >/home/sam/.config/nova/hypr/monitors.lua
+glib-compile-schemas /usr/share/glib-2.0/schemas
 
 # The login, as the login screen makes it, but for the seat: several
 # computers here share the runner's one console, so seatd hands out the display.
@@ -37,7 +38,7 @@ WantedBy=graphical.target
 UNIT
 mkdir -p /etc/environment.d && echo LIBSEAT_BACKEND=seatd >/etc/environment.d/perf.conf
 mkdir -p /etc/systemd/system/seatd.service.d
-printf '[Service]\nEnvironment=SEATD_VTBOUND=0\nExecStart=\nExecStart=seatd -g video\n' >/etc/systemd/system/seatd.service.d/perf.conf
+printf '[Service]\nEnvironment=SEATD_VTBOUND=0\nExecStart=\nExecStart=seatd -g video -l debug\n' >/etc/systemd/system/seatd.service.d/perf.conf
 systemctl enable --quiet nova-login seatd NetworkManager bluetooth power-profiles-daemon
 systemctl set-default --quiet graphical.target
 # The runner's own business.
