@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The person at the computer says where it is, without a password: the time
+     zone follows a laptop about, with nobody there to type one. An action of
+     Nova's own: timedated's, which other desktops use, stays as it is. -->
+<policyconfig>
+  <vendor>Nova</vendor>
+  <action id="org.nova.time-zone">
+    <description>Set the time zone</description>
+    <message>Authentication is required to set the time zone</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nova/nova-time-zone-apply</annotate>
+  </action>
+</policyconfig>

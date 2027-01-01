@@ -1,40 +1,23 @@
 #!/bin/bash
-# nova-locale-apply: the root half of `nova locale`.
+# nova-locale-apply <locale>: the root half of `nova locale`, which makes a
+# locale glibc has in UTF-8 ready to use, for the whole computer.
 #
-#   generate <locale>   make a locale glibc supports in UTF-8 ready to use
+# locale-gen is not run: it deletes every locale before it makes them all
+# again, and stopped halfway leaves none. This one alone is compiled into the
+# archive, as locale-gen would, and its line in /etc/locale.gen is taken out
+# of the comments, so that glibc's updates, which do run locale-gen, keep it.
 #
-# A locale is made once for the whole computer, into glibc's archive
-# (/usr/lib/locale/locale-archive), from the list in /etc/locale.gen.
-# Arch's locale-gen makes every locale that list names, and first deletes
-# the archive: stopped halfway, it leaves the computer with fewer locales
-# than it had, the one every account uses among them. So this does not run
-# it. It adds the locale to /etc/locale.gen, so that glibc's own updates,
-# which run locale-gen, make it again, and then makes that one alone, as
-# locale-gen would (localedef, which adds it to the archive in place). An
-# update that is installing (Nova's, which holds /run/nova-update.lock, or
-# pacman by hand, which holds its own lock) runs locale-gen itself when it
-# brings glibc: nothing is done while one runs, and Nova's cannot start
-# until this is done.
-#
-# Run through pkexec (org.nova.locale lets the person at the computer do it
-# without a password), so it trusts nothing it is given: one name, which
-# must be a UTF-8 line of glibc's SUPPORTED list, and it writes
-# /etc/locale.gen and the archive alone.
+# Run through pkexec (org.nova.locale) by the person at the computer, without
+# a password: it adds a locale that anyone may then pick, and changes no one's.
 
 set -euo pipefail
-# As root, every command is the system's, from /usr/bin alone, whatever PATH
-# it was given (tests/unit/tools/installed-tree.bats).
 ((EUID != 0)) || export PATH=/usr/bin
-
-# As root, no NOVA_ variable is read, here or by what this runs: they are
-# test seams (tests/unit/tools/installed-tree.bats).
+# As root, the tests' variables are forgotten.
 if ((EUID == 0)); then for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done; fi
 
 I18N=${NOVA_I18N:-/usr/share/i18n}
 LOCALE_GEN=${NOVA_LOCALE_GEN:-/etc/locale.gen}
-ALIASES=${NOVA_LOCALE_ALIAS:-/usr/share/locale/locale.alias}
 PACMAN_LOCK=${NOVA_PACMAN_LOCK:-/var/lib/pacman/db.lck}
-UPDATE_LOCK=${NOVA_UPDATE_LOCK:-/run/nova-update.lock}
 LOCK=${NOVA_LOCALE_LOCK:-/run/lock/nova-locale-apply}
 
 die() {
@@ -42,110 +25,22 @@ die() {
   exit 1
 }
 
-# A name as SUPPORTED writes a UTF-8 one: language, territory, the codeset,
-# a modifier ("it_IT.UTF-8", "sr_RS@latin", "eo"); and one of its UTF-8 lines.
-supported() { # name
-  [[ $1 =~ ^[a-z]{2,3}(_[A-Z]{2})?(\.UTF-8)?(@[a-z]+)?$ && $1 != C.UTF-8 ]] || return 1
-  awk -v name="$1" '$1 == name && $2 == "UTF-8" { found = 1 } END { exit !found }' "$I18N/SUPPORTED"
-}
+(($# == 1)) || { echo "Usage: nova-locale-apply <locale>" >&2; exit 2; }
+name=$1
+[[ $name =~ ^[a-z]{2,3}(_[A-Z]{2})?(\.UTF-8)?(@[a-z]+)?$ ]] && grep -qxE "${name//./\\.} UTF-8" "$I18N/SUPPORTED" ||
+  die "'$name' is no UTF-8 locale glibc has"
+[[ -f $LOCALE_GEN ]] || die "there is no $LOCALE_GEN; reinstalling glibc puts it back"
 
-# As glibc names a locale in `locale -a`: the codeset in lower case, without
-# its dash.
-normal() { # name
-  local name=$1 codeset
-  if [[ $name =~ ^([^.@]*)\.([^@]*)(@.*)?$ ]]; then
-    codeset=${BASH_REMATCH[2],,}
-    name=${BASH_REMATCH[1]}.${codeset//-/}${BASH_REMATCH[3]}
-  fi
-  echo "$name"
-}
+umask 022
+exec 9>"$LOCK"
+flock -w 120 9 || die "another language is being added; try again"
+# An update that brings glibc runs locale-gen itself.
+[[ ! -e $PACMAN_LOCK ]] || die "an update is installing; try again once it is done"
 
-made() { # name
-  locale -a 2>/dev/null | while IFS= read -r name; do normal "$name"; done | grep -xF -- "$(normal "$1")" >/dev/null
-}
+# 1 is a locale made with warnings; what counts is that it is there.
+localedef -i "${name/.UTF-8/}" -c -f UTF-8 -A /usr/share/locale/locale.alias "$name" >/dev/null 2>&1 || true
+locale -a | grep -xF -- "${name/.UTF-8/.utf8}" >/dev/null || die "could not make $name"
 
-# The locale's source in glibc's locales, as locale-gen picks it: the name
-# as it is, else without its codeset.
-source_of() { # name
-  local name=$1 modifier=''
-  if [[ ! -f $I18N/locales/$name && $name == *.* ]]; then
-    [[ $name != *@* ]] || modifier=@${name#*@}
-    name=${name%%.*}$modifier
-  fi
-  echo "$name"
-}
-
-# /etc/locale.gen naming <name> in UTF-8: its line taken out of the
-# comments, or one added at the end; written whole, on the disk, then
-# renamed into place. Without the file, which glibc's package puts there,
-# nothing is written: one made anew would name this locale alone, and
-# glibc's next update would make that one and no other.
-listed() { # name
-  local tmp
-  [[ -f $LOCALE_GEN ]] || die "there is no $LOCALE_GEN; reinstalling glibc puts it back"
-  if awk -v name="$1" '!/^[ \t]*#/ && $1 == name && $2 == "UTF-8" { found = 1 } END { exit !found }' "$LOCALE_GEN"; then
-    return 0
-  fi
-  tmp=$(mktemp "$LOCALE_GEN.XXXXXX")
-  # shellcheck disable=SC2064 # the file made now
-  trap "rm -f -- '$tmp'" EXIT
-  if ! awk -v name="$1" '
-      !done && /^#/ { line = $0; sub(/^#[ \t]*/, "", line); split(line, f, /[ \t]+/)
-        if (f[1] == name && f[2] == "UTF-8") { print line; done = 1; next } }
-      { print }
-      END { if (!done) print name " UTF-8" }' "$LOCALE_GEN" >"$tmp" ||
-    ! chmod 644 "$tmp" || ! sync -- "$tmp" || ! mv -f "$tmp" "$LOCALE_GEN"; then
-    die "could not write $LOCALE_GEN"
-  fi
-  trap - EXIT
-}
-
-generate() { # name
-  local name=$1 source status=0
-  supported "$name" || die "'$name' is no UTF-8 locale glibc supports"
-  source=$(source_of "$name")
-  [[ -f $I18N/locales/$source ]] || die "glibc has no description of $name"
-  umask 022
-  # One at a time: two at once would each write locale.gen from the same
-  # one, and the second would drop the first's line.
-  exec 9>"$LOCK"
-  flock -w 120 9 || die "another language is being added; try again"
-  # No Nova update or App Center install starts while this runs, and none
-  # may be running. Their lock is opened without emptying it: whoever holds
-  # it wrote there what it is doing, which is said, and nova update says
-  # this run's line if it finds it held. Nor may pacman run, which is
-  # looked for once both locks are held, just before anything is written.
-  local doing=''
-  exec 8<>"$UPDATE_LOCK"
-  if ! flock -n 8; then
-    read -r doing <"$UPDATE_LOCK" 2>/dev/null || true
-    doing=${doing//[^[:print:]]/}
-    die "an update is installing${doing:+ (${doing:0:100})}; try again once it is done"
-  fi
-  echo "adding a language" >"$UPDATE_LOCK"
-  [[ ! -e $PACMAN_LOCK ]] || die "an update is installing; try again once it is done"
-  listed "$name"
-  made "$name" && return 0
-  # As locale-gen makes it. localedef says 1 for a locale it made with
-  # warnings, which -c lets it make; whether it is there is what counts.
-  localedef -i "$source" -c -f UTF-8 -A "$ALIASES" "$name" >/dev/null || status=$?
-  if ((status > 1)) || ! made "$name"; then die "could not make $name (localedef said $status)"; fi
-}
-
-main() {
-  case ${1:-} in
-    generate)
-      if (($# != 2)); then
-        echo "Usage: nova-locale-apply generate <locale>" >&2
-        exit 2
-      fi
-      generate "$2"
-      ;;
-    *)
-      echo "Usage: nova-locale-apply generate <locale>" >&2
-      exit 2
-      ;;
-  esac
-}
-
-main "$@"
+line="${name//./\\.}[[:space:]]+UTF-8[[:space:]]*"
+sed -i -E "s/^#[[:space:]]*($line)\$/\1/" "$LOCALE_GEN"
+grep -qxE "$line" "$LOCALE_GEN" || echo "$name UTF-8" >>"$LOCALE_GEN"
