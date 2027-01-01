@@ -691,6 +691,14 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
 
 # -------------------------------------------------------------------- motion
 
+# Hyprland hides the bar for a window that takes the full screen: at once, if
+# the bar has no animation, while the window is still on its way.
+@test "the menu is there at once, and the bar fades" {
+  at_once=$(rules | sed -n 's/^layer_rule .*namespace=\([^}]*\)}.*no_anim=true.*/\1/p')
+  grep -Exq "$at_once" <<<nova-menu
+  fails grep -Exq "$at_once" <<<nova-bar
+}
+
 # Windows move on a spring damped enough not to pass their place: an edge that
 # overshoots its tile and comes back reads as a wobble. A spring has no length of
 # its own: this is how long it takes to within a hundredth of the way, after
