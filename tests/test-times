@@ -10,9 +10,6 @@
 0.8 tests/qml/bar-tooltip-test.qml
 0.0 tests/qml/bar-widgets-test.qml
 2.8 tests/qml/battery-service-test.qml
-2.1 tests/qml/batterylife-live-test.qml
-0.5 tests/qml/batterylife-profiles-test.qml
-0.9 tests/qml/batterylife-service-test.qml
 0.4 tests/qml/bluetooth-panel-test.qml
 6.2 tests/qml/bluetooth-power-test.qml
 2.9 tests/qml/bottom-test.qml
@@ -95,7 +92,6 @@
 3.0 tests/qml/pixel-data-test.qml
 0.0 tests/qml/plugin-services-test.qml
 2.7 tests/qml/polkit-card-test.qml
-0.0 tests/qml/polkit-rules-test.qml
 0.0 tests/qml/power-mode-test.qml
 6.2 tests/qml/power-modes-test.qml
 6.6 tests/qml/power-source-test.qml
@@ -146,7 +142,6 @@
 0.1 tests/qml/wifi-view-test.qml
 12.2 tests/unit/apps/apply.bats
 2.1 tests/unit/battery/critical.bats
-5.3 tests/unit/battery/info.bats
 4.4 tests/unit/battery/limit.bats
 0.3 tests/unit/battery/low.bats
 1.1 tests/unit/bluetooth/device.bats

@@ -11,7 +11,6 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
 import "plugins/panels/power" as Power
-import "plugins/batterylife" as Batterylife
 import "plugins/panels/audio" as Audio
 import "plugins/panels/network" as Network
 import "plugins/panels/bluetooth" as Bluetooth
@@ -134,7 +133,6 @@ ShellRoot {
   }
 
   Component { id: power; Power.Panel { bar: test.fakeBar } }
-  Component { id: batterylife; Batterylife.BarWidget { bar: test.fakeBar } }
   Component { id: audio; Audio.Panel { bar: test.fakeBar } }
   Component { id: network; Network.Panel { bar: test.fakeBar } }
   Component { id: bluetooth; Bluetooth.Panel { bar: test.fakeBar } }
@@ -144,7 +142,7 @@ ShellRoot {
   Component { id: media; MediaWidget.BarWidget { bar: test.fakeBar } }
 
   readonly property var panels: [
-    { name: "power", made: power }, { name: "batterylife", made: batterylife },
+    { name: "power", made: power },
     { name: "audio", made: audio },
     { name: "network", made: network }, { name: "bluetooth", made: bluetooth },
     { name: "clock", made: clock }, { name: "weather", made: weather },

@@ -32,7 +32,6 @@ ALLOWED=(
   'usr/share/applications/nova-mimeapps\.list'         # read for XDG_CURRENT_DESKTOP Nova alone
   'usr/share/glib-2\.0/schemas/90_nova\.gschema\.override' # sections :Nova, checked below
   'usr/share/polkit-1/actions/org\.nova\..*\.policy'
-  'usr/share/polkit-1/rules\.d/50-nova-.*\.rules'
   'usr/lib/systemd/system/nova-.*'
   'usr/lib/systemd/user/nova-.*'
   'usr/lib/sysusers\.d/nova\.conf'

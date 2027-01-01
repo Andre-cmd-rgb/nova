@@ -32,7 +32,7 @@ readonly everyday=(
 
 # The compiled helpers a person may run, which cannot say what they do.
 declare -A compiled=(
-  [nova-battery]="Show how long the battery lasts and its health|"
+  [nova-battery]="Show how long a charge lasts and what used it|"
   [nova-shell]="Send a message to the running Nova shell|"
   [nova-theme]="Change the theme and the wallpaper|set | list | current | pick | bg | refresh"
 )

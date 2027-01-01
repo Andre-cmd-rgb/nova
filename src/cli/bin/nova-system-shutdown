@@ -97,6 +97,9 @@ case $step in
       nova-hyprland-window-close-all || true
     } &
     sleep 2
+    # The power mode from before Nova goes back while there still is a power
+    # daemon to take it.
+    systemctl --user stop nova-battery.service 2>/dev/null || true
     systemctl "$action" --no-wall
     ;;
 esac

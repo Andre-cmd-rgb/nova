@@ -77,6 +77,8 @@ packages() {
   files=$(going | xargs pacman -Qlq)
   leftovers <<<"$files"
   mapfile -t units < <(before units)
+  # Enabled by the first charge limit somebody set.
+  ! systemctl -q is-enabled nova-battery-limit.service 2>/dev/null || units+=(nova-battery-limit.service)
   ((${#units[@]} == 0)) || systemctl disable "${units[@]}" || true
   # In a session of its own: no Ctrl+C or closed window leaves half of it.
   setsid -w pacman -Rnsu --noconfirm "${list[@]}" || failed=yes
