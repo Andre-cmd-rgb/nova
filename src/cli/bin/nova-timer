@@ -49,7 +49,7 @@ ask() {
   while IFS=$'\t' read -r unit end what; do
     left=$((end - $(date +%s)))
     ((left > 0)) || continue
-    if [[ $what == Timer ]]; then what='the timer'; else what="“$what”"; fi
+    if [[ $what == Timer ]]; then what='the timer'; else what=$(printf '“%s”' "$what"); fi
     pick="Stop $what"$'\t'"Ends at $(nova-clock-time "$end"), in $(spoken "$left")"
     stops[$pick]=$unit
     options+=("󰓛"$'\t'"$pick")

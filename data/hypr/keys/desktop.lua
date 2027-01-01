@@ -6,16 +6,16 @@ local function shell(name) return hl.dsp.global("nova:" .. name) end
 
 nova.section("System")
 
-nova.bind("SUPER + SPACE", "Nova menu", shell("menu-root"), { id = "nova-menu" })
+nova.bind("SUPER + SPACE", "Nova menu", shell("menu-root"), { id = "nova-menu", field = "nova-menu" })
 -- The Copilot key: the same menu, so it is listed nowhere.
-nova.bind("SUPER + SHIFT + code:201", nil, shell("menu-root"))
-nova.bind("SUPER + ALT + SPACE", "Apps menu", shell("menu-apps"), { id = "apps-menu" })
-nova.bind("SUPER + ESCAPE", "System menu", shell("menu-system"), { id = "system-menu" })
-nova.bind("SUPER + CTRL + O", "Toggle menu", shell("menu-toggle"), { id = "toggle-menu" })
-nova.bind("SUPER + K", "Search keyboard shortcuts", "nova-menu-keybindings", { id = "search-shortcuts" })
-nova.bind("SUPER + CTRL + E", "Emoji", shell("panel-emojis"), { id = "emoji" })
-nova.bind("SUPER + CTRL + SPACE", "Background picker", shell("menu-background"), { id = "background-picker" })
-nova.bind("SUPER + SHIFT + CTRL + SPACE", "Theme picker", shell("menu-theme"), { id = "theme-picker" })
+nova.bind("SUPER + SHIFT + code:201", nil, shell("menu-root"), { field = "nova-menu" })
+nova.bind("SUPER + ALT + SPACE", "Apps menu", shell("menu-apps"), { id = "apps-menu", field = "nova-menu" })
+nova.bind("SUPER + ESCAPE", "System menu", shell("menu-system"), { id = "system-menu", field = "nova-menu" })
+nova.bind("SUPER + CTRL + O", "Toggle menu", shell("menu-toggle"), { id = "toggle-menu", field = "nova-menu" })
+nova.bind("SUPER + K", "Search keyboard shortcuts", "nova-menu-keybindings", { id = "search-shortcuts", field = "nova-menu" })
+nova.bind("SUPER + CTRL + E", "Emoji", shell("panel-emojis"), { id = "emoji", field = "nova-emojis" })
+nova.bind("SUPER + CTRL + SPACE", "Background picker", shell("menu-background"), { id = "background-picker", field = "nova-image-picker" })
+nova.bind("SUPER + SHIFT + CTRL + SPACE", "Theme picker", shell("menu-theme"), { id = "theme-picker", field = "nova-image-picker" })
 nova.bind("SUPER + SHIFT + SPACE", "Show or hide the bar", "nova-toggle-bar", { id = "bar" })
 
 nova.bind("SUPER + comma", "Dismiss last notification", shell("notification-dismiss"), { id = "dismiss-notification" })

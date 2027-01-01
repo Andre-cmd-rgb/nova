@@ -30,6 +30,9 @@ ALLOWED=(
   'usr/share/dbus-1/services/org\.freedesktop\.impl\.portal\.desktop\.nova\.service'
   'usr/share/applications/nova-[a-z-]+\.desktop'       # OnlyShowIn=Nova, checked below
   'usr/share/applications/nova-mimeapps\.list'         # read for XDG_CURRENT_DESKTOP Nova alone
+  # Other desktops read these, and have by them the terminal they had before
+  # Nova brought xdg-terminal-exec.
+  'usr/share/xdg-terminal-exec/(kde|gnome|x-cinnamon|xfce|mate)-xdg-terminals\.list'
   'usr/share/glib-2\.0/schemas/90_nova\.gschema\.override' # sections :Nova, checked below
   'usr/share/polkit-1/actions/org\.nova\..*\.policy'
   'usr/lib/systemd/system/nova-.*'

@@ -151,7 +151,7 @@ for f, text in CODE.items():
         for m in re.finditer(r'(?:Command::new|quiet|command)\(\s*"(nova-[a-z0-9-]+)",?\s*\)((?:\s*\.args?\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)', text):
             words = [word for given in re.split(r"\.args?\(&?\[?", m[2])[1:] for word in list_words(given)]
             CALLS.append((f, m.start(1), m[1], words + [...]))
-        for m in re.finditer(r'(?<!event\()(?<!layer\()(?<!namespace = )"(nova(?:-[a-z0-9]+)*(?: (?:[^"\\]|\\.)*)?)"', text) if kind(f) == "lua" else ():
+        for m in re.finditer(r'(?<!event\()(?<!layer\()(?<!on_screen\()(?<!namespace = )(?<!field = )"(nova(?:-[a-z0-9]+)*(?: (?:[^"\\]|\\.)*)?)"', text) if kind(f) == "lua" else ():
             commands(f, m[1], m.start(1))
     elif kind(f) == "jsonc":
         for m in re.finditer(r'"(?:action|when|checked)": "((?:[^"\\]|\\.)*)"', text):
@@ -341,7 +341,7 @@ LAYERS = {name for f, text in CODE.items() if f.endswith(".qml")
 TOGGLES = {os.path.basename(f)[:-4] for f in CODE if f.startswith("data/hypr/toggles/")}
 TOGGLES |= set(re.findall(r"toggles/(?:hypr/)?([\w-]+)\.lua", "\n".join(CODE.values())))
 for f, text in CODE.items():
-    for m in re.finditer(r'(?:namespace = |bind_while_layer\(|IN\()((?:"\^?nova-[\w-]+[^"]*"(?:, )?)+)', text):
+    for m in re.finditer(r'(?:namespace = |field = |bind_while_layer\(|on_screen\(|IN\()((?:"\^?nova-[\w-]+[^"]*"(?:, )?)+)', text):
         for name in re.findall(r'"\^?(nova-[\w-]+)', m[1]):
             if name not in LAYERS:
                 missing("layers", f, m.start(), f"the shell has no layer {name}")

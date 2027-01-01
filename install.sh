@@ -16,6 +16,7 @@ site=${NOVA_REPO:-https://nova-packages.piserver.stream/cachyos/x86_64}
 key=${NOVA_KEY:-E517699D1B31F918EB8C9969640F350B639AD61A}
 log=/var/log/nova-install.log
 state=/var/lib/nova/install # what was here before Nova, for `nova remove`
+modules=/usr/lib/modules
 
 # --- What is seen ---------------------------------------------------------
 
@@ -206,7 +207,7 @@ main() {
   trap ':' INT
   # All that needs root is one program, so the password is asked for once.
   sudo -p "  Password for $(id -un): " bash -c "$(declare -f); $(declare -p \
-    site key log state bar wide accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
+    site key log state modules bar wide accent soft bold bad off live files extra screen snapshot); as_root" </dev/null || status=$?
   ((status != 0)) || return 0
   ((status == 3)) || printf '\n  Nothing was changed.\n\n'
   exit 1
@@ -260,6 +261,8 @@ as_root() {
     transaction "$from" 95 -Su "${needed[@]}" nova/nova "${extra[@]}"
   fi
   rm -f "$state/begun"
+  # Where a hook failed, the boot menu may have the old kernel still.
+  (($(since "$begun" 'error: command failed to execute correctly') > 0)) || let_go
 
   doing='finishing'
   show 96 'Finishing'
@@ -307,6 +310,37 @@ settled() {
   done
   sync -f / /var || true
   boot_written
+}
+
+# With its old package pacman takes a kernel's modules away, and that kernel is
+# the boot menu's until the last hooks have run: cut off in between, the
+# computer would start to a root prompt and no further. So they are linked aside
+# and put back, without what calls them an installed kernel, until all is
+# through. `nova update` does the same, and each lets go of what the other held.
+hold_modules() {
+  local kernel
+  rm -rf "$modules/.held"
+  mkdir "$modules/.held" 2>/dev/null || return 0
+  for kernel in "$modules"/*/pkgbase; do
+    [[ ! -e $kernel ]] || cp -al "${kernel%/*}" "$modules/.held/" || true
+  done
+  rm -rf "$modules"/.held/*/{pkgbase,vmlinuz,build,source}
+}
+
+put_back() { # [all]: also what another package had in there
+  local kernel to
+  for kernel in "$modules"/.held/*/; do
+    kernel=${kernel%/} to=$modules/${kernel##*/}
+    [[ -d $kernel && ! -e $to/pkgbase && (-n ${1:-} || ! -d $to/kernel) ]] || continue
+    { mkdir -p "$to" && touch "$to/.held" && cp -al --update=none "$kernel/." "$to/"; } || true
+  done
+}
+
+let_go() {
+  local held
+  for held in "$modules"/*/.held; do
+    if [[ -e ${held%/*}/pkgbase ]]; then rm -f "$held"; elif [[ -e $held ]]; then rm -rf "${held%/*}"; fi
+  done
 }
 
 # What the power going in the middle of an installation left: $again is to be
@@ -395,7 +429,7 @@ no_repository() {
 # One pacman run, as two: the download, which may be stopped, and then the
 # installation, which no Ctrl+C or closed window reaches.
 transaction() { # percent from, to, pacman's operation and targets
-  local from=$1 to=$2 size count start line now mid cache keyrings noted=0 status=0
+  local from=$1 to=$2 size count start line now ran mid cache keyrings noted=0 hooks=0 status=0
   shift 2
   mid=$((from + (to - from) * 2 / 3))
   cache=$(pacman-conf CacheDir | sed -n 1p)
@@ -424,11 +458,21 @@ transaction() { # percent from, to, pacman's operation and targets
   # From here it is seen through. What runs beside it to show how far it is
   # hears no Ctrl+C either: one that died would end this script.
   trap '' INT TERM HUP
+  hold_modules
   (trap - INT TERM HUP; exec setsid "${whole[@]}" pacman "$@" --noconfirm) &
   job=$!
   while kill -0 "$job" 2>/dev/null; do
     now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
     ((now == noted)) || sync -d "$log" || true
+    put_back
+    # One of the last hooks puts the new kernel into the boot menu: its modules,
+    # and the list of them that the hook before makes, are on the disk by then.
+    ran=$(since "$line" '\( *[0-9]+/')
+    if ((ran != hooks)); then
+      hooks=$ran
+      put_back all
+      sync -f "$modules" || true
+    fi
     boot_written
     noted=$now
     if ((now == 0)); then
@@ -441,6 +485,8 @@ transaction() { # percent from, to, pacman's operation and targets
     sleep 0.3 || true
   done
   wait "$job" || status=$?
+  put_back all
+  rm -rf "$modules/.held"
   settled
   ((status == 0)) || return "$status"
   job=''

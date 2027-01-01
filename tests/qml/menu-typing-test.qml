@@ -1,10 +1,13 @@
 // platform: wayland
+// warns: QWaylandTextInputv3
 // stub: bin/nova-power-profile nova-power-profile
 import QtQuick
+import QtTest
 import Quickshell
 import Quickshell.Io
 import "lib"
 import "plugins/menu"
+import qs.Commons as Commons
 
 // The menu as it is opened and typed into: it is drawn as soon as an empty
 // window would be, and its results within a frame or two of a letter, with the
@@ -12,7 +15,10 @@ import "plugins/menu"
 // and taken back: a row still listed keeps its delegate, rather than every row
 // being made again at each key; the rows stand in the order the search gives
 // them, the cursor's lit, the list at its top; and the answer to a sum is the
-// same row as the sum changes, with the new answer on it.
+// same row as the sum changes, with the new answer on it. What is typed is in a
+// real field, whose caret moves; and Return held down does one thing only. A
+// name in another script leaves the lines of its row where they are, and the
+// first key the card, with the largest text too.
 ShellRoot {
   id: test
 
@@ -33,7 +39,7 @@ ShellRoot {
     apps: Array.from({ length: 180 }, (none, i) => {
       const first = ["Sound", "Photo", "Code", "Mail", "Seti", "Disk", "Word", "Game", "Chat"][i % 9]
       return { id: "app" + i, name: first + " Studio " + i, line: "An app", icon: "", words: ["tool", "editor", "viewer", "settings" + i], run: ["true"] }
-    }),
+    }).concat([{ id: "arabic", name: "محرر الصور", line: "An app", icon: "", words: [], run: ["true"] }]),
     iconSource: icon => "",
     removable: id => true,
     launch: app => {},
@@ -187,7 +193,91 @@ ShellRoot {
     const next = delegates().made.get("answer")
     check(answer && answer === next && next.label === "68" && menu.cursor === 0 && next.lit,
       "a sum's answer is the same row as the sum changes, with the new answer, lit")
-    console.log("DONE")
-    Qt.quit()
+    menu.filter("")
+    input.parent = window.contentItem
+    const focused = () => window.card.Window.window.activeFocusItem
+    waiter.when(() => focused() && focused().cursorPosition !== undefined, "the search has the keys", edited)
+  }
+
+  // ------------------------------------------------------------------- the field
+
+  // QtTest's key presses, to the menu's window.
+  TestCase {
+    id: input
+    name: "input"
+    when: false
+  }
+
+  function keys(...pressed) { for (const key of pressed) input.keyClick(key) }
+
+  function edited() {
+    keys("t", "e", "r", "m", "s")
+    check(menu.typed === "terms", "letters are searched as they are typed (" + menu.typed + ")")
+    keys(Qt.Key_Left, Qt.Key_Left, Qt.Key_Left, Qt.Key_Backspace, "i")
+    check(menu.typed === "tirms", "the arrows move the caret, and a letter goes where it is (" + menu.typed + ")")
+    keys(Qt.Key_Delete)
+    check(menu.typed === "tims" && !menu.asking, "where Delete takes out the next letter (" + menu.typed + ")")
+    keys(Qt.Key_End, Qt.Key_Backspace)
+    check(menu.typed === "tim", "End goes back to the end (" + menu.typed + ")")
+    input.keyClick(Qt.Key_A, Qt.ControlModifier)
+    keys("x")
+    check(menu.typed === "x", "Ctrl+A is all of it, which a letter takes the place of (" + menu.typed + ")")
+    input.keyClick(Qt.Key_X, Qt.AltModifier)
+    check(menu.typed === "x", "a letter with Alt is no text (" + menu.typed + ")")
+    keys(Qt.Key_Escape)
+    check(menu.typed === "" && menu.opened, "Escape clears it")
+    held()
+  }
+
+  function held() {
+    const enter = held => menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r", isAutoRepeat: held })
+    menu.filter("shut down")
+    enter(false)
+    check(menu.here === "system.shutdown" && menu.opened, "Return on Shut Down asks (" + menu.here + ")")
+    enter(true)
+    check(menu.here === "system.shutdown" && menu.opened, "and held down does not answer")
+    written()
+  }
+
+  // --------------------------------------------------------------- what it looks like
+
+  // Where the base lines of the first row's two texts are, where it is <label>'s.
+  function lines(label) {
+    window.list.forceLayout()
+    const row = window.list.itemAtIndex(0)
+    const found = []
+    const look = item => {
+      if (item.elide !== undefined && (item.text === row.label || item.text === row.line)) found.push(item.mapToItem(row, 0, item.baselineOffset).y)
+      for (const child of item.children) look(child)
+    }
+    if (row && row.label === label) look(row)
+    return found
+  }
+
+  function written() {
+    menu.enter("root")
+    menu.filter("sound studio 0")
+    waiter.when(() => lines("Sound Studio 0").length === 2, "an app has two lines", () => {
+      const usual = lines("Sound Studio 0")
+      menu.filter("محرر")
+      waiter.when(() => lines("محرر الصور").length === 2, "one with an Arabic name too", () => {
+        const arabic = lines("محرر الصور")
+        check(arabic.every((y, i) => Math.abs(y - usual[i]) < 1), "both where any other app's are (" + arabic.join(", ") + "; " + usual.join(", ") + ")")
+        menu.close()
+        large()
+      })
+    })
+  }
+
+  function large() {
+    Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+    menu.open("{}")
+    waiter.when(() => window.visible && window.height > 0 && window.list.count === menu.rows.length, "the menu opens with the largest text", () => {
+      const top = window.top
+      menu.edit("s")
+      check(window.top === top, "and its card stays where it is at the first key (" + window.top + ", " + top + ")")
+      console.log("DONE")
+      Qt.quit()
+    })
   }
 }

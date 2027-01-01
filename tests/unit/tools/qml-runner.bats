@@ -186,11 +186,14 @@ ok   named-test (1 checks)" ]
 }
 
 # A stand-in sway that makes its two sockets, and a swaymsg that says what it
-# was asked and refuses a scale of 9.
+# was asked and refuses a scale of 9. A file "unplugged" beside the sockets is a
+# screen gone for another.
 fake_sway() {
   cat >"$SCRATCH/bin/sway" <<'EOS'
 #!/bin/bash
-exec python3 -c 'import os, socket, time
+echo started >>"${0%/*}/../sways"
+exec python3 -c 'import os, signal, socket, time
+signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
 here = os.environ["XDG_RUNTIME_DIR"]
 held = [socket.socket(socket.AF_UNIX) for _ in range(2)]
 held[0].bind(here + "/wayland-1")
@@ -199,6 +202,10 @@ time.sleep(600)'
 EOS
   cat >"$SCRATCH/bin/swaymsg" <<EOS
 #!/bin/bash
+if [[ \$* == *get_outputs ]]; then
+  if [[ -e \${2%/*}/unplugged ]]; then echo '[{"name": "HEADLESS-2"}]'; else echo '[{"name": "HEADLESS-1"}]'; fi
+  exit
+fi
 echo "\${*:3}" >>"$SCRATCH/swaymsg.log"
 [[ \$* != *" scale 9" ]]
 EOS
@@ -215,6 +222,19 @@ EOS
 ok   b-test (1 checks)" ]
   [ "$(<"$SCRATCH/swaymsg.log")" = "output HEADLESS-1 scale 1.6
 output HEADLESS-1 scale 1" ]
+}
+
+@test "a test that unplugged sway's screen leaves the next a sway with the first one, and no other test does" {
+  fake_sway
+  printf '// platform: wayland\n// leaves: ../sway/unplugged\n// says: ok   one\n// says: DONE\n' >"$SCRATCH/qml/a-test.qml"
+  printf '// platform: wayland\n// scale: 1.6\n// says: ok   two\n// says: DONE\n' >"$SCRATCH/qml/b-test.qml"
+  printf '// platform: wayland\n// says: ok   three\n// says: DONE\n' >"$SCRATCH/qml/c-test.qml"
+  run runner a b c
+  [ "$status" -eq 0 ]
+  [ "$output" = "ok   a-test (1 checks)
+ok   b-test (1 checks)
+ok   c-test (1 checks)" ]
+  [ "$(wc -l <"$SCRATCH/sways")" -eq 2 ]
 }
 
 @test "a guarded test runs with the shell's own library, and no other does" {

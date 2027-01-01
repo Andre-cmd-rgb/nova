@@ -122,7 +122,7 @@ function appItems(apps) {
 function windowItems(windows) {
   return windows.map(window => findable({
     id: "window:" + window.address, parent: "root", kind: "window", icon: "\u{F05B2}", appIcon: window.icon,
-    label: window.title, line: "Open on " + window.place, title: "", command: "", address: window.address, aliases: []
+    label: oneLine(window.title), line: "Open on " + window.place, title: "", command: "", address: window.address, aliases: []
   }, [window.app]))
 }
 
@@ -176,7 +176,7 @@ function placeOf(catalog, item) {
 // The words of a text as a search compares them: in lower case, without
 // accents, and with the parts of LibreOffice and Wi-Fi each a word.
 function wordsOf(text) {
-  return String(text).replace(/([a-z])([A-Z])/g, "$1 $2").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  return String(text).replace(/([a-z])([A-Z])/g, "$1 $2").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ς/g, "σ")
     .split(/[\s._\-\u2010-\u2015\/\\,;:&()\[\]"'’…]+/).filter(Boolean)
 }
 
@@ -221,11 +221,11 @@ function fit(find, words, menus) {
 }
 
 // As fit(), for a word typed wrong, where nothing fits: 9 for one close to the
-// name, 10 for one close to another name.
+// whole name, 10 to a word of it, 11 to another name.
 function nearly(find, words) {
   const close = known => words.every(word => known.some(one => one.startsWith(word) || slips(word, one)))
-  if (slips(words.join(""), find.joined) || close(find.name)) return 9
-  return close(find.all) ? 10 : -1
+  if (slips(words.join(""), find.joined)) return 9
+  return close(find.name) ? 10 : close(find.all) ? 11 : -1
 }
 
 // Whether <typed> is <word>, or its beginning, with a slip: a letter missing,
@@ -234,6 +234,12 @@ function nearly(find, words) {
 function slips(typed, word) {
   const most = typed.length >= 8 ? 2 : typed.length >= 4 ? 1 : 0
   if (most === 0 || word.length < typed.length - most || (typed.length < 6 && typed[0] !== word[0])) return false
+  // One of the letters typed first is right, and near where it was typed: most
+  // words are out without the rest, which would take long with many apps.
+  const near = word.slice(0, 2 * most + 1)
+  if (!typed.slice(0, most + 1).split("").some(letter => near.includes(letter))) return false
+  // No longer beginning of it is as close.
+  word = word.slice(0, typed.length + most)
   let before = []
   let row = Array.from({ length: word.length + 1 }, (none, at) => at)
   for (let i = 1; i <= typed.length; i++) {
@@ -245,19 +251,22 @@ function slips(typed, word) {
     }
     before = row
     row = next
+    if (Math.min.apply(null, row) > most) return false
   }
-  return Math.min.apply(null, row) <= most
+  return true
 }
 
 // The rows a search shows, at most.
 const MOST = 50
 
 // What the search <query> finds under the menu <menuId>, best first: by how
-// well it fits; then what is used most; then an app, then the shallower, then
-// the earlier. What was picked for these words before goes first of all.
-// Nothing under a menu that its when: hides is found, nor an item of
-// search: false, which only its menu shows. <windows> (windowItems) are found
-// from the top, after what is no window and fits as well.
+// well it fits; then what is used most; then an app, unless this is only one
+// of its keywords ("audio", "preferences") and another name of Nova's own; a
+// switch last, as Return on it changes something; then the shortest of the
+// names that begin so; then the shallower, then the earlier. What was picked
+// for these words before goes first of all. Nothing under a menu that its when:
+// hides is found, nor an item of search: false, which only its menu shows.
+// <windows> (windowItems) are found from the top, after what fits as well.
 function searchRows(catalog, menuId, query, answers, memory, windows) {
   const words = wordsOf(query)
   if (words.length === 0) return []
@@ -278,9 +287,10 @@ function searchRows(catalog, menuId, query, answers, memory, windows) {
   let finds = found(find => fit(find.item.find, words, find.menus))
   if (finds.length === 0) finds = found(find => nearly(find.item.find, words))
   const picked = pickFor(memory, words, finds)
-  const kind = find => find.item.kind === "app" ? 0 : find.item.kind === "window" ? 2 : 1
+  const kind = find => find.item.kind === "app" ? (find.fit === 2 ? 1.5 : 0) : find.item.checked || find.item.fact ? 2 : find.item.kind === "window" ? 3 : 1
+  const left = find => find.fit === 1 ? find.item.find.joined.length : 0
   finds.sort((a, b) => (b === picked) - (a === picked) || a.fit - b.fit || b.uses - a.uses
-    || kind(a) - kind(b) || a.menus.length - b.menus.length || a.at - b.at)
+    || kind(a) - kind(b) || left(a) - left(b) || a.menus.length - b.menus.length || a.at - b.at)
   return finds.slice(0, MOST).map(find =>
     listRow(find.item, answers, find.item.line || (find.item.kind === "app" ? "App" : placeOf(catalog, find.item)), ""))
 }
@@ -382,10 +392,16 @@ function fileRows(found, query, home) {
     const at = file.path.lastIndexOf("/")
     const folder = file.path.slice(0, at)
     return listRow({
-      id: "file:" + file.path, kind: "file", icon: file.folder ? "\u{F024B}" : "\u{F0214}", label: file.path.slice(at + 1),
+      id: "file:" + file.path, kind: "file", icon: file.folder ? "\u{F024B}" : "\u{F0214}", label: oneLine(file.path.slice(at + 1)),
       run: ["nova-launch", "--", "xdg-open", file.path], path: file.path
-    }, null, folder.startsWith(home) ? "~" + folder.slice(home.length) : folder, "files")
+    }, null, oneLine(folder.startsWith(home) ? "~" + folder.slice(home.length) : folder), "files")
   })
+}
+
+// A file's name as a row shows it, whatever is in it: on one line, and with no
+// character that turns round those after it ("gpj.exe" for "exe.jpg").
+function oneLine(name) {
+  return name.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ")
 }
 
 // ----------------------------------------------------------- the list's rows

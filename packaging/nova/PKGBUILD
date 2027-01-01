@@ -62,7 +62,6 @@ depends=(
   slurp
   satty
   wl-clipboard
-  wtype
   libvips
   libheif
   librsvg

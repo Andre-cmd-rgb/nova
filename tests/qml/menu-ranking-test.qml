@@ -4,8 +4,9 @@ import Quickshell.Io
 import "plugins/menu/MenuModel.js" as MenuModel
 
 // What the menu's search finds, and in what order: Nova's own menu.jsonc and
-// Settings' own pages, with the apps of an ordinary computer. The first row is what Return takes, so
-// most of these say which that is.
+// Settings' own pages, with the apps of an ordinary computer, and of one that
+// has Plasma too. The first row is what Return takes, so most of these say which
+// that is.
 ShellRoot {
   id: test
 
@@ -41,10 +42,70 @@ ShellRoot {
     ["code", "Visual Studio Code", "Text Editor", ["vscode"]]
   ].map(app => ({ id: app[0], name: app[1], line: app[2], icon: "", words: app[3], run: ["true"] }))
 
+  // CachyOS with Plasma, as its packages' entries are read in English (name,
+  // generic name, keywords, and the program and the end of the ID), a German
+  // app, and two apps there twice: a browser from pacman and as a Flatpak, and
+  // one name for two.
+  readonly property var plasmaApps: [
+    ["Alacritty", "Alacritty", "Terminal", ["shell", "prompt", "command", "commandline"]],
+    ["org.kde.ark", "Ark", "Archiving Tool", ["archive", "compression", "zip", "rar", "7z", "extract"]],
+    ["btop", "btop++", "System Monitor", ["system", "process", "task"]],
+    ["arch-update", "Cachy-Update", "", ["system", "update", "packages", "pacman"]],
+    ["cachyos-hello", "CachyOS Hello", "", ["welcome"]],
+    ["org.cachyos.KernelManager", "CachyOS Kernel Manager", "", ["kernel"]],
+    ["org.cachyos.cachyos-pi", "CachyOS Package Installer", "", ["packages"]],
+    ["nova-app-store", "App Center", "Apps", ["install", "remove", "software", "store", "flathub", "flatpak"]],
+    ["nova-calculator", "Calculator", "", ["calculator", "math", "sum", "convert"]],
+    ["org.gnome.Loupe", "Bildbetrachter", "", ["Image Viewer", "image", "picture", "bild", "foto"]],
+    ["com.discordapp.Discord", "Discord", "Internet Messenger", ["chat", "voice"]],
+    ["org.kde.dolphin", "Dolphin", "File Manager", ["files", "file management", "file browsing", "samba", "network shares", "Explorer", "Finder"]],
+    ["org.kde.plasma.emojier", "Emoji Selector", "", ["emoji", "emojier"]],
+    ["org.kde.filelight", "Filelight", "Disk Usage Statistics", ["disk", "usage", "storage"]],
+    ["org.gnome.Nautilus", "Files", "", ["folder", "manager", "explore", "disk", "filesystem", "nautilus"]],
+    ["firefox", "Firefox", "Web Browser", ["Internet", "WWW", "Browser", "Web", "Explorer"]],
+    ["org.mozilla.firefox", "Firefox", "Web Browser · Flatpak", ["Internet", "WWW", "Browser", "Web", "Explorer"]],
+    ["foot", "Foot", "Terminal", ["shell", "prompt", "command", "commandline"]],
+    ["org.kde.gwenview", "Gwenview", "Image Viewer", ["pictures", "photo"]],
+    ["org.kde.haruna", "Haruna", "Media Player", ["video", "movie", "mpv"]],
+    ["org.kde.kinfocenter", "Info Center", "", ["system", "information", "about"]],
+    ["org.kde.kate", "Kate", "Advanced Text Editor", ["text", "editor", "programming"]],
+    ["org.kde.kcalc", "KCalc", "Scientific Calculator", ["math", "calculator", "numbers"]],
+    ["org.kde.kdeconnect.app", "KDE Connect", "Device Synchronization", ["phone", "android", "sms"]],
+    ["org.keepassxc.KeePassXC", "KeePassXC", "Password Manager", ["security", "privacy", "password-manager", "yubikey"]],
+    ["org.kde.partitionmanager", "KDE Partition Manager", "Partition Editor", ["partition", "disk"]],
+    ["org.kde.konsole", "Konsole", "Terminal", ["terminal", "console", "script", "run", "shell"]],
+    ["libreoffice-calc", "LibreOffice Calc", "Spreadsheet", ["Accounting", "Stats", "Chart", "Microsoft Excel", "xls", "xlsx", "ods"]],
+    ["libreoffice-writer", "LibreOffice Writer", "Word Processor", ["Text", "Letter", "Document", "Microsoft Word", "doc", "docx", "odt"]],
+    ["org.kde.kmenuedit", "Menu Editor", "", ["menu"]],
+    ["micro", "Micro", "Text Editor", ["text", "editor", "syntax", "terminal"]],
+    ["mpv", "mpv Media Player", "Multimedia player", ["media", "player", "video", "audio", "tv"]],
+    ["net.lutris.Lutris", "Lutris", "", ["gaming", "wine", "emulator"]],
+    ["obs", "OBS Studio", "Streaming/Recording Software", ["record", "stream"]],
+    ["org.kde.okular", "Okular", "Document Viewer", ["PDF", "document", "ebook"]],
+    ["org.kde.spectacle", "Spectacle", "Screenshot Capture Utility", ["snapshot", "capture", "print", "screenshot", "annotate"]],
+    ["com.spotify.Client", "Spotify", "Music Player", ["Music", "Player", "Streaming"]],
+    ["steam", "Steam", "", ["games"]],
+    ["org.kde.plasma-systemmonitor", "System Monitor", "", ["cpu", "memory", "process", "task manager"]],
+    ["systemsettings", "System Settings", "", ["config", "settings", "preferences"]],
+    ["org.mozilla.Thunderbird", "Thunderbird", "Mail Client", ["Email", "E-mail", "Newsgroup"]],
+    ["vim", "Vim", "Text Editor", ["Text", "editor"]],
+    ["code-oss", "Code - OSS", "Text Editor", ["vscode"]],
+    ["vlc", "VLC media player", "Media player", ["Player", "Capture", "DVD", "Audio", "Video"]],
+    ["org.pulseaudio.pavucontrol", "Volume Control", "", ["pavucontrol", "Microphone", "Volume", "Fade", "Balance", "Headset", "Speakers", "Audio", "Mixer", "Output", "Input", "Devices"]]
+  ].map(app => ({ id: app[0], name: app[1], line: app[2], icon: "", words: app[3], run: ["true"] }))
+
   property var catalog: null
+  // A laptop: what is for a computer without Wi-Fi, a battery or the dictation
+  // is not there.
+  readonly property var laptop: ({ when: new Map(["settings.network", "settings.power", "settings.get-dictation"].map(id => [id, false])), checked: new Map() })
 
   function keys(query, memory, answers) {
-    return MenuModel.searchRows(catalog, "root", query, answers || MenuModel.noAnswers(), memory || null).map(row => row.key)
+    return MenuModel.searchRows(catalog, "root", query, answers || laptop, memory || null).map(row => row.key)
+  }
+
+  function catalogWith(apps) {
+    return MenuModel.catalogOf(MenuModel.withPages(MenuModel.readMenuFile(shipped.text()), pages.text()), new Map(),
+      MenuModel.appItems(apps).concat(MenuModel.modeItems(["power-saver", "balanced", "performance"], "balanced", mode => ({ "power-saver": "Power Saver", balanced: "Balanced", performance: "Performance" })[mode], () => "P")))
   }
 
   // A computer with Wi-Fi, where Settings has no page Network.
@@ -60,8 +121,8 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(run)
 
   function run() {
-    catalog = MenuModel.catalogOf(MenuModel.withPages(MenuModel.readMenuFile(shipped.text()), pages.text()), new Map(),
-      MenuModel.appItems(apps).concat(MenuModel.modeItems(["power-saver", "balanced", "performance"], "balanced", mode => ({ "power-saver": "Power Saver", balanced: "Balanced", performance: "Performance" })[mode], () => "P")))
+    plasma()
+    catalog = catalogWith(apps)
 
     const firsts = {
       fire: "apps.org.mozilla.firefox", firefox: "apps.org.mozilla.firefox", browser: "apps.org.mozilla.firefox",
@@ -105,7 +166,8 @@ ShellRoot {
 
     const rows = MenuModel.searchRows(catalog, "root", "wifi", MenuModel.noAnswers(), null)
     check(rows[0].line === "Settings" && rows.find(row => row.key === "system.service.wifi").line === "System › Restart a Service", "a row says where it is")
-    const without = { when: new Map([["settings.bluetooth", false]]), checked: new Map() }
+    const without = { when: new Map([["settings.bluetooth", false], ["settings.wifi", false]]), checked: new Map() }
+    check(keys("network", null, without)[0] === "settings.network", "without Wi-Fi the network's page is the cable's")
     check(!keys("bluetooth", null, without).includes("settings.bluetooth") && keys("bluetooth", null, without)[0] === "system.service.bluetooth", "what this computer has not got is not found")
     check(MenuModel.searchRows(catalog, "toggle", "night", MenuModel.noAnswers(), null).map(row => row.key).join() === "toggle.nightlight", "a search in a menu stays in it")
 
@@ -113,6 +175,38 @@ ShellRoot {
     learning()
     console.log("DONE")
     Qt.quit()
+  }
+
+  // What people type most, on the computer with the most to find.
+  function plasma() {
+    catalog = catalogWith(plasmaApps)
+    const firsts = {
+      // A letter or two, and what was meant by then.
+      fi: "apps.org.gnome.Nautilus", fir: "apps.firefox", se: "settings", set: "settings", st: "apps.steam", sp: "apps.com.spotify.Client", di: "apps.com.discordapp.Discord", ob: "apps.obs",
+      th: "apps.org.mozilla.Thunderbird", te: "capture.text", bl: "settings.bluetooth", wi: "settings.wifi", ke: "apps.org.keepassxc.KeePassXC", dol: "apps.org.kde.dolphin", scr: "capture.screenshot",
+      // A thing to do, in the words people have for it.
+      file: "apps.org.gnome.Nautilus", files: "apps.org.gnome.Nautilus", "file manager": "apps.org.kde.dolphin", browser: "apps.firefox", internet: "settings.wifi", settings: "settings", preferences: "settings",
+      wlan: "settings.wifi", wifi: "settings.wifi", "wi-fi": "settings.wifi", network: "settings.wifi", dark: "settings.appearance", "dark mode": "settings.appearance", "dark theme": "settings.appearance", theme: "style.theme",
+      bar: "settings.bar", "menu bar": "settings.bar", touchpad: "settings.keyboard", mouse: "settings.keyboard", keyboard: "settings.keyboard", shortcuts: "settings.shortcuts", "keyboard shortcuts": "settings.shortcuts",
+      display: "settings.displays", resolution: "settings.displays", monitor: "settings.displays", "refresh rate": "settings.displays", "night light": "toggle.nightlight", printer: "settings.printers",
+      sound: "settings.sound", audio: "settings.sound", record: "capture.screenrecord", microphone: "settings.sound", headphones: "settings.sound", notifications: "settings.notifications", "do not disturb": "toggle.notifications", battery: "settings.battery", camera: "settings.privacy",
+      language: "settings.language", timezone: "settings.date-time", clock: "settings.date-time", time: "settings.date-time", "default browser": "settings.apps", font: "settings.appearance", wallpaper: "style.background",
+      "software update": "settings.updates", firmware: "settings.updates", about: "settings.about", lock: "system.lock", "lock screen": "settings.lock", reboot: "system.reboot", shutdown: "system.shutdown", logout: "system.logout", "log off": "system.logout",
+      "sign out": "system.logout", sleep: "system.suspend", "power mode": "power", "task manager": "apps.org.kde.plasma-systemmonitor", screenshot: "capture.screenshot", "screen recording": "capture.screenrecord",
+      emoji: "capture.emoji", calculator: "apps.nova-calculator", calc: "apps.nova-calculator", excel: "apps.libreoffice-calc", word: "apps.libreoffice-writer", pdf: "apps.org.kde.okular", email: "apps.org.mozilla.Thunderbird",
+      mail: "apps.org.mozilla.Thunderbird", music: "apps.com.spotify.Client", password: "settings.lock", "password manager": "apps.org.keepassxc.KeePassXC", code: "apps.code-oss", vscode: "apps.code-oss", zip: "apps.org.kde.ark", games: "apps.steam",
+      // In the other language, and from the middle of a name.
+      bildbetrachter: "apps.org.gnome.Loupe", foto: "apps.org.gnome.Loupe", office: "apps.libreoffice-calc", passxc: "apps.org.keepassxc.KeePassXC",
+      // Slips.
+      fierfox: "apps.firefox", firefo: "apps.firefox", setings: "settings", discrod: "apps.com.discordapp.Discord", thunderbrid: "apps.org.mozilla.Thunderbird", clipbord: "capture.clipboard", wallpapr: "style.background", bluetotoh: "settings.bluetooth",
+      keybaord: "settings.keyboard", notificatons: "settings.notifications", dolpin: "apps.org.kde.dolphin", libreofice: "apps.libreoffice-calc"
+    }
+    check(wrong(firsts).length === 0, Object.keys(firsts).length + " searches on a computer with Plasma find first what is meant (" + wrong(firsts).join("; ") + ")")
+    const twice = MenuModel.searchRows(catalog, "root", "firefox", laptop, null).slice(0, 2)
+    check(twice.map(row => row.key).join() === "apps.firefox,apps.org.mozilla.firefox" && twice[0].line !== twice[1].line, "an app there twice is two rows that say which is which")
+    // Return on what something is called does not switch it.
+    const switched = ["bar", "touchpad", "gaps", "menu", "display", "laptop"].filter(query => { const row = MenuModel.searchRows(catalog, "root", query, laptop, null)[0]; return row && (row.mark === "on" || row.mark === "off") })
+    check(switched.join() === "gaps,laptop", "a switch comes after a page of Settings that fits as well (" + switched.join() + ")")
   }
 
   // Once the row one is after is first, more of its name keeps it there, and

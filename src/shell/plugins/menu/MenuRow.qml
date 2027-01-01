@@ -10,6 +10,37 @@ import qs.Ui
 BorderSurface {
   id: row
 
+  // One line of text, where it would be in the menu's font: the letters of
+  // another, as Arabic has, may be far taller, and would push the rest about.
+  component Line: Item {
+    id: line
+    property string text
+    property color color
+    property int size
+    property int weight: Font.Normal
+
+    width: parent.width
+    height: Math.ceil(measures.height)
+
+    FontMetrics {
+      id: measures
+      font: words.font
+    }
+
+    Text {
+      id: words
+      width: parent.width
+      y: Math.round(measures.ascent - baselineOffset)
+      textFormat: Text.PlainText
+      text: line.text
+      color: line.color
+      font.family: row.look.font
+      font.pixelSize: line.size
+      font.weight: line.weight
+      elide: row.kind === "file" ? Text.ElideMiddle : Text.ElideRight
+    }
+  }
+
   required property var menu
   required property var look
   required property int index
@@ -90,26 +121,18 @@ BorderSurface {
     anchors.verticalCenter: parent.verticalCenter
     spacing: row.look.lineGap
 
-    Text {
-      width: parent.width
-      textFormat: Text.PlainText
+    Line {
       text: row.label
       color: row.inkNow
-      font.family: row.look.font
-      font.pixelSize: Style.font.heading
-      font.weight: Font.Medium
-      elide: row.kind === "file" ? Text.ElideMiddle : Text.ElideRight
+      size: Style.font.heading
+      weight: Font.Medium
     }
 
-    Text {
-      width: parent.width
+    Line {
       visible: row.line !== ""
-      textFormat: Text.PlainText
       text: row.line
       color: row.quietInk
-      font.family: row.look.font
-      font.pixelSize: Style.font.body
-      elide: row.kind === "file" ? Text.ElideMiddle : Text.ElideRight
+      size: Style.font.body
     }
   }
 

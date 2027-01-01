@@ -475,9 +475,6 @@ pub fn refresh(paths: &Paths) -> Result<()> {
     let shown = fs::read_link(paths.background()).is_ok_and(|link| link == background);
     if gone || (shown && made == made_from(paths, &name)) {
         drop(one);
-        // An app installed since takes the theme now; the session does not
-        // wait for it.
-        let _ = quiet("nova-theme-apply").spawn();
         let _ = backdrop::renew(paths);
         follow_the_sun(paths);
         return Ok(());
