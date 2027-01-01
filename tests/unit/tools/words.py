@@ -11,7 +11,7 @@ import sys
 
 NAMES = set("""
   Nova Wi-Fi Bluetooth App Center Caffeine Quick Look Settings Files Calendar Calculator Dictation
-  CachyOS Linux Arch KDE Plasma GNOME Nautilus Hyprland Flathub Flatpak AUR Steam Spotify Firefox
+  CachyOS Linux Arch KDE Plasma GNOME Quickshell Qt Nautilus Hyprland Flathub Flatpak AUR Steam Spotify Firefox
   Google Cloudflare Apple ID Latin English Open-Meteo Tesseract Nerd Font JetBrainsMono VS Code
   Sublime Text Neovim Zed Basic Calendar Intel NVIDIA Super Shift Ctrl Alt Return Esc Tab Space
   Delete Print Caps Lock January February March April May June July August September October
