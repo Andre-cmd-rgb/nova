@@ -7,6 +7,8 @@ window-padding-y = 14
 window-decoration = none
 background-opacity = 0.85
 background-blur = true
+# Else dim text is too faint to read on a light theme.
+faint-opacity = 0.7
 gtk-titlebar = false
 # Else each new theme is announced in every window.
 app-notifications = no-config-reload
