@@ -13,6 +13,8 @@ sed -e "s/@font@/Inter,$(points 10)/; s/@small@/Inter,$(points 8)/; s/@fixed@/mo
   -e "s/@icons@/${icons:-breeze$([[ $mode == light ]] || echo -dark)}/" "$theme/kdeglobals" | put "$look/etc/kdeglobals"
 # The same as a scheme, which an app's own list of schemes shows as Nova.
 sed -n 's/\[\$i\]//; /^# Nova only/q; p' "$theme/kdeglobals" | put "$look/share/color-schemes/Nova.colors"
+# The page of its editors, Kate's and KWrite's.
+put "$look/share/org.kde.syntax-highlighting/themes/nova.theme" <"$theme/kde-editor.theme"
 # A helper of KDE's would write Plasma's look into GTK's settings.
 put "$look/etc/kded6rc" <<<$'[Module-gtkconfig][$i]\nautoload=false'
 

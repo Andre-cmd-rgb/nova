@@ -88,6 +88,11 @@ accent-color='$accent'
 $cursor
 EOF
 
+# The page of GNOME Text Editor, which has one of its own and not GTK's. Not
+# locked, as another may be picked there. An open one takes it when next opened.
+put "$look/share/gtksourceview-5/styles/nova-$mode.xml" <"$theme/gtk-editor.xml"
+DCONF_PROFILE=${DCONF_PROFILE%/*}/look dconf write /org/gnome/TextEditor/style-scheme "'nova-$mode'"
+
 # The one before stays, as open apps may still be reading it.
 [[ ! -d $themes ]] || find "$themes" -mindepth 1 -maxdepth 1 ! -name "$gtk" ! -name "${last:-.}" -exec rm -rf {} +
 for old in "$flatpak"/extension/org.gtk.Gtk3theme.Nova-*; do
