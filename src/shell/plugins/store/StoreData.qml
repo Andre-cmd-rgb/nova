@@ -56,7 +56,8 @@ Item {
   }
 
   function update(app) {
-    ask("update", app, Model.installedFrom(app, installed))
+    var from = Model.installedFrom(app, installed)
+    if (from) ask("update", app, from)
   }
 
   function remove(app) {

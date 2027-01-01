@@ -162,7 +162,7 @@ ago() { # seconds: the last answer is that old
   esac'
   check
   [ "$(jq -c '[.updates[] | select(.kind == "flatpak")]' "$OUT")" = \
-    '[{"name":"Draw","old":"1.9","new":"2.0","size":12500000,"repo":"flathub","kind":"flatpak"},{"name":"org.example.Runtime","old":"","new":"","size":800000,"repo":"flathub","kind":"flatpak"}]' ]
+    '[{"name":"Draw","old":"1.9","new":"2.0","size":12500000,"repo":"flathub","kind":"flatpak","app":"org.example.Draw"},{"name":"org.example.Runtime","old":"","new":"","size":800000,"repo":"flathub","kind":"flatpak","app":"org.example.Runtime"}]' ]
 }
 
 @test "the AUR's updates are asked of its helper, and go when they are installed" {

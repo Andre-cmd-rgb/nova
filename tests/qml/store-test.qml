@@ -98,9 +98,10 @@ ShellRoot {
     // ---- updates ----
     var updates = Model.readUpdates(JSON.stringify({ error: null, updates: [
       { name: "gimp", old: "3.0.4-1", new: "3.0.6-1", size: 1, kind: "app" }, { name: "mesa", old: "1", new: "2", size: 1, kind: "system" }, { name: "linux", old: "1", new: "2", size: 1, kind: "system" },
-      { name: "GIMP", old: "3.0.4", new: "3.0.6", size: 110000000, kind: "flatpak" }, { name: "org.kde.krita", old: "5", new: "5", size: 0, kind: "flatpak" }, { name: "Mesa", old: "1", new: "2", size: 1, kind: "flatpak" }
+      { name: "GNU Image Manipulation Program", old: "3.0.4", new: "3.0.6", size: 110000000, kind: "flatpak", app: "org.gimp.GIMP" }, { name: "org.kde.krita", old: "5", new: "5", size: 0, kind: "flatpak", app: "org.kde.krita" },
+      { name: "Inkscape", old: "1", new: "2", size: 1, kind: "flatpak", app: "io.example.Inkscape" }
     ] }), catalog)
-    same([names(updates.apps.map(update => update.app)), updates.apps[0].text, updates.apps[1].text, updates.others], ["GIMP,Krita", "3.0.4 → 3.0.6 · 110 MB", "5", 2], "Flathub's apps, by name or ID, without what they stand on")
+    same([names(updates.apps.map(update => update.app)), updates.apps[0].text, updates.apps[1].text, updates.others], ["GIMP,Krita", "3.0.4 → 3.0.6 · 110 MB", "5", 2], "Flathub's apps, by their ID: two can have one name")
     same(Model.systemText(updates), "GIMP, and 2 other packages", "what comes with the system")
     same([Model.systemText({ withSystem: ["A", "B", "C", "D", "E"], others: 1 }), Model.systemText({ withSystem: [], others: 1 })], ["A, B, C and 2 more apps, and 1 other package", "1 package"], "many, and one")
     same([
