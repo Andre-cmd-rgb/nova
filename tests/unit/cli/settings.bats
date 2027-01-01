@@ -24,7 +24,7 @@ setup() {
   for tool in bash cat jq sed awk grep df find uname sort head tail cut tr mkdir mv mktemp dirname readlink rm env timeout tac flock; do
     ln -s "$(command -v "$tool")" "$SCRATCH/sys/$tool"
   done
-  for tool in nova-settings nova-idle-lock nova-idle-screen-off nova-shell-config nova-hw-battery nova-hyprland-toggle-enabled \
+  for tool in nova-settings nova-idle-lock nova-idle-screen-off nova-idle-sleep nova-shell-config nova-hw-battery nova-hyprland-toggle-enabled \
     nova-default-browser nova-default-editor nova-default-terminal; do
     ln -s "$REPO_ROOT/src/cli/bin/$tool" "$SCRATCH/bin/$tool"
   done
@@ -34,6 +34,7 @@ setup() {
 nova-settings() { PATH=$SAFE_PATH "$SCRATCH/bin/nova-settings" "$@"; }
 nova-idle-lock() { PATH=$SAFE_PATH "$SCRATCH/bin/nova-idle-lock" "$@"; }
 nova-idle-screen-off() { PATH=$SAFE_PATH "$SCRATCH/bin/nova-idle-screen-off" "$@"; }
+nova-idle-sleep() { PATH=$SAFE_PATH "$SCRATCH/bin/nova-idle-sleep" "$@"; }
 
 teardown() { teardown_scratch; }
 
@@ -352,6 +353,25 @@ LOG
     [[ $output == "Usage: nova idle screen-off"* ]]
   done
   [ ! -e "$HOME/.config/nova/shell.json" ]
+}
+
+@test "idle sleep: a quarter of an hour, set in minutes, never, said back, and nonsense refused" {
+  stub nova-shell
+  [ "$(nova-idle-sleep)" = "15 min" ]
+  [ "$(nova-idle-sleep 30)" = "On battery, the computer sleeps 30 min after the screen turns off under the lock." ]
+  [ "$(jq -c '[.idle.sleepOnBattery, .idle.screenOffOnBattery]' "$HOME/.config/nova/shell.json")" = '[1800,60]' ]
+  [ "$(nova-idle-sleep)" = "30 min" ]
+  [ "$(state lock .sleepOnBattery)" = 1800 ]
+  [ "$(nova-idle-sleep never)" = "On battery, the computer stays awake under the lock." ]
+  [ "$(nova-idle-sleep)" = never ]
+  # A file from before there was one.
+  config '{"version":1,"idle":{"lock":600}}'
+  [ "$(nova-idle-sleep)" = "15 min" ]
+  [ "$(state lock .sleepOnBattery)" = 900 ]
+  for bad in 0 721 abc -5 1.5 "1 2"; do
+    run nova-idle-sleep "$bad"
+    [ "$status" -eq 2 ]
+  done
 }
 
 @test "idle screen-off: a minute and twelve hours are the ends taken" {
