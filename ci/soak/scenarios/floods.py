@@ -122,6 +122,28 @@ def clipboard(desk, trial):
     os.remove(made)
 
 
+@scenario("a megabyte copied, sixty times", grows=60)
+def large_copies(desk, trial):
+    made = "/var/tmp/soak/copied"
+    pulse = Pulse(desk)
+    before, slowest = pss(desk.shell()), 0
+    for number in trial.rounds(60, 60):
+        with open(made, "w") as file:
+            file.write(f"{number}\n" + "a line of text to be copied, and another\n" * 24_000)
+        began = time.monotonic()
+        desk.person("sh", "-c", f"wl-copy <'{made}'", timeout=10)
+        desk.ipc("shell", "ping")
+        slowest = max(slowest, time.monotonic() - began)
+        time.sleep(0.3)
+    time.sleep(3)
+    most, kept = pss(desk.shell()), desk.environment["HOME"] + "/.local/state/nova/clipboard-history.json"
+    trial.note(f"the shell went from {before:.0f} to {most:.0f} MB; the history's file is {os.path.getsize(kept) / 1e6 if os.path.exists(kept) else 0:.0f} MB")
+    trial.check(most < before + 60, f"60 copies of a megabyte cost the shell {most - before:.0f} MB")
+    pulse.stop(trial, 1)
+    desk.person("pkill", "-x", "wl-copy")
+    os.remove(made)
+
+
 @scenario("5,000 apps, and some that are none", grows=90)
 def apps(desk, trial):
     folder = desk.environment["HOME"] + "/.local/share/applications"

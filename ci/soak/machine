@@ -7,7 +7,8 @@
 #
 #   ci/soak/machine up <tree>     as root in a privileged container; <tree> is what ci/run install made
 #   ci/soak/machine in <command>  runs it there, as root
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "soak: line $LINENO failed: $BASH_COMMAND" >&2' ERR
 
 pid_file=/var/tmp/soak.pid
 person=ada
@@ -42,12 +43,11 @@ settle_system() { # card
     printf '[Service]\nExecStart=\nExecStart=/usr/bin/sleep 1\n' >"/etc/systemd/system/systemd-$unit.service.d/soak.conf"
   done
   ln -sf /usr/lib/systemd/system/multi-user.target /etc/systemd/system/default.target
-  mkdir -p /etc/systemd/system.conf.d /etc/systemd/user.conf.d /var/tmp/soak/cores
+  mkdir -p /etc/systemd/system.conf.d /etc/systemd/user.conf.d /etc/environment.d /etc/dbus-1/system.d /var/tmp/soak/cores
   printf '[Manager]\nDefaultLimitCORE=infinity\n' | tee /etc/systemd/system.conf.d/soak.conf >/etc/systemd/user.conf.d/soak.conf
   chmod 1777 /var/tmp/soak/cores
   echo /var/tmp/soak/cores/%e.%p >/proc/sys/kernel/core_pattern
 
-  mkdir -p /etc/dbus-1/system.d
   # Anybody may be any service: the tests stand in for NetworkManager and the rest.
   cat >/etc/dbus-1/system.d/soak.conf <<'BUS'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -93,13 +93,15 @@ boot() {
   local i first=''
   for ((i = 0; i < 300; i++)); do
     first=$(pgrep -P "$!" | head -1) || true
-    [[ -z $first ]] || echo "$first" >"$pid_file"
-    case $(inside systemctl is-system-running 2>/dev/null) in running | degraded) break ;; esac
+    if [[ -n $first ]]; then
+      echo "$first" >"$pid_file"
+      case $(inside systemctl is-system-running 2>/dev/null || true) in running | degraded) break ;; esac
+    fi
     sleep 0.2
   done
+  echo "the computer is $(inside systemctl is-system-running || true)"
   inside systemctl list-units --failed --plain --no-legend
   inside udevadm trigger --subsystem-match=drm --settle
-  inside systemctl is-system-running || true
 }
 
 inside() { nsenter -t "$(<"$pid_file")" -m -p -u -i -C -- "$@"; }
@@ -112,7 +114,10 @@ up() {
     xdg-desktop-portal-hyprland pipewire-pulse brightnessctl foot python-dbusmock >/dev/null
   rsync -rlpt --omit-dir-times --chown=root:root --chmod=D755 "$tree"/ /
   glib-compile-schemas /usr/share/glib-2.0/schemas
-  printf "%s.UTF-8 UTF-8\n" de_DE ar_EG >>/etc/locale.gen && locale-gen >/dev/null
+  # CachyOS's container comes without the languages' sources.
+  pacman -S --noconfirm glibc >/dev/null
+  printf '%s.UTF-8 UTF-8\n' de_DE ar_EG >>/etc/locale.gen
+  locale-gen >/dev/null
   settle_system "$card"
   boot
 }

@@ -10,6 +10,7 @@ that fails gets a new login after it, and leaves its log and its pictures in
 $NOVA_SHOTS/<group>/<scenario>. What is random comes from SOAK_SEED, which is
 printed. The last check is that a logout leaves nothing of Nova running.
 """
+import glob
 import importlib
 import json
 import os
@@ -93,6 +94,9 @@ def attempt(desk, group, scenario, seed):
             desk.picture(folder + "/failed.jpg")
         with open(folder + "/journal.txt", "w") as file:
             file.write(nova.run("journalctl", "-q", "--all", "-o", "short-precise", "--after-cursor", mark, timeout=60).stdout[-4_000_000:])
+        for log in glob.glob(f"{nova.RUNTIME}/hypr/*/hyprland.log"):
+            with open(folder + "/hyprland.txt", "w") as file:
+                file.write(nova.read(log)[-1_000_000:])
         for core in os.listdir(nova.CORES):
             shutil.move(f"{nova.CORES}/{core}", f"{nova.WORK}/core.{slug}.{core}")
     if trial.wrong or about["login"] is not None:
