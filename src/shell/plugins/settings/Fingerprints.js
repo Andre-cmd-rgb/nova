@@ -7,8 +7,10 @@ const FINGERS = [
   "left-index-finger", "left-thumb", "left-middle-finger", "left-ring-finger", "left-little-finger"
 ]
 
-// Says the fingers added and how many touches the reader wants.
+// Says the fingers added, whether sudo takes one, and how many touches the
+// reader wants.
 const READ = `fprintd-list "$(id -un)"
+grep -s '^auth.*pam_fprintd' /etc/pam.d/sudo
 device=$(busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager net.reactivated.Fprint.Manager GetDefaultDevice | cut -d '"' -f 2)
 busctl --system get-property net.reactivated.Fprint "$device" net.reactivated.Fprint.Device num-enroll-stages`
 
@@ -29,6 +31,10 @@ function enrolled(text) {
 function stages(text) {
   const match = /^i (-?\d+)\s*$/m.exec(String(text))
   return match ? Math.max(0, Number(match[1])) : -1
+}
+
+function sudo(text) {
+  return /^auth.*pam_fprintd/m.test(String(text))
 }
 
 // How far an enrolment is, 0 to 1, where the reader does not say how many
