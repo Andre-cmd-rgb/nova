@@ -120,7 +120,7 @@ history() { # minutes watts
   ln -s "$nova_battery" "$SCRATCH/nova-battery-info"
   write_file "$NOVA_POWER_SUPPLY/BAT0/charge_control_start_threshold" 75
   write_file "$NOVA_POWER_SUPPLY/BAT0/charge_control_end_threshold" 80
-  [ "$("$SCRATCH/nova-battery-info" --shell)" = $'percentage\t62%\nstate\tdischarging\nrate\t7.2W\nsize\t41Wh\ntime\t3h 18m\ncycles\t144\nthreshold\t75-80%' ]
+  [ "$("$SCRATCH/nova-battery-info" --shell)" = $'percentage\t62%\nstate\tdischarging\nrate\t7.2 W\nsize\t41 Wh\ntime\t3h 18m\ncycles\t144\nthreshold\t75-80%' ]
 }
 
 @test "days older than a month go, and forget leaves nothing" {

@@ -57,7 +57,7 @@ function figures(facts, flow) {
   const before = facts.state === (flow === "spending" ? "charging" : "discharging")
   return [
     moving ? [flow === "spending" ? "Time left" : "Time to full", (before ? "" : facts.time) || "Not known yet"] : ["", ""],
-    [flow === "spending" ? "Using" : "Charging at", moving && !before && facts.rate !== "0W" ? facts.rate : ""],
+    [flow === "spending" ? "Using" : "Charging at", moving && !before && facts.rate !== "0 W" ? facts.rate : ""],
     ["Battery size", facts.size],
     ["Charge cycles", facts.cycles]
   ].filter(pair => pair[1])
