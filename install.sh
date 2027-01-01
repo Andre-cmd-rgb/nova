@@ -335,7 +335,8 @@ settle() {
     systemctl enable bluetooth.service
     echo bluetooth.service >>"$state/units"
   fi
-  # The package switches it on in every desktop; Nova's session starts it itself.
+  # The package switches it on in every desktop; Nova's session has
+  # nova-keyring.service instead.
   was_here gnome-keyring || ! has gnome-keyring || systemctl --global disable gnome-keyring-daemon.socket
 }
 
