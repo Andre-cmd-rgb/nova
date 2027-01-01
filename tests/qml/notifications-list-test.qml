@@ -45,6 +45,7 @@ ShellRoot {
     readonly property int thickness: 28
     readonly property bool tucked: false
     readonly property string fontFamily: "monospace"
+    readonly property color textColour: "white"
     readonly property string focusedOutput: ""
     readonly property var slots: [thing]
     readonly property var buttons: []

@@ -365,6 +365,8 @@ Item {
     if (listing) return list.close()
     for (const row of now) if (row.up) lower(row.key, true)
     change(now.map(row => row.unread || row.missed ? Object.assign({}, row, { unread: false, missed: false }) : row))
+    // It opens on the newest there is.
+    publish()
     history.active = true
     history.item.show()
   }
