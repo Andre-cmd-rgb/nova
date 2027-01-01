@@ -67,14 +67,15 @@ QtObject {
 
   // Opens the plugin's panel and hands <payload> to its open() once it has
   // loaded; a bar widget's panel takes none. False for a plugin that is
-  // unknown, switched off, a widget not in the bar, or has nothing to open.
+  // unknown, switched off, or has nothing to open, and for a widget that is not
+  // in the bar or has nothing to show, which is no fault: there is no battery.
   function summon(id, payload) {
     id = String(id || "")
     if (id === "") return false
     var manifest = registry.manifests[id]
     if (!manifest) return refuse("summon: unknown plugin " + id)
     if (!registry.isOn(id)) return refuse("summon: plugin not enabled, not summoning: " + id)
-    if (barOwns(id)) return askBar("openPanel", id) || refuse("summon: no live bar widget for: " + id)
+    if (barOwns(id)) return askBar("openPanel", id)
     if (!kindOf(manifest)) return refuse("summon: nothing to open for " + id)
     called = Object.assign({}, called, { [id]: true })
     if (!known[id]) known = Object.assign({}, known, { [id]: true })
@@ -87,7 +88,7 @@ QtObject {
   function hide(id) {
     id = String(id || "")
     if (id === "") return false
-    if (barOwns(id)) return askBar("closePanel", id) || refuse("hide: no live bar widget for: " + id)
+    if (barOwns(id)) return askBar("closePanel", id)
     invoke(id, "close", null)
     forget(id)
     return true
