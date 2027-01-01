@@ -426,9 +426,22 @@ Column {
   component ModeLine: Line {
     id: modeLine
     required property string source
-    // Another mode picked for now, from the menu or the bar.
-    readonly property bool other: PowerModes.pluggedIn === (source === "plugged-in") && PowerModes.active !== ""
+    // Another mode picked for now, from the menu or the bar; said once it has
+    // stayed so, as one being set is another for a moment too.
+    readonly property bool differs: PowerModes.pluggedIn === (source === "plugged-in") && PowerModes.active !== ""
       && !!root.modes[source] && PowerModes.active !== root.modes[source] && !modeSetter.running
+    property bool other: false
+    onDiffersChanged: {
+      other = false
+      if (differs) settled.restart()
+      else settled.stop()
+    }
+
+    Timer {
+      id: settled
+      interval: 600
+      onTriggered: modeLine.other = true
+    }
 
     detail: other ? PowerModes.name(PowerModes.active) + " for now" : ""
 

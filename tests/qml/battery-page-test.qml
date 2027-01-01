@@ -107,10 +107,11 @@ echo "$*" >>"$HOME/stub-calls"
     running: true
     property int waited: 0
     onTriggered: {
-      const there = page.item && page.item.record.present && page.item.modes.battery
+      const there = page.item && page.item.record.present && page.item.modes.battery && Commons.PowerModes.active !== ""
       if (!there && ++waited < 100) return
       running = false
       test.picture("today", test.look)
+      test.check(!test.shows("Balanced for now"), "another mode in use is not said at once: one being set is another for a moment")
     }
   }
 
@@ -150,6 +151,7 @@ echo "$*" >>"$HOME/stub-calls"
     const modes = group("performance")
     check(modes.value === "power-saver" && items().filter(item => item.options !== undefined && item.options.length === 3 && item.value === "performance").length === 1,
       "each power source's mode")
+    check(shows("Balanced for now"), "  and another one in use for now")
     modes.changed("balanced")
     check(modes.value === "balanced", "  another shows at once")
 
