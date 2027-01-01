@@ -165,6 +165,14 @@ expect() { # the line `only` should print
   [ "$output" = "Nova is fine." ]
 }
 
+@test "a mistyped password is no fault of polkit's" {
+  stub systemctl '[[ $* == "list-units"* ]] && echo "polkit-agent-helper@1-4113-929_4305-0.service loaded failed failed Helper"; exit 0'
+  run doctor
+  [ "$output" = "Nova is fine." ]
+  stub systemctl '[[ $* == "list-units"* ]] && echo "polkit.service loaded failed failed Authorization Manager"; exit 0'
+  expect "unit-polkit.service | Nothing can ask for the administrator's password | systemctl restart polkit.service"
+}
+
 @test "a portal that is not installed" {
   rm "$NOVA_USR/share/xdg-desktop-portal/portals/hyprland.portal"
   expect "portal-hyprland | xdg-desktop-portal-hyprland is missing | pkexec pacman -S --needed --noconfirm xdg-desktop-portal-hyprland"
