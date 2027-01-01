@@ -29,8 +29,9 @@ Item {
   readonly property string screenName: sections.screenName
 
   readonly property bool shows: !!widget && widget.visible
-  readonly property real wants: shows ? Math.ceil(widget.implicitWidth) : 0
-  readonly property real least: shows ? Math.min(wants, Math.ceil(widget.leastWidth ?? wants)) : 0
+  readonly property real wants: shows ? BarModel.pixels(widget.implicitWidth) : 0
+  readonly property real least: shows ? Math.min(wants, BarModel.pixels(widget.leastWidth ?? wants)) : 0
+  readonly property bool vital: shows && widget.vital === true
   readonly property bool drawn: shows && visible && width > 0 && height > 0
 
   readonly property Component source: {

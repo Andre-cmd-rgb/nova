@@ -61,6 +61,12 @@ function reached(slots, focusedScreen) {
   return slots.reduce((best, slot) => !best || rank(slot) > rank(best) ? slot : best, null)
 }
 
+// A widget's length along the bar: whole pixels, and none for what is no
+// length, which would leave every widget without one.
+function pixels(wanted) {
+  return isFinite(wanted) ? Math.max(0, Math.ceil(wanted)) : 0
+}
+
 // Takes <over> px from <items>, in their order, each down to its <least> at
 // most. What is left to take; below 0, the room there is to spare.
 function squeeze(items, over) {

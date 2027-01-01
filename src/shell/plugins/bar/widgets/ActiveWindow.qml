@@ -17,7 +17,7 @@ BarWidget {
   readonly property int inset: Style.space(8)
 
   visible: title !== ""
-  implicitWidth: Math.min(Number(setting("maxWidth", 280)), words.implicitWidth) + 2 * inset
+  implicitWidth: Math.min(Number(setting("maxWidth", 280)) || 280, words.implicitWidth) + 2 * inset
   implicitHeight: thickness
 
   BarButton {
