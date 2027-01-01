@@ -6,7 +6,7 @@ import "StoreModel.js" as Model
 
 // What the App Center lacks on this computer, and one button that brings it,
 // for one password.
-ControlFace {
+CursorSurface {
   id: card
 
   property var store: null
