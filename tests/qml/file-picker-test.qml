@@ -445,19 +445,22 @@ ShellRoot {
 
   // ---- the rest -----------------------------------------------------------------------------
 
+  function titles() { return picker.windows.filter(w => w.visible).map(w => w.title) }
+
   function rest() {
     return asked({ title: "First" }).concat([
       () => other.connected = true,
       until(() => other.connected, "another app asks"),
       () => other.say(pick({ title: "Second", mode: "folder" })),
-      until(() => test.picker.picks.length === 2, "and waits"),
+      until(() => titles().length === 2, "and has a window of its own beside it"),
+      picture("picker-two"),
       () => {
-        same(win.title, "First", "for the first")
+        same(titles(), ["First", "Second"], "each by its own words")
         win.visible = false
       },
       until(() => test.heard.length > 0 && !app.connected, "closed by the window manager"),
-      () => same(test.heard, ['{"type":"cancel"}'], "is given up"),
-      until(() => test.win && test.win.title === "Second", "then the other has its window"),
+      () => same([test.heard, test.heardB], [['{"type":"cancel"}'], []], "one is given up, and the other is not"),
+      until(() => test.win && test.win.title === "Second", "which stays"),
       () => other.connected = false,
       until(() => !test.win && test.picker.picks.length === 0, "which goes with the app"),
       () => same(test.heardB, [], "and nothing is said"),
