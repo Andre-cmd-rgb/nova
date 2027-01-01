@@ -1,12 +1,15 @@
-"""More than anybody would send: notifications, icons, copies, apps, songs."""
+"""More than anybody would send: notifications, icons, copies, apps, songs,
+and weeks without a restart."""
 import os
 import signal
 import threading
 import time
 
-from desktop import HERE, PERSON, pss, read, wait
+from desktop import HERE, PERSON, files_open, heap, pss, read, run, wait
 
-from . import close_all, scenario
+from . import close_all, panels, plug, scenario, unplug
+from .lock import SLEEP, asleep, held, secure, suspend, unlock
+from .screens import GONE
 
 
 class Pulse:
@@ -184,3 +187,50 @@ def apps(desk, trial):
     desk.person("sh", "-c", f"rm -rf '{folder}'")
     desk.settle(30)
     trial.note(f"the shell with them gone: {pss(desk.shell()):.0f} MB; threads {read(f'/proc/{desk.shell()}/status').split('Threads:')[1].split()[0]}")
+
+
+@scenario("three weeks without a restart", allow=[*GONE, *SLEEP, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
+def weeks(desk, trial):
+    """A day each round: a night asleep, the lock opened, a screen on the desk
+    and off it, messages, copies, and some windows opened and closed."""
+    began, monotonic, mark, told = time.time(), time.monotonic(), desk.journal_end(), []
+
+    def state():
+        return int(run("du", "-sk", desk.environment["HOME"] + "/.local/state", desk.environment["HOME"] + "/.cache", "-c").stdout.split()[-2]) / 1024
+
+    def look(day):
+        desk.settle()
+        shell = desk.shell()
+        told.append({"in use": heap(shell, give_back=True).get("allocated", 0), "held": pss(shell), "files": files_open(shell), "on disk": state()})
+        trial.note(f"after day {day}: " + ", ".join(f"{what} {count:.0f}" for what, count in told[-1].items()))
+
+    try:
+        for day in trial.rounds(21, 260):
+            suspend()
+            trial.check(wait(asleep, 10, 0.02), "the computer did not go to sleep")
+            time.clock_settime(time.CLOCK_REALTIME, time.time() + 86400)
+            wait(lambda: not asleep(), 10)
+            trial.check(held(desk) and secure(desk), f"awake after a night, and not locked: {desk.lock_state()}")
+            unlock(desk, trial)
+            plug(desk, "SOAK-1", "1920x1200", 1.25)
+            throw(desk, "notifications", 15, trial.random.random())
+            for number in range(5):
+                desk.copy(f"copied on day {day}, {number} {'x' * 2000}".encode())
+            for plugin, payload in trial.random.sample(panels(), 5):
+                desk.ipc("shell", "summon", plugin, payload)
+                time.sleep(0.3)
+                desk.ipc("shell", "hide", plugin)
+            unplug(desk, "SOAK-1")
+            desk.ipc("notifications", "dismissAll")
+            if day % 6 == 2:
+                look(day + 1)
+    finally:
+        time.clock_settime(time.CLOCK_REALTIME, began + time.monotonic() - monotonic)
+    close_all(desk)
+    first, last = told[0], told[-1]
+    trial.check(0 < last["in use"] < first["in use"] + 30, f"{first['in use']:.0f} MB were in use in the first days, {last['in use']:.0f} after weeks")
+    trial.check(last["files"] <= first["files"] + 5, f"the shell had {first['files']} files open in the first days, and {last['files']} after weeks")
+    trial.check(last["on disk"] < first["on disk"] + 20, f"what is kept on disk grew from {first['on disk']:.0f} to {last['on disk']:.0f} MB")
+    lines = sum(who == "nova-shell" for who, _, _ in desk.journal(mark)) / (day + 1)
+    trial.note(f"{lines:.0f} lines a day in the log")
+    trial.check(lines < 300, f"the shell writes {lines:.0f} lines a day to the log")
