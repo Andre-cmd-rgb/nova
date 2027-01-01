@@ -138,7 +138,7 @@ FocusScope {
       x: sharp((parent.width - width) / 2)
       y: sharp((parent.height - height) / 2)
       width: sharp(Math.min(parent.width - 2 * Style.spacing.xl, sheet.cardWidth))
-      height: sharp(Math.min(parent.height - 2 * Style.spacing.xl, 2 * padding + head.height + body.contentHeight + foot.room))
+      height: sharp(Math.min(parent.height - 2 * Style.spacing.xl, 2 * padding + head.height + form.implicitHeight + foot.room))
       padding: Style.spacing.sheetPadding
       radius: Style.cornerRadius
       color: Commons.Color.background
@@ -189,7 +189,9 @@ FocusScope {
         y: head.y + head.height
         width: head.width
         height: card.height - y - foot.room - card.padding
-        contentHeight: form.implicitHeight
+        // The card on whole pixels can be a part of one too low for its form,
+        // which is no reason to scroll.
+        contentHeight: form.implicitHeight > height + 1 ? form.implicitHeight : height
         clip: contentHeight > height
         interactive: clip
         boundsBehavior: Flickable.StopAtBounds
