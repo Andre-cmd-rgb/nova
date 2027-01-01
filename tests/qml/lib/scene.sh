@@ -74,6 +74,10 @@ scene_home() {
   fi
   cp "$repo/LICENSE" "$home/Documents/Contract.txt"
   cp "$repo/README.md" "$home/Documents/Notes.md"
+  mkdir -p "$home/Documents/Invoices" "$home/Documents/Trip to Lisbon"
+  head -c 18400 /dev/zero >"$home/Documents/Budget 2026.ods"
+  head -c 2310000 /dev/zero >"$home/Documents/Floor plan.pdf"
+  touch -d '9 days ago' "$home/Documents/Invoices" "$home/Documents/Budget 2026.ods"
   cp "$repo/src/shell/shell.qml" "$home/Projects/shell.qml"
   cat >"$home/privacy-list" <<'EOF'
 {"store":true,"apps":[
@@ -97,6 +101,18 @@ EOF
     {name: "mesa", old: "1:26.3.1-1", new: "1:26.3.2-1", size: 31000000, repo: "cachyos", kind: "system"},
     {name: "Flatseal", old: "2.3.1", new: "2.4.0", size: 5200000, repo: "flathub", kind: "flatpak"}] |
     {checked: $now, updates: ., download: (map(.size) | add), restart: true, news: [], error: null}' >"$state/updates.json"
+  # An app or two for each of the App Center's shelves.
+  jq -Rn '[inputs | split("|") | {id: .[0], name: .[1], category: .[2], summary: .[3], page: (.[0] + ".json"),
+      sources: [{kind: "flathub", app: .[0]}], featured: .[2], position: 0, rank: 900}]' >"$home/more-apps.json" <<'EOF'
+org.libreoffice.LibreOffice|LibreOffice|work|Documents, spreadsheets and slides
+md.obsidian.Obsidian|Obsidian|work|Notes that link to each other
+com.visualstudio.code|Visual Studio Code|develop|Edit, run and debug code
+org.gnome.Boxes|Boxes|develop|Virtual computers
+org.videolan.VLC|VLC|media|Plays most films and songs
+com.spotify.Client|Spotify|media|Music and podcasts online
+net.ankiweb.Anki|Anki|learn|Flash cards that come back in time
+org.kde.kalgebra|KAlgebra|learn|Graph calculator
+EOF
   event() { # calendar file, id, lines...
     local file=$1 id=$2
     shift 2

@@ -205,7 +205,7 @@ desktop() {
   shot capture 1.5
   ipc nova.capture thaw "$XDG_RUNTIME_DIR/pick" >/dev/null || true
 
-  card file-picker file-picker.sock "$(jq -nc --arg home "$HOME" '{type: "pick", mode: "open", folder: $home, title: "Attach a file", accept: "Attach",
+  card file-picker file-picker.sock "$(jq -nc --arg home "$HOME" '{type: "pick", mode: "open", folder: ($home + "/Documents"), title: "Attach a file", accept: "Attach",
     filters: [{name: "All files", globs: ["*"]}], places: [{label: "Home", path: $home, glyph: "home"}, {label: "Documents", path: ($home + "/Documents"), glyph: "documents"}]}')"
   card prompt prompts.sock '{"type":"ask","glyph":"drive","title":"“Backup” is encrypted","text":"Type its passphrase to open it.","fields":[{"id":"pass","label":"Passphrase","secret":true}],"accept":"Unlock"}'
   card prompt-choices prompts.sock '{"type":"ask","glyph":"share","title":"Share your screen","text":"“Chat” asks to see it.","accept":"Share","grants":true,"choices":[{"id":"a","label":"Built-in display","detail":"1920 × 1200","glyph":"monitor","section":"Screens"},{"id":"b","label":"Downloads","detail":"Files","glyph":"window","section":"Windows"}],"chosen":"a"}'
