@@ -4,10 +4,9 @@ import Quickshell
 import Quickshell.Io
 import "plugins/panels/clock" as Clock
 
-// The clock's bar widget with its month panel, the real BarWidget.qml and
-// Panel.qml on a fake bar: the label, the panel opened and closed, its keys
-// turning the month, and the clicks that change the format or ask for a time
-// zone.
+// The clock's bar widget with its month, the real one on a fake bar: the
+// label, the card opened and closed, its keys moving the day and turning the
+// month, and the clicks that change the format or ask for a time zone.
 ShellRoot {
   id: test
 
@@ -67,10 +66,6 @@ ShellRoot {
     return null
   }
 
-  function headerOf(host) {
-    return find(surfaceOf(host), item => item.title !== undefined && item.note !== undefined)
-  }
-
   function finish() {
     console.log("DONE")
     Qt.quit()
@@ -123,20 +118,21 @@ ShellRoot {
     check("opened: the bar knows it is the panel open", test.fakeBar.popup === clock, true)
     const sheet = surfaceOf(clock).keys
     check("it opens on today's month", sheet.onToday, true)
+    sheet.choose("2026-12-31")
     sheet.stepped(1, 0)
-    check("Right turns to the next month", [sheet.shown - sheet.todayMonth, sheet.onToday], [1, false])
-    sheet.stepped(0, 1)
-    check("Down turns a year on", sheet.shown - sheet.todayMonth, 13)
-    sheet.activated(Qt.Key_Return)
-    check("Return comes back to today", sheet.onToday, true)
+    check("Right goes to the next day, and the month with it", [sheet.chosen, sheet.shownAt], ["2027-01-01", { year: 2027, month: 0 }])
+    sheet.stepped(0, -1)
+    check("Up goes a week back", [sheet.chosen, sheet.shownAt], ["2026-12-25", { year: 2026, month: 11 }])
     sheet.struck("]")
     sheet.struck("]")
     sheet.struck("[")
-    check("] and [ turn a month a time", sheet.shown - sheet.todayMonth, 1)
+    sheet.struck("}")
+    check("] and [ turn a month, } a year, and the day chosen stays", [sheet.shownAt, sheet.chosen], [{ year: 2028, month: 0 }, "2026-12-25"])
     sheet.struck("t")
     check("t comes back to today", sheet.onToday, true)
     sheet.struck("c")
-    check("c with no calendar leaves the panel open", clock.opened, true)
+    sheet.activated(Qt.Key_Return)
+    check("c and Return with no calendar leave the card open", clock.opened, true)
     const before = clock.weekStart
     sheet.struck("w")
     check("w switches the day weeks start on", clock.weekStart !== before, true)

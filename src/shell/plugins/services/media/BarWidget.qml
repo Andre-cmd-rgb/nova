@@ -4,14 +4,15 @@ import Quickshell.Hyprland
 import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
+import "../../panels/audio/menu"
 import "MediaModel.js" as Media
 
-// The bar's media widget: a play or pause mark and what plays, title and
-// artist, running past while it plays and does not fit. A click plays or
-// pauses, a middle click skips on, the wheel goes back or on; a right click
-// opens a card with the cover, the transport and every player to pick from.
-// The media service plays.
-BarWidget {
+// What plays, on the bar: a play or pause mark, title and artist, running
+// past while it plays and does not fit. A click plays or pauses, a middle
+// click skips on, the wheel goes back or on; a right click opens the menu
+// with the cover, the buttons and every player to pick from. The playing is
+// the media service's.
+Panel {
   id: widget
   widgetId: "nova.media"
 
@@ -25,11 +26,9 @@ BarWidget {
   readonly property bool shown: title !== "" || artist !== ""
   // The bar shows a tooltip only while its widget says the pointer is on it.
   readonly property bool pointedAt: visible && pointer.containsMouse
-  // This copy's bar is out of sight: its screen shows a window fullscreen,
-  // under which Hyprland fades the bar's layer away (a test sets it).
-  // Hyprland counts a window at full width (maximized) as fullscreen on its
-  // workspace too, with the bar shown over it; the window's own state, as
-  // Hyprland gives it to the toplevel manager, tells the two apart.
+  // Its screen shows a window fullscreen, with the bar faded away under it. A
+  // maximized window counts as fullscreen on its workspace too, with the bar
+  // shown, so the window's own state is asked.
   readonly property var monitor: QsWindow.window && QsWindow.window.screen ? Hyprland.monitorFor(QsWindow.window.screen) : null
   readonly property var workspace: monitor ? monitor.activeWorkspace : null
   property bool covered: !!workspace && workspace.hasFullscreen
@@ -37,21 +36,15 @@ BarWidget {
   // The title runs past.
   readonly property bool scrolling: scroll.running
 
-  property bool cardOpen: false
-  // The text on the card, whose face is the popups' background.
-  readonly property color ink: Commons.Color.popups.text
-
-  function close() {
-    cardOpen = false
-  }
+  onOpenedChanged: if (opened) cursor.start("play")
 
   // A player playing shows pause, one stopped play.
   function mark(isPlaying) {
     return isPlaying ? "\u{F03E4}" : "\u{F040A}"
   }
 
-  // The action on the player the card shows when `onShown`, else on the one
-  // the service picks; with no on-screen display, as the bar shows it.
+  // On the player the menu shows when <onShown>, else on the one the service
+  // picks; with no on-screen display, as the bar shows it.
   function act(action, onShown) {
     if (media) media.press(action, true, onShown ? Media.playerKey(player) : "")
   }
@@ -78,11 +71,8 @@ BarWidget {
       }
     }
 
-    // 180 px of title and artist. Longer, they run past,
-    // in from the right, while they play on a bar that shows, not tucked
-    // away nor under a fullscreen window, with the card closed: a frame each
-    // refresh, and under a fullscreen window a wakeup each, so only then.
-    // Stopped, they are back at the start.
+    // Running past costs a frame each refresh, so only while it plays, can be
+    // seen and the menu is closed.
     Item {
       id: ticker
       anchors.verticalCenter: parent.verticalCenter
@@ -100,7 +90,7 @@ BarWidget {
 
         NumberAnimation on x {
           id: scroll
-          running: tape.implicitWidth > ticker.width && !widget.cardOpen
+          running: tape.implicitWidth > ticker.width && !widget.opened
             && !widget.bar.tucked && !widget.covered && widget.playing
           onRunningChanged: if (!running) tape.x = 0
           loops: Animation.Infinite
@@ -126,7 +116,7 @@ BarWidget {
     onClicked: function(mouse) {
       if (widget.bar) widget.bar.tip.withdraw(widget)
       if (!widget.player) return
-      if (mouse.button === Qt.RightButton) widget.cardOpen = !widget.cardOpen
+      if (mouse.button === Qt.RightButton) widget.toggle()
       else widget.act(mouse.button === Qt.MiddleButton ? "next" : "playPause")
     }
     onWheel: function(wheel) {
@@ -134,112 +124,128 @@ BarWidget {
     }
   }
 
-  BarPopup {
+  MenuCursor {
+    id: cursor
+    stops: ["play"].concat(widget.listed.length > 1 ? widget.listed.map((player, i) => "player " + i) : [])
+  }
+
+  // Return plays or pauses, and left and right skip back and on; on a player
+  // in the list, Return makes it the one shown.
+  QuickMenu {
     id: card
     widget: widget
     host: widget
-    open: widget.cardOpen
-    wantHeight: sheet.implicitHeight
+    cursor: cursor
+    onMoved: dx => widget.act(dx < 0 ? "previous" : "next", true)
+    onPressed: {
+      const index = cursor.at.split(" ")[1]
+      if (index === undefined) widget.act("playPause", true)
+      else widget.media?.choose(widget.listed[index])
+    }
 
-    Column {
-      id: sheet
-      anchors.fill: parent
-      spacing: Style.space(10)
+    Row {
+      width: parent.width
+      spacing: Style.space(12)
 
-      Row {
-        width: parent.width
-        spacing: Style.space(10)
-
-        Cover {}
-
-        Column {
-          width: parent.width - Style.space(74)
-          spacing: Style.space(4)
-
-          CardLine {
-            text: widget.title || "Nothing playing"
-            font.pixelSize: Style.font.subtitle
-            font.bold: true
-          }
-          CardLine {
-            text: widget.artist
-            dim: 1.3
-            font.pixelSize: Style.font.bodySmall
-          }
-          CardLine {
-            text: widget.player && widget.player.trackAlbum ? widget.player.trackAlbum : ""
-            dim: 1.6
-            font.pixelSize: Style.font.caption
-          }
-        }
-      }
-
-      // Back, play or pause, and on, for the player shown, each there when
-      // it says it can.
-      Row {
-        anchors.horizontalCenter: parent.horizontalCenter
-        spacing: Style.space(6)
-
-        Repeater {
-          model: ["previous", "playPause", "next"]
-
-          Button {
-            required property string modelData
-            readonly property bool middle: modelData === "playPause"
-
-            foreground: widget.ink
-            iconText: middle ? widget.mark(widget.playing) : modelData === "next" ? "\u{F04AD}" : "\u{F04AE}"
-            iconSize: middle ? Style.font.iconLarge : Style.font.icon
-            padX: middle ? Style.spacing.panelGap : Style.spacing.controlPaddingX
-            enabled: Media.can(widget.player, modelData)
-            opacity: enabled ? 1.0 : 0.4
-            onClicked: widget.act(modelData, true)
-          }
-        }
-      }
-
-      // Every player, with more than one: a click makes it the one shown
-      // and played.
-      PanelSeparator {
-        visible: widget.listed.length > 1
-        foreground: widget.ink
-      }
+      Cover { id: cover }
 
       Column {
-        visible: widget.listed.length > 1
-        width: parent.width
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - cover.width - parent.spacing
         spacing: Style.space(4)
 
+        CardLine {
+          text: widget.title || "Nothing playing"
+          font.pixelSize: Style.font.title
+          font.bold: true
+        }
+        CardLine {
+          text: widget.artist
+          font.pixelSize: Style.font.body
+        }
+        CardLine {
+          text: widget.player?.trackAlbum || ""
+          color: Commons.Color.quieter(widget.ink, Commons.Color.popups.background, 0.71)
+          font.pixelSize: Style.font.bodySmall
+        }
+      }
+    }
+
+    // Back, play or pause, and on: each works when the player says it can.
+    Stop {
+      menu: card
+      place: "play"
+      implicitHeight: transport.implicitHeight + Style.space(8)
+
+      Row {
+        id: transport
+        anchors.centerIn: parent
+        spacing: Style.space(8)
+
         Repeater {
-          model: widget.listed
-          delegate: PlayerChoice {}
+          model: [
+            { action: "previous", icon: "\u{F04AE}", name: "Previous" },
+            { action: "playPause", icon: widget.mark(widget.playing), name: widget.playing ? "Pause" : "Play" },
+            { action: "next", icon: "\u{F04AD}", name: "Next" }
+          ]
+
+          Button {
+            required property var modelData
+
+            foreground: widget.ink
+            iconText: modelData.icon
+            iconSize: Style.font.iconLarge
+            enabled: Media.can(widget.player, modelData.action)
+            opacity: enabled ? 1.0 : 0.4
+            onClicked: widget.act(modelData.action, true)
+
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.name
+            Accessible.onPressAction: widget.act(modelData.action, true)
+          }
+        }
+      }
+    }
+
+    MenuSection {
+      visible: widget.listed.length > 1
+      title: "PLAYERS"
+
+      Repeater {
+        model: widget.listed.length > 1 ? widget.listed : []
+
+        ChoiceRow {
+          required property var modelData
+          required property int index
+          menu: card
+          place: "player " + index
+          icon: widget.mark(modelData.isPlaying)
+          text: Media.label(modelData) || "Media player"
+          note: modelData.trackTitle ? modelData.identity || "" : ""
+          chosen: !!widget.player && Media.playerKey(modelData) === Media.playerKey(widget.player)
+          onClicked: widget.media?.choose(modelData)
         }
       }
     }
   }
 
-  // Text in the bar's font.
   component BarText: Text {
     textFormat: Text.PlainText
     font.family: widget.bar.fontFamily
   }
 
-  // A line of the card in its ink, quieter at a `dim` above 1, cut short at
-  // its width; none while empty.
+  // None while empty.
   component CardLine: BarText {
-    property real dim: 1
     width: parent.width
     visible: text !== ""
     elide: Text.ElideRight
-    color: dim === 1 ? widget.ink : Commons.Color.quieter(widget.ink, Commons.Color.popups.background, 1 / dim)
+    color: widget.ink
   }
 
-  // The cover of the track shown, or a note where it has none. The player
-  // names the cover's file, which may be a pipe: it is shown from a copy,
-  // once made (Commons/Pictures.qml). Track by track, as a player may write
-  // each cover to one file. A cover at an https address (Spotify's) is
-  // fetched into such a copy, once an address; one at an http address is
-  // not shown.
+  // The track's cover, or a note where it has none, shown from a copy of what
+  // the player names (Commons/Pictures.qml), which may be a pipe, or an https
+  // address (Spotify's). A player may write each cover to one file, so the
+  // copies go by track.
   component Cover: BorderSurface {
     width: Style.space(64)
     height: width
@@ -252,15 +258,10 @@ BarWidget {
       anchors.fill: parent
       anchors.margins: Style.space(2)
       visible: status === Image.Ready
-      // Covers come as large as 1200 px square, for 64 here: one past twice
-      // its pixels a side is drawn no larger (Pictures.safe's room).
       source: Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId,
         { web: true, room: Math.max(width, height) * Screen.devicePixelRatio })
       sourceSize: Qt.size(width, height)
       fillMode: Image.PreserveAspectCrop
-      // The player names its cover, which may be any address, a picture
-      // Quickshell holds too (image://qsimage): only a file or a web
-      // address loads in the background (Util.loadsAsync).
       asynchronous: Util.loadsAsync(source)
     }
 
@@ -270,64 +271,6 @@ BarWidget {
       text: "\u{F075A}"
       color: widget.ink
       font.pixelSize: Style.font.displayLarge
-    }
-  }
-
-  // A player in the card's list: its mark, and its track's title and artist
-  // or its own name; the one shown stands out.
-  component PlayerChoice: BorderSurface {
-    id: choice
-
-    required property var modelData
-    readonly property bool selected: !!widget.player && Media.playerKey(modelData) === Media.playerKey(widget.player)
-
-    width: parent ? parent.width : 0
-    height: line.implicitHeight + Style.space(10)
-    radius: Style.smallRadius
-    color: selected ? Style.selectedFillFor(widget.ink, Commons.Color.accent) : "transparent"
-    frame: selected ? Border.controlSpec("normal", widget.ink, Commons.Color.accent) : Border.none()
-
-    Row {
-      id: line
-      anchors.verticalCenter: parent.verticalCenter
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.leftMargin: choice.edge.left + Style.space(8)
-      anchors.rightMargin: choice.edge.right + Style.space(8)
-      spacing: Style.space(8)
-
-      BarText {
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(18)
-        horizontalAlignment: Text.AlignHCenter
-        text: widget.mark(choice.modelData.isPlaying)
-        color: widget.ink
-        font.pixelSize: Style.font.body
-      }
-
-      Column {
-        anchors.verticalCenter: parent.verticalCenter
-        width: parent.width - Style.space(26)
-        spacing: Style.space(1)
-
-        CardLine {
-          text: Media.label(choice.modelData) || "Media source"
-          font.pixelSize: Style.font.bodySmall
-          font.bold: choice.selected
-        }
-        CardLine {
-          text: choice.modelData.trackArtist || choice.modelData.identity || ""
-          dim: 1.5
-          font.pixelSize: Style.font.caption
-        }
-      }
-    }
-
-    MouseArea {
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: if (widget.media) widget.media.choose(choice.modelData)
     }
   }
 }

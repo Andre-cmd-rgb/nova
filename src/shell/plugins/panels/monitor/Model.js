@@ -1,50 +1,31 @@
 .pragma library
 
-// The display panel's rules, apart from its items: what nova-monitor-state
-// prints, the scales Hyprland will take for a display, the word for a
-// brightness, and where the keys' cursor goes.
+// The display menu's rules, apart from its items: the displays Hyprland tells
+// of, the scales it will take for one, and the call that turns one off.
 
-// nova-monitor-state's answer, a value a line: the brightness (or
-// "unavailable"), four lines the panel does not read, the focused display,
-// its scale, and every display as JSON.
-function readState(text) {
-  const [level, , , , , focused, scale, displays] = String(text || "").split("\n").map(line => line.trim())
-  const lit = !!level && level !== "unavailable"
-  const shown = readDisplays(displays || "")
-  return {
-    hasBacklight: lit,
-    brightness: lit ? Math.max(0, Math.min(100, parseInt(level, 10))) : 0,
-    focused: focused || "",
-    scale: scaleText(scale || ""),
-    displays: shown.displays,
-    enabled: shown.enabled
-  }
-}
-
-// The displays' JSON, and how many of them are on. Anything but a list
-// reads as none.
+// `hyprctl monitors all -j`, as { name, label, enabled, focused, width,
+// height, scale }; anything but a list is none.
 function readDisplays(json) {
   var list
   try {
-    list = json ? JSON.parse(String(json)) : []
+    list = JSON.parse(json)
   } catch (e) {
-    list = []
+    return []
   }
-  if (!Array.isArray(list)) list = []
-  var on = list.filter(function(d) { return d && d.enabled }).length
-  return { displays: list, enabled: on }
+  return (Array.isArray(list) ? list : []).filter(display => display && display.name).map(display => ({
+    name: display.name,
+    label: /^(eDP|LVDS|DSI)-/.test(display.name) ? "Built-in display" : String(display.model || "").trim() || display.name,
+    enabled: !display.disabled,
+    focused: !!display.focused,
+    width: display.width || 0,
+    height: display.height || 0,
+    scale: scaleText(display.scale)
+  }))
 }
 
 // The icon of one display, and of two or more.
 function screensIcon(count) {
   return count > 1 ? "󰍺" : "󰍹"
-}
-
-// A brightness the panel sets: a whole percent from 1 to 100; 1 for
-// anything not a number.
-function percent(value) {
-  var n = Number(value)
-  return isFinite(n) ? Math.max(1, Math.min(100, Math.round(n))) : 1
 }
 
 // A scale as the panel writes it, to two places at most ("1.25", "2");
@@ -139,79 +120,4 @@ function displayCall(name, on) {
     : 'hl.monitor({ output = ' + output + ', disabled = false, mode = "preferred", position = "auto", scale = "auto" })'
   return 'if nova and nova.displays and nova.displays.switch then nova.displays.switch(' + output + ', ' +
     (on ? 'false' : 'true') + ') else ' + plain + ' end'
-}
-
-// ---------------------------------------------------------------- cursor
-
-// The keys' cursor is a section and an index in it. A slider (the
-// brightness, the text size) is one stop at index -1; the scale presets
-// are one stop for j and k, walked by h and l; each display is a stop of
-// its own. <counts> gives the scale presets and the displays.
-
-// The sections shown, top to bottom: the brightness only with a backlight
-// to set, the displays only when there are two or more.
-function sections(hasBacklight, displayCount) {
-  var list = hasBacklight ? ["brightness"] : []
-  list.push("textsize", "scale")
-  if (displayCount > 1) list.push("monitors")
-  return list
-}
-
-function isSlider(section) {
-  return section === "brightness" || section === "textsize"
-}
-
-function oneStop(section) {
-  return isSlider(section) || section === "scale"
-}
-
-function entry(section) {
-  return isSlider(section) ? -1 : 0
-}
-
-function rows(section, counts) {
-  if (section === "scale") return counts.scale
-  if (section === "monitors") return counts.monitors
-  return 0
-}
-
-function at(section, index) {
-  return { section: section, index: index }
-}
-
-// j (<delta> 1) or k (-1): the next stop down or up, into the next section
-// at a section's end; the last display coming up into the displays.
-function move(cursor, delta, list, counts) {
-  var here = list.indexOf(cursor.section)
-  if (here < 0) return at(list[0], entry(list[0]))
-  var inside = !oneStop(cursor.section)
-  if (delta > 0) {
-    if (inside && cursor.index < rows(cursor.section, counts) - 1) return at(cursor.section, cursor.index + 1)
-    if (here < list.length - 1) return at(list[here + 1], entry(list[here + 1]))
-  } else {
-    if (inside && cursor.index > 0) return at(cursor.section, cursor.index - 1)
-    if (here > 0) {
-      var above = list[here - 1]
-      return at(above, oneStop(above) ? entry(above) : rows(above, counts) - 1)
-    }
-  }
-  return cursor
-}
-
-// h or l along the scale presets, held at either end.
-function along(index, delta, count) {
-  var next = Math.max(0, index + delta)
-  return next > count - 1 ? count - 1 : next
-}
-
-// The cursor kept on something shown once sections or rows come or go.
-// A section left with no rows gives the cursor to the one above it.
-function clamp(cursor, list, counts) {
-  const here = list.indexOf(cursor.section)
-  const count = rows(cursor.section, counts)
-  const startOf = section => at(section, entry(section))
-  if (here < 0) return startOf(list[0])
-  if (isSlider(cursor.section)) return at(cursor.section, -1)
-  if (cursor.section === "scale") return cursor.index >= 0 && cursor.index < count ? cursor : at("scale", 0)
-  return count > 0 ? at(cursor.section, Math.max(0, Math.min(count - 1, cursor.index))) : startOf(list[Math.max(0, here - 1)])
 }

@@ -3,12 +3,7 @@
 // stub: bin/nova-power-profile record
 // stub: bin/nova-bluetooth-power record
 // stub: bin/rfkill rfkill
-// stub: bin/nova-monitor-state monitor-state
-// stub: bin/nova-brightness-display record
-// stub: bin/nova-display-text-size record
-// stub: bin/nova-hyprland-monitor-scaling record
-// stub: bin/curl record
-// stub: bin/nova-weather-location record
+// stub: bin/hyprctl record
 // stub: bin/gdbus gdbus
 import QtQuick
 import Quickshell
@@ -98,9 +93,18 @@ ShellRoot {
     function run(command) {}
   }
 
-  // The weather's service, with curl and the location helper stubs that
-  // answer nothing.
-  property Weather.Forecast forecast: Weather.Forecast {}
+  // The weather's service, which a closed panel asks nothing of.
+  property QtObject forecast: QtObject {
+    readonly property var place: ({ name: "Rome", latitude: 41.9, longitude: 12.5, country: "IT", set: true })
+    readonly property var now: ({ temperature: 12, feels: 10, wind: 14, humidity: 80, code: 3, night: false })
+    readonly property var days: ["2026-11-15", "2026-11-16", "2026-11-17"].map(date => ({ date: date, high: 13, low: 8, code: 61, glyph: "\ue318" }))
+    readonly property string glyph: "\ue33d"
+    readonly property bool located: true
+    readonly property bool offline: false
+    readonly property bool spent: false
+    function hold(holder) {}
+    function release(holder) {}
+  }
 
   // Two players, one playing, as the media service would list them.
   property QtObject mediaService: QtObject {
@@ -130,8 +134,6 @@ ShellRoot {
 
   Component { id: power; Power.Panel { bar: test.fakeBar } }
   Component { id: batterylife; Batterylife.BarWidget { bar: test.fakeBar } }
-  // Its directory has a hyphen, which an import cannot name.
-  property var mobileData: Qt.createComponent("file://" + Quickshell.env("TEST_PLUGINS") + "/mobile-data/BarWidget.qml")
   Component { id: audio; Audio.Panel { bar: test.fakeBar } }
   Component { id: network; Network.Panel { bar: test.fakeBar } }
   Component { id: bluetooth; Bluetooth.Panel { bar: test.fakeBar } }
@@ -142,7 +144,7 @@ ShellRoot {
 
   readonly property var panels: [
     { name: "power", made: power }, { name: "batterylife", made: batterylife },
-    { name: "mobile-data", made: mobileData }, { name: "audio", made: audio },
+    { name: "audio", made: audio },
     { name: "network", made: network }, { name: "bluetooth", made: bluetooth },
     { name: "clock", made: clock }, { name: "weather", made: weather },
     { name: "monitor", made: monitor }, { name: "media", made: media }

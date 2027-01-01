@@ -1,10 +1,9 @@
 .pragma library
 .import "../../../Commons/ClockFormat.js" as ClockFormat
 // The clock's rules, kept apart from its label and its calendar: the formats
-// a right click walks, the ISO week, the share of the year and of a life
-// gone, the day weeks start on, and the month's grid. A date here is a year,
-// a month counted from 0 as Date counts them, and a day; the names of months
-// and days are the panel's, from Qt.
+// a right click walks, the ISO week, the share of the year gone, the day
+// weeks start on, and the month's grid. A month is counted from 0, as Date
+// counts them.
 
 var DAY = 86400000
 
@@ -117,6 +116,19 @@ function monthAt(count) {
   return { year: year, month: count - year * 12 }
 }
 
+// The key of the day <days> after the one of <key>.
+function dayAfter(key, days) {
+  const part = String(key).split("-").map(Number)
+  const date = new Date(Date.UTC(part[0], part[1] - 1, part[2] + days))
+  return dayKey(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+}
+
+// The month a day is in, as monthCount counts them.
+function monthOf(key) {
+  const part = String(key).split("-").map(Number)
+  return monthCount(part[0], part[1] - 1)
+}
+
 // A day by its key, at noon: on that day wherever the clocks change, so
 // what the day is named by and opened on.
 function noonOf(key) {
@@ -124,56 +136,9 @@ function noonOf(key) {
   return new Date(Number(part[0]), Number(part[1]) - 1, Number(part[2]), 12)
 }
 
-// ------------------------------------------------------------ memento mori
-
-// Ninety: a round number to measure by, not a table's. Anyone may set
-// their own.
-var LIFE_SPAN = 90
-
-// <value> as text, "" for none; and trimmed.
+// <value> as text, "" for none.
 function text(value) {
   return value === undefined || value === null ? "" : String(value)
-}
-
-function trimmed(value) {
-  return text(value).trim()
-}
-
-// <value> as a whole number written in digits alone; 0 for anything else.
-function wholeNumber(value) {
-  const digits = trimmed(value)
-  return /^\d+$/.test(digits) ? Number(digits) : 0
-}
-
-// The year of birth, which keeps the age right without being told again;
-// 0 for none, and for one that is not four digits, in the future, or more
-// than 120 years back.
-function birthYear(value, thisYear) {
-  const now = Math.round(Number(thisYear))
-  const written = trimmed(value)
-  if (!isFinite(now) || !/^\d{4}$/.test(written)) return 0
-  const year = Number(written)
-  return year <= now && year >= now - 120 ? year : 0
-}
-
-// The age as people say it: the years since the year of birth, whatever
-// side of the birthday today is.
-function age(born, thisYear) {
-  var year = birthYear(born, thisYear)
-  return year > 0 ? Math.round(Number(thisYear)) - year : 0
-}
-
-// The years to measure a life by; 90 for none, or for one that is not a
-// whole number from 1 to 150.
-function lifeSpan(value) {
-  const years = wholeNumber(value)
-  return years >= 1 && years <= 150 ? years : LIFE_SPAN
-}
-
-// The share of the span lived; 0 without an age from 1 to 120.
-function lifeShare(years, span) {
-  const lived = wholeNumber(years)
-  return lived >= 1 && lived <= 120 ? Math.min(1, lived / lifeSpan(span)) : 0
 }
 
 // --------------------------------------------------------------- the week
@@ -187,7 +152,7 @@ function roundWeek(n) {
 // modulo 7), its name or its first three letters; null for none.
 function weekday(value) {
   if (typeof value === "number") return isFinite(value) ? roundWeek(Math.round(value)) : null
-  const written = trimmed(value).toLowerCase()
+  const written = text(value).trim().toLowerCase()
   if (written === "") return null
   const named = WEEKDAYS.findIndex(name => name === written || name.slice(0, 3) === written)
   if (named !== -1) return named

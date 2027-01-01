@@ -16,7 +16,8 @@ known=${2:-}
 # NOVA_HARDWARE and NOVA_DRM_PATH are for the tests.
 hardware=${NOVA_HARDWARE:-/usr/share/nova/hardware}
 drm=${NOVA_DRM_PATH:-/sys/class/drm}
-connector=$(compgen -G "$drm/card*-$monitor" | head -n 1) || connector=""
+connectors=("$drm"/card*-"$monitor")
+connector=${connectors[0]}
 
 # A monitor or a bus that stops answering would hold ddcutil for as long as
 # it waits; one left running would hold the bus's lock.
@@ -48,7 +49,7 @@ read_bus() { # bus
   local value max reversed=0
   read -r _ _ _ value max _ < <(ddc 5 --bus "$1" getvcp 10 --brief | grep -E '^VCP 10 C [0-9]+ [1-9][0-9]*') || return 1
   # A model's name is plain text in its EDID.
-  if grep -v '^#' "$hardware/ddc-reversed" | grep -qaFf - "$connector/edid" 2>/dev/null; then reversed=1; fi
+  if grep -qaFf <(grep -v '^#' "$hardware/ddc-reversed") "$connector/edid" 2>/dev/null; then reversed=1; fi
   echo "$1 $value $max $reversed"
 }
 
