@@ -76,11 +76,9 @@ remember() {
   local person
   [[ -s $runtime/choice ]] || return 0
   IFS=$'\t' read -r person _ <"$runtime/choice" || true
-  {
-    [[ ! -f $home/last ]] || awk -F'\t' -v person="$person" '$1 != person' "$home/last"
-    cat -- "$runtime/choice"
-  } >"$home/last.new"
-  mv -f -- "$home/last.new" "$home/last"
+  # On a full disk the old file stays.
+  { { [[ ! -f $home/last ]] || awk -F'\t' -v person="$person" '$1 != person' "$home/last"; } &&
+    cat -- "$runtime/choice"; } >"$home/last.new" && mv -f -- "$home/last.new" "$home/last"
 }
 
 server() {
@@ -100,6 +98,7 @@ server() {
   export HOME="$home"
   deadline=$((SECONDS + patience))
   timeout 5 "$library/nova-greeter-list" "$runtime/looks" >"$runtime/greeter.json" || true
+  jq -e '.people != [] and .desktops != []' "$runtime/greeter.json" >/dev/null 2>&1 || text_login "found nobody to log in, or no desktop"
 
   while true; do
     since=$SECONDS

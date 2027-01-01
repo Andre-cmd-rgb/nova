@@ -86,6 +86,29 @@ ada	wayland-sessions/plasma	1" ]
   [ -s "$SCRATCH/agreety" ]
 }
 
+@test "nobody to log in, or no desktop to start: a text login at once" {
+  for found in '{"people": [], "desktops": [{}]}' '{"people": [{}], "desktops": []}' ''; do
+    rm -f "$SCRATCH/agreety"
+    stub nova-greeter-list "echo '$found'" "$NOVA_LIB"
+    SECONDS=0
+    run timeout 20 "$greeter_session"
+    [ "$status" -eq 0 ]
+    ((SECONDS < 2))
+    [ -s "$SCRATCH/agreety" ]
+    [ ! -e "$SCRATCH/hyprland" ]
+  done
+}
+
+@test "on a full disk a login goes on, and the choices kept before stay" {
+  echo 'bob	wayland-sessions/nova	0' >"$NOVA_LOGIN_STATE/greeter/last"
+  ln -s /dev/full "$NOVA_LOGIN_STATE/greeter/last.new"
+  stub quickshell "$lets_in"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  [ ! -e "$SCRATCH/agreety" ]
+  [ "$(cat "$NOVA_LOGIN_STATE/greeter/last")" = 'bob	wayland-sessions/nova	0' ]
+}
+
 @test "a Hyprland that hangs is ended for the text login" {
   stub Hyprland 'trap "" TERM; echo $$ >"$SCRATCH/pid"; while :; do sleep 0.1; done'
   run timeout 20 "$greeter_session"
@@ -158,6 +181,14 @@ while sleep 0.05; do :; done'
   # Not there on every computer, and no error where it is not.
   fails grep -E '^[a-z].*(gnome_keyring|kwallet)' "$pam/nova-greeter"
   grep -qE '^password +required +pam_deny.so$' "$pam/nova-greeter-session"
+}
+
+@test "a setting that Hyprland no longer knows leaves the login screen to start" {
+  run lua - "$REPO_ROOT/data/session/greeter/greeter-hyprland.lua" <<'LUA'
+hl = setmetatable({ on = function(event) print(event) end }, { __index = function() error("refused") end })
+pcall(dofile, arg[1])
+LUA
+  [ "$output" = hyprland.start ]
 }
 
 @test "Hyprland takes the login screen's settings, each of them" {

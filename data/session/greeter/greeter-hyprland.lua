@@ -2,6 +2,12 @@
 -- `greeter`: it runs Quickshell on every display and nothing else. No keys, no
 -- motion, no X11.
 
+-- First of all: a setting below that a newer Hyprland no longer knows then
+-- costs a detail, not the login screen.
+hl.on("hyprland.start", function()
+  hl.exec_cmd("/usr/lib/nova/bin/nova-greeter-session --client")
+end)
+
 -- Nova's cursor theme (theme/cursor), named, as Hyprcursor left to itself takes
 -- whichever theme it finds first.
 hl.env("XCURSOR_THEME", "Nova")
@@ -78,7 +84,3 @@ if ok then
     },
   })
 end
-
-hl.on("hyprland.start", function()
-  hl.exec_cmd("/usr/lib/nova/bin/nova-greeter-session --client")
-end)
