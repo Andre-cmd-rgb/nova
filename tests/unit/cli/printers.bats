@@ -242,6 +242,19 @@ two_printers() {
   [ -z "$(calls)" ]
 }
 
+@test "add: the first printer is the one apps print to, and a default that was chosen stays" {
+  "$helper" add Hall usb://Acme/Z everywhere
+  [[ "$(calls)" != *lpoptions* ]]
+  quiet lpstat 'echo "no system default destination"'
+  "$helper" add Hall usb://Acme/Z everywhere
+  [ "$(calls | tail -n 1)" = 'lpoptions [-d] [Hall]' ]
+  : >"$CALLS"
+  stub lpadmin 'exit 1'
+  run "$helper" add Hall usb://Acme/Z everywhere
+  [ "$status" -ne 0 ]
+  [[ "$(calls)" != *lpoptions* ]]
+}
+
 @test "pause, resume, default, test page, cancel and the options are each CUPS's own command" {
   "$helper" pause Office
   "$helper" resume Office

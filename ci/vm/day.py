@@ -303,17 +303,10 @@ def printer(vm):
     time.sleep(3)
     vm.key("ctrl+p", 5)
     vm.shot("printing the sheet")
-    # Firefox has the PDFs beside KDE. What its dialog's buttons say is not
-    # read from a picture.
-    firefox = "firefox" in str(windows(vm))
-    if firefox:
-        vm.click(1586, 208)  # where to print
-        time.sleep(1)
-    vm.click_on("School_Printer")
-    time.sleep(3)
-    vm.shot("the school's printer chosen")
-    if firefox:
-        vm.click(1665, 1049)  # Print
+    # The only printer is chosen already. Firefox has the PDFs beside KDE: its
+    # dialog prints with a button, whose word is not read from a picture.
+    if "firefox" in str(windows(vm)):
+        vm.click(1665, 1047)
     else:
         vm.key("enter")
     try:

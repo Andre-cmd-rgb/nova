@@ -338,6 +338,8 @@ cmd_add() {
   # Not shared with the network: a printer someone adds for themselves is
   # theirs to share.
   lpadmin -p "$name" -E -v "$uri" -m "$driver" -o printer-is-shared=false
+  # Where none is the default, apps offer to save a PDF instead of printing.
+  [[ -n $(default_printer) ]] || cmd_default "$name" || true
 }
 
 cmd_remove() {
