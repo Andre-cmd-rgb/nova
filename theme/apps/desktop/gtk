@@ -38,6 +38,19 @@ if [[ -d $base ]]; then
 fi
 icons=$(icon_theme)
 
+# An app in Flatpak's sandbox finds a theme only among Flatpak's extensions: GTK
+# 3 has no other way to be dark there. One that is open keeps the themes it was
+# started with.
+flatpak=${XDG_DATA_HOME:-$HOME/.local/share}/flatpak
+sandboxed=$flatpak/extension/org.gtk.Gtk3theme.$gtk
+if [[ -d $themes/$gtk && ! -d $sandboxed ]] && [[ -d $flatpak/repo || -d /var/lib/flatpak/repo ]] && nova-home adopt "$sandboxed"; then
+  new=$(mktemp -d "$themes/.new.XXXXXX")
+  mkdir -p "$new/$(uname -m)/3.22"
+  cp -R "$themes/$gtk/gtk-3.0" "$new/$(uname -m)/3.22"
+  chmod 755 "$new"
+  mv "$new" "$sandboxed"
+fi
+
 # The nearest of the nine accents GNOME knows, for apps in a sandbox: by hue,
 # or none where the accent is nearly grey.
 hex=${color[accent]#\#}
@@ -68,4 +81,7 @@ accent-color='$accent'
 EOF
 
 [[ ! -d $themes ]] || find "$themes" -mindepth 1 -maxdepth 1 ! -name "$gtk" -exec rm -rf {} +
+for old in "$flatpak"/extension/org.gtk.Gtk3theme.Nova-*; do
+  [[ ! -d $old || $old == "$sandboxed" ]] || nova-home restore "$old" || true
+done
 [[ -z ${DISPLAY:-} ]] || nova-hyprland-x11-scale >/dev/null 2>&1 &

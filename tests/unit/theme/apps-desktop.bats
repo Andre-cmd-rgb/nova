@@ -171,6 +171,27 @@ fake_icons() {
   [[ $(ls "$look/share/themes") == Nova-* && $(ls "$look/share/themes") != *-dark ]]
 }
 
+@test "GTK 3 apps in a sandbox find the theme as an extension of Flatpak's" {
+  export NOVA_GTK_THEMES=$SCRATCH/themes DCONF_PROFILE=/nova/
+  local name flatpak=$HOME/.local/share/flatpak palette
+  for name in adw-gtk3 adw-gtk3-dark; do
+    mkdir -p "$NOVA_GTK_THEMES/$name"/gtk-{3,4}.0
+    echo "/* $name */" >"$NOVA_GTK_THEMES/$name/gtk-3.0/gtk.css"
+  done
+  mkdir -p "$flatpak/repo"
+  for palette in tokyo-night catppuccin-latte; do
+    render "$palette"
+    "$desktop/gtk" "$theme"
+    name=$(ls "$look/share/themes")
+    # Flatpak's <extension>/<arch>/<branch>, and no other theme's.
+    [ "$(ls "$flatpak/extension")" = "org.gtk.Gtk3theme.$name" ]
+    cmp "$flatpak/extension/org.gtk.Gtk3theme.$name/$(uname -m)/3.22/gtk-3.0/gtk.css" "$look/share/themes/$name/gtk-3.0/gtk.css"
+    [ "$(nova-home list | grep -c Gtk3theme)" = 1 ]
+  done
+  nova-home restore
+  [ "$(ls "$flatpak")" = repo ]
+}
+
 @test "folders take the accent, and the last theme's stay for open apps" {
   fake_icons
   export DCONF_PROFILE=/nova/
