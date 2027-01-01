@@ -1,5 +1,6 @@
-# What the battery needs at a session's two ends. The shell does the rest
-# while it lasts (its battery service).
+# As the session ends: the power mode from before it is given back, and what
+# the battery's record still holds in memory goes to the disk. While it lasts
+# the shell's battery service does the rest.
 [Unit]
 Description=Nova's power mode and battery record
 PartOf=nova-session.target
@@ -8,8 +9,6 @@ PartOf=nova-session.target
 Type=oneshot
 RemainAfterExit=yes
 Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
-ExecStart=-/usr/lib/nova/bin/nova-power-profile restore
 ExecStop=-/usr/lib/nova/bin/nova-power-profile end
 ExecStop=-/usr/lib/nova/bin/nova-battery sample --keep
-TimeoutStartSec=10s
-TimeoutStopSec=5s
+TimeoutSec=10s

@@ -12,8 +12,8 @@
 #                job does not drain the battery for days
 #   default battery|plugged-in <mode>
 #                the mode that source starts in; alone it shows both
-#   restore      the mode of the source in use, run as the session starts and
-#                at each plug and unplug (the shell's battery service)
+#   restore      the mode of the source in use, run as the shell starts and
+#                at each plug and unplug (its battery service)
 #   end          gives back the mode from before Nova's session
 #                (nova-battery.service)
 
