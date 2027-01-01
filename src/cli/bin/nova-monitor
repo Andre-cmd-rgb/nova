@@ -59,7 +59,7 @@ JQ_LIB='
       elif . < 128 then "\\" + ("00" + tostring | .[-3:])
       else "\\u{" + hex + "}" end] | join("")) + "\"";
   def valid: (.mode | type == "string" and test("^([0-9]{2,5}x[0-9]{2,5}@[0-9]{1,3}([.][0-9]{1,3})?|preferred)$"))
-    and (.position | type == "string" and test("^(-?[0-9]{1,5}x-?[0-9]{1,5}|auto)$"))
+    and (.position | . == null or (type == "string" and test("^(-?[0-9]{1,5}x-?[0-9]{1,5}|auto)$")))
     and ((.scale | type == "number" and . > 0 and . <= 4) or .scale == "auto")
     and (.transform | type == "number" and . >= 0 and . <= 3 and floor == .);
   def position: type == "string" and test("^-?[0-9]{1,5}x-?[0-9]{1,5}$");
@@ -78,7 +78,7 @@ JQ_LIB='
   # that turns a display back on says disabled = false.
   def rule($output):
     if .disabled == true then "hl.monitor({ output = \($output | lua), disabled = true })"
-    elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), position = \(.position | lua), scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform)\(extras) })"
+    elif valid then "hl.monitor({ output = \($output | lua), disabled = false, mode = \(.mode | lua), \(if .position then "position = \(.position | lua), " else "" end)scale = \(if .scale == "auto" then "\"auto\"" else (.scale | tostring) end), transform = \(.transform)\(extras) })"
     else empty end;
   def gcd($a; $b): if $b == 0 then $a else gcd($b; $a % $b) end;
   # The next scale up that Hyprland takes for a mode: one that divides it into
@@ -199,10 +199,12 @@ save() { # <json object>
   write_rules
 }
 
-# A display's settings as they are now, the start of a change to them.
+# A display's settings as they are now, the start of a change to them. Not its
+# place, which only an arrangement fixes: Hyprland puts the displays with none
+# right of those with one, so that one alone would trade sides with the rest.
 entry_now() { # <live json> <name>
   jq -c --arg name "$2" 'first(.[] | select(.name == $name)) |
-    {name, mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)", position: "\(.x)x\(.y)", scale, transform, disabled: (.disabled == true)}' <<<"$1"
+    {name, mode: "\(.width)x\(.height)@\(.refreshRate * 100 | round / 100)", scale, transform, disabled: (.disabled == true)}' <<<"$1"
 }
 
 # Applies <candidate> (every display's settings, kept or not) to the displays
@@ -428,7 +430,7 @@ cmd_remember() { # <display> scale <value>
   [[ -n $key ]] || return 0
   kept=$([[ -f $SAVED ]] && jq -c 'if type == "object" then . else {} end' "$SAVED" 2>/dev/null || echo '{}')
   entry=$(jq -c --arg key "$key" '.[$key] // empty' <<<"$kept")
-  [[ -n $entry ]] || entry=$(entry_now "$live" "$name" | jq -c '.position = "auto"')
+  [[ -n $entry ]] || entry=$(entry_now "$live" "$name")
   # As the exact step of 1/120: 1.33333 for 160/120 is another scale to the
   # rest of Nova.
   save "$(jq -c --arg key "$key" --argjson entry "$entry" --argjson s "$value" --argjson live "$live" --arg name "$name" "$JQ_LIB"'

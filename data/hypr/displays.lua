@@ -328,6 +328,23 @@ local function fitted(on, arrangement)
   return at
 end
 
+local function move(entry, position)
+  if entry.spec.position == position then return end
+  entry.spec = copy(entry.spec)
+  entry.spec.position = position
+  if entry.spec.output == "" then entry.spec.output = entry.key end
+end
+
+-- The place of a display whose rule names none, as Settings' do for one it did
+-- not arrange: an earlier rule's for it (yours, perhaps by its connector), else
+-- the catch-all's.
+local function own_place(display)
+  for index = #made, 1, -1 do
+    if made[index].position and names(made[index].output, display) then return made[index].position end
+  end
+  return catch_all.position or "auto"
+end
+
 -- The displays that are on by their rules, each { display, key, rule, spec }:
 -- the rule it goes by (one made for it, one worked out in <rules>, else the
 -- catch-all) and the one that puts it in its place.
@@ -340,17 +357,12 @@ local function on_entries(all, rules)
     end
     rule = rule or catch_all
     if preferred_mode(display) and rule.disabled ~= true and (rule.mirror or "") == "" then
-      on[#on + 1] = { display = display, key = displays.key(display, all), rule = rule, spec = rule }
+      local entry = { display = display, key = displays.key(display, all), rule = rule, spec = rule }
+      if not rule.position then move(entry, own_place(display)) end
+      on[#on + 1] = entry
     end
   end
   return on
-end
-
-local function move(entry, position)
-  if entry.spec.position == position then return end
-  entry.spec = copy(entry.spec)
-  entry.spec.position = position
-  if entry.spec.output == "" then entry.spec.output = entry.key end
 end
 
 -- Each display where the arrangement kept for these very displays has it, or

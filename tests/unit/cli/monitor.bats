@@ -144,7 +144,9 @@ live_two() {
 @test "set: applies a mode live, keeps nothing yet, and starts the clock back" {
   run cmd_set DP-2 mode 2560x1440@120.00
   [ "$status" -eq 0 ]
-  grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$CALLS"
+  # No place is named: with one of its own, the Dell would trade sides with the
+  # panel, which Hyprland puts right of those that have one.
+  grep -qF 'hyprctl eval hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", scale = 1, transform = 0 })' "$CALLS"
   # The displays are settled in the same eval, so that one made larger is
   # never shown over the one beside it.
   [ "$(sed -n '/^hyprctl eval/,$p' "$CALLS" | sed -n 2p)" = 'nova.displays.changed()' ]
@@ -182,7 +184,7 @@ live_two() {
   [ "$status" -eq 0 ]
   [ ! -e "$pending" ]
   [ "$(jq -r '."desc:Dell Inc. DELL U2724D 7XQ1234".mode' "$saved")" = 2560x1440@120.00 ]
-  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", position = "1920x0", scale = 1, transform = 0 })' "$rules"
+  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@120.00", scale = 1, transform = 0 })' "$rules"
   fails grep -q "reload" "$CALLS"
 }
 
@@ -375,15 +377,15 @@ given_live() {
   grep -qx "hyprctl reload" "$CALLS"
 }
 
-@test "remember: the bar's scale is kept for that display, in its settings or in new ones placed as Hyprland places it" {
-  # Settings keeps nothing for the Dell: new settings, at the mode it shows,
-  # at "auto", so it moves nowhere it would not.
+@test "remember: the bar's scale is kept for that display, in its settings or in new ones that name no place" {
+  # Settings keeps nothing for the Dell: new settings, at the mode it shows.
+  # Its place in monitors.lua stays (tests/unit/session/hypr-displays.bats).
   run cmd_remember DP-2 scale 1.25
   [ "$status" -eq 0 ]
-  [ "$(jq -c '."desc:Dell Inc. DELL U2724D 7XQ1234" | [.mode, .position, .scale, .transform]' "$saved")" = '["2560x1440@59.95","auto",1.25,0]' ]
-  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@59.95", position = "auto", scale = 1.25, transform = 0 })' "$rules"
+  [ "$(jq -c '."desc:Dell Inc. DELL U2724D 7XQ1234" | [.mode, .position, .scale, .transform]' "$saved")" = '["2560x1440@59.95",null,1.25,0]' ]
+  grep -qxF 'hl.monitor({ output = "desc:Dell Inc. DELL U2724D 7XQ1234", disabled = false, mode = "2560x1440@59.95", scale = 1.25, transform = 0 })' "$rules"
   # The panel, kept where Settings has it: only its scale changes.
-  cmd_set eDP-1 scale 2
+  cmd_set DP-2 position right-of eDP-1
   cmd_keep
   cmd_remember eDP-1 scale 1.6
   [ "$(jq -c '."eDP-1" | [.position, .scale]' "$saved")" = '["0x0",1.6]' ]

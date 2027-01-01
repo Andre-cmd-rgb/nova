@@ -20,9 +20,11 @@ setup() {
 teardown() { teardown_scratch; }
 
 # What Settings keeps (nova monitor), written as it writes it: rule <output>
-# <mode> <position> <scale> [turn], and arrangement <match> <position>...
+# <mode> <position> <scale> [turn], where "" is a display it did not arrange,
+# and arrangement <match> <position>...
 rule() {
-  printf 'hl.monitor({ output = "%s", disabled = false, mode = "%s", position = "%s", scale = %s, transform = %s })\n' "$1" "$2" "$3" "$4" "${5:-0}"
+  printf 'hl.monitor({ output = "%s", disabled = false, mode = "%s", %sscale = %s, transform = %s })\n' \
+    "$1" "$2" "${3:+position = \"$3\", }" "$4" "${5:-0}"
 }
 arrangement() {
   printf 'nova.displays.arrangement({'
@@ -556,6 +558,28 @@ plugged eDP-1: 3840x2400@60 at 2560x0, 2
 plugged DP-5: 2560x1440@99.95 at 0x0, 1
 lid eDP-1: 3840x2400@60 at 2560x0, 2
 lid DP-5: 2560x1440@99.95 at 0x0, 1'
+}
+
+@test "a setting of a display that Settings did not arrange leaves it where it was" {
+  rule "$lenovo" 2560x1440@74.78 "" 1.25 | settings
+  # Both where Hyprland puts them, in the order they come.
+  gives 'monitors = { panel(), l27h() }
+    load_config()
+    now("auto")' 'auto eDP-1: preferred at auto, 2
+auto DP-5: 2560x1440@74.78 at auto, 1.25'
+  # Where your monitors.lua has it, by either name, or as its catch-all says.
+  for mine in 'output = "DP-5"' 'output = LENOVO'; do
+    gives "monitors = { panel(), l27h() }
+      load_config([[
+        hl.monitor({ output = 'eDP-1', mode = 'preferred', position = '0x0', scale = 2 })
+        hl.monitor({ $mine, mode = 'preferred', position = '-2048x0', scale = 1 })
+      ]])
+      now('yours')" 'yours eDP-1: preferred at 0x0, 2
+yours DP-5: 2560x1440@74.78 at -2048x0, 1.25'
+  done
+  gives 'monitors = { l27h() }
+    load_config([[hl.monitor({ output = "", mode = "preferred", position = "auto-left", scale = 1 })]])
+    now("left")' 'left DP-5: 2560x1440@74.78 at auto-left, 1.25'
 }
 
 @test "an arrangement kept at one size and shown at another stays edge to edge" {
