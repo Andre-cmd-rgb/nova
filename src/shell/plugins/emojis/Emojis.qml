@@ -5,6 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "../clipboard" as Clipboard
+import "../menu" as Menu
 import "EmojiSearch.js" as EmojiSearch
 
 // The emoji picker (SUPER + CTRL + E): type to search, the arrows to move,
@@ -57,7 +58,7 @@ Item {
   function moveTo(index) {
     gate.rowsMoved()
     cursor = found.length > 0 ? Math.max(0, Math.min(index, found.length - 1)) : 0
-    if (found.length > 0) grid.positionViewAtIndex(cursor, GridView.Contain)
+    picker.look.reveal(grid, cursor)
   }
 
   function insert(index) {
@@ -112,7 +113,8 @@ Item {
     opened: emojis.opened
     query: emojis.query
     placeholder: "Search emoji"
-    contentHeight: grid.cellHeight * 8
+    // Eight rows, and a peek at the ninth.
+    contentHeight: grid.cellHeight * 8 + look.peek
     empty: emojis.found.length === 0
     emptyGlyph: "\u{F0209}"
     emptyText: "No matches for “" + emojis.query + "”"
@@ -171,6 +173,9 @@ Item {
         }
       }
     }
+
+    Menu.EdgeFade { flickable: grid; paper: picker.look.paper; atTop: true }
+    Menu.EdgeFade { flickable: grid; paper: picker.look.paper }
 
     // The touchpad scrolls the grid as GTK does.
     TouchpadScroll {

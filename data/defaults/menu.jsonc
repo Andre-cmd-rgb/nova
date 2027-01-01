@@ -15,7 +15,7 @@
 
   "apps": {"icon": "󰀻", "label": "Apps", "aliases": ["app", "applications"]},
   "capture": {"icon": "", "label": "Capture", "aliases": ["screenrecord"]},
-  "toggle": {"icon": "󰔎", "label": "Toggle", "aliases": ["toggles", "switches"]},
+  "toggle": {"icon": "󰔡", "label": "Toggle", "aliases": ["toggles", "switches"]},
   "style": {"icon": "", "label": "Style", "aliases": ["look"]},
   "power": {"icon": "󰌪", "label": "Power Mode", "aliases": ["power-mode"]},
   "settings": {"icon": "", "label": "Settings", "aliases": ["preferences", "control panel"], "action": "nova-settings"},

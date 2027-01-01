@@ -135,6 +135,8 @@ ShellRoot {
     menu.filter("nova test")
     menu.press(key(Qt.Key_Delete))
     check(menu.asking && menu.asking.label === "Nova Test", "Delete on an app asks first")
+    const question = Array.from(menu.data).map(object => object.question).find(Boolean)
+    check(question.width === 1280 && question.height === 720, "over the whole screen, as a short menu has no room for it (" + question.width + " by " + question.height + ")")
     menu.press(key(Qt.Key_Escape))
     check(menu.asking === null && menu.opened && calls().length === 1, "Escape keeps it")
     menu.press(key(Qt.Key_Delete))

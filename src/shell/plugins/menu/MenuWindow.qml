@@ -92,20 +92,8 @@ PanelWindow {
     list.contentY = list.originY
   }
 
-  // Scrolls the cursor's row into view with the next row's peek past it: a row
-  // flush with the edge would hide that there is more.
   function reveal() {
-    const at = menu.cursor
-    if (shown.count === 0) return
-    list.positionViewAtIndex(at, ListView.Contain)
-    const lit = list.itemAtIndex(at)
-    if (!lit) return
-    const margin = look.peek + look.rowGap
-    const lowest = Math.max(list.originY, list.originY + list.contentHeight - list.height)
-    const pastBottom = lit.y + lit.height + margin - (list.contentY + list.height)
-    if (at < shown.count - 1 && pastBottom > 0) list.contentY = Math.min(list.contentY + pastBottom, lowest)
-    const pastTop = list.contentY - (lit.y - margin)
-    if (at > 0 && pastTop > 0) list.contentY = Math.max(list.contentY - pastTop, list.originY)
+    look.reveal(list, menu.cursor)
   }
 
   function takeKeys() {
@@ -165,9 +153,6 @@ PanelWindow {
 
         ListView {
           id: list
-          // How far the rows go on past each edge.
-          readonly property real pastTop: contentHeight > height ? contentY - originY : 0
-          readonly property real pastBottom: contentHeight > height ? originY + contentHeight - height - contentY : 0
           anchors.fill: parent
           model: shown
           clip: true
@@ -206,8 +191,8 @@ PanelWindow {
           flickable: list
         }
 
-        EdgeFade { past: list.pastTop; atTop: true }
-        EdgeFade { past: list.pastBottom; atTop: false }
+        EdgeFade { flickable: list; paper: window.look.paper; atTop: true }
+        EdgeFade { flickable: list; paper: window.look.paper }
 
         Text {
           anchors.fill: parent
@@ -223,34 +208,16 @@ PanelWindow {
         }
       }
     }
-
-    // Delete on an app asks this; while it is up it has the keys.
-    ConfirmDialog {
-      id: question
-      anchors.fill: parent
-      asking: window.menu.asking !== null
-      question: "Uninstall " + (window.menu.asking ? window.menu.asking.label : "") + "?"
-      yes: "Uninstall"
-      onKept: window.menu.keep()
-      onConfirmed: window.menu.uninstall()
-    }
   }
 
-  // A fade at an edge the list has rows hidden past, as strong as how far they
-  // go on, up to its own height.
-  component EdgeFade: Rectangle {
-    id: fade
-    required property real past
-    required property bool atTop
-    readonly property color paper: window.look.paper
-    width: parent.width
-    height: Math.min(Style.space(28), parent.height / 2)
-    y: atTop ? 0 : parent.height - height
-    opacity: Math.max(0, Math.min(1, past / height))
-    visible: opacity > 0
-    gradient: Gradient {
-      GradientStop { position: 0; color: Util.alpha(fade.paper, fade.atTop ? 1 : 0) }
-      GradientStop { position: 1; color: Util.alpha(fade.paper, fade.atTop ? 0 : 1) }
-    }
+  // Delete on an app asks this; while it is up it has the keys.
+  ConfirmDialog {
+    id: question
+    anchors.fill: parent
+    asking: window.menu.asking !== null
+    question: "Uninstall " + (window.menu.asking ? window.menu.asking.label : "") + "?"
+    yes: "Uninstall"
+    onKept: window.menu.keep()
+    onConfirmed: window.menu.uninstall()
   }
 }

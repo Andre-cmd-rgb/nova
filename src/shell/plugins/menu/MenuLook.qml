@@ -42,6 +42,19 @@ QtObject {
   readonly property int glyphGap: Style.space(12)
   readonly property int lineGap: Style.space(2)
 
+  // Scrolls <list> to show its row <at>, and the next one's peek past it: a
+  // row flush with the edge would hide that there is more.
+  function reveal(list, at) {
+    if (at >= list.count) return
+    list.positionViewAtIndex(at, ListView.Contain)
+    const row = list.itemAtIndex(at)
+    if (!row) return
+    const margin = peek + rowGap
+    const lowest = list.originY + list.contentHeight - list.height
+    const shown = Math.max(row.y + row.height + margin - list.height, Math.min(list.contentY, row.y - margin))
+    list.contentY = Math.max(list.originY, Math.min(lowest, shown))
+  }
+
   // The measures listHeight() reads.
   readonly property var rows: ({ row: rowHeight, tall: tallRowHeight, gap: rowGap, divider: dividerHeight, peek: peek })
 }

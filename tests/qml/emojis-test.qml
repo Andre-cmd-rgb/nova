@@ -8,7 +8,7 @@ import "plugins/emojis" as Emojis
 import "plugins/emojis/EmojiSearch.js" as EmojiSearch
 
 // The emoji picker: what a search finds, in Nova's own list too; those used
-// last, first; and its grid, of whole rows in the middle of the card.
+// last, first; and its grid, in the middle of the card.
 ShellRoot {
   id: test
 
@@ -71,10 +71,11 @@ ShellRoot {
 
   function window() {
     const cells = grid()
-    const rows = cells.height / cells.cellHeight
+    const rows = Math.floor(cells.height / cells.cellHeight)
+    const peek = cells.height - rows * cells.cellHeight
     const left = cells.x
     const right = cells.parent.width - cells.x - cells.width
-    check(rows === Math.round(rows) && rows >= 5 && Math.abs(left - right) <= 1, "whole rows, as far from the one side of the card as from the other (" + rows + " rows, " + left + " and " + right + ")")
+    check(rows === 8 && peek > 10 && peek < cells.cellHeight / 2 + 2 && Math.abs(left - right) <= 1, "eight rows and a peek at the next, as far from the one side of the card as from the other (" + rows + " rows and " + peek + ", " + left + " and " + right + ")")
     press(Qt.Key_Down)
     press(Qt.Key_Right)
     check(picker.cursor === picker.columns + 1, "the arrows go by row and column")

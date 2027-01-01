@@ -61,7 +61,7 @@ Item {
   function moveTo(index) {
     gate.rowsMoved()
     cursor = Math.max(0, Math.min(index, rows.count - 1))
-    if (rows.count > 0) list.positionViewAtIndex(cursor, ListView.Contain)
+    picker.look.reveal(list, cursor)
   }
 
   // The pointer takes the cursor only when it moves itself, not when a row
@@ -160,7 +160,8 @@ Item {
     query: clipboard.query
     placeholder: "Search the clipboard"
     cardWidth: bare ? look.width : Style.space(880)
-    contentHeight: bare ? Style.space(140) : look.rowHeight * 8 + look.rowGap * 7
+    // Eight rows, and a peek at the ninth.
+    contentHeight: bare ? Style.space(140) : look.rowHeight * 8 + look.rowGap * 7 + (history.entries.length > 8 ? look.rowGap + look.peek : 0)
     empty: rows.count === 0
     emptyGlyph: "\u{F014C}"
     emptyText: bare ? "What you copy shows up here" : "No matches for “" + clipboard.query + "”"
@@ -181,7 +182,7 @@ Item {
     }
 
     dialog: ConfirmDialog {
-      parent: picker.card
+      parent: picker.contentItem
       anchors.fill: parent
       z: 1
       asking: clipboard.confirmingClear
@@ -218,6 +219,9 @@ Item {
       anchors.fill: list
       flickable: list
     }
+
+    Menu.EdgeFade { flickable: list; paper: picker.look.paper; atTop: true }
+    Menu.EdgeFade { flickable: list; paper: picker.look.paper }
 
     // The entry under the cursor, whole.
     Item {
@@ -262,11 +266,11 @@ Item {
         id: keys
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: picker.look.lineGap }
         textFormat: Text.PlainText
-        text: "Return pastes · with Shift copies · with Alt opens · Delete removes"
+        text: "Return pastes · Shift + Return copies\nAlt + Return opens · Delete removes"
         color: picker.look.quiet
         font.family: picker.look.font
         font.pixelSize: Style.font.bodySmall
-        elide: Text.ElideRight
+        wrapMode: Text.Wrap
       }
     }
   }

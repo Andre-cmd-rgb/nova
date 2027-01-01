@@ -116,6 +116,14 @@ ShellRoot {
   function begin() {
     clipboard.open()
     check(clipboard.found.length === 7 && clipboard.cursor === 0 && clipboard.chosen.label === "newest", "the picker opens on the newest")
+    const hint = parts(object => String(object.text).startsWith("Return pastes"))[0]
+    waiter.when(() => hint.width > 0, "the keys are shown", () => {
+      check(hint.lineCount === 2 && !hint.truncated, "its keys are said whole, in two lines")
+      moves()
+    })
+  }
+
+  function moves() {
     press(Qt.Key_Up)
     check(clipboard.chosen.label === "last", "the arrows go round the ends")
     press(Qt.Key_Home)
