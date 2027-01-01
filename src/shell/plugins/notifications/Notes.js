@@ -206,7 +206,8 @@ function rowOf(note, said, was, now) {
     app: app,
     entry: entry,
     icon: named(note.appIcon),
-    // Some apps send their own icon as the picture too.
+    // picture-paths: only compared, never loaded: some apps send their own
+    // icon as the picture too.
     image: note.appIcon && note.image === "image://icon/" + note.appIcon ? "" : named(note.image),
     glyph: line(note.hints && note.hints["nova-glyph"], 8),
     summary: line(note.summary, 1024),
