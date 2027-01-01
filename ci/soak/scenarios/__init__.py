@@ -99,8 +99,10 @@ def check_screens(desk, trial):
                     wrong.append(f"{screen['name']} at scale {screen['scale']:g} has {names.count(wanted)} of {wanted}")
         return wrong
 
-    wait(lambda: not amiss(), 10, 0.2)
-    for words in amiss():
+    until = time.monotonic() + 10
+    while (wrong := amiss()) and time.monotonic() < until:
+        time.sleep(0.2)
+    for words in wrong:
         trial.check(False, words)
 
 

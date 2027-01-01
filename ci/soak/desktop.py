@@ -36,6 +36,12 @@ LACKS = [
     r"org\.freedesktop\.(UDisks2|ModemManager1|GeoClue2|Avahi|fwupd|hostname1|locale1|timedate1)",
 ]
 
+# Crashes that are others' to mend, by where they are, and what they are. A
+# scenario that meets one is not held against Nova.
+KNOWN = {
+    r"QWaylandWindow::setGeometry.*QWaylandXdgSurface::Toplevel::applyConfigure": "Qt, resizing a plain window (Settings, Calendar) as the last screen goes",
+}
+
 # What others start for the login and keep, whatever Nova does.
 STAYS = r"systemd|\(sd-pam\)|dbus|pipewire|wireplumber|gnome-keyring|ksecretd|gvfs|dconf|at-spi|xdg-(document|permission)"
 # What runs for a while after a login, and ends by itself.

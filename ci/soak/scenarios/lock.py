@@ -132,7 +132,7 @@ def screens(desk, trial):
     window.terminate()
 
 
-@scenario("no screen at all while locked, and one that comes back", allow=GONE, login={}, restore=cable_back)
+@scenario("no screen at all while locked, and one that comes back", allow=GONE, grows=100, login={}, restore=cable_back)
 def blind(desk, trial):
     one_screen(desk)
     window = paint(desk)

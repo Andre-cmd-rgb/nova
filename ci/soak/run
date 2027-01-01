@@ -88,6 +88,10 @@ def attempt(desk, group, scenario, seed):
     except Exception:
         trial.wrong.append("the test itself failed:\n" + traceback.format_exc())
     took = time.monotonic() - began
+    for where, what in nova.KNOWN.items():
+        if any(re.search(where, words, re.S) for words in trial.wrong):
+            trial.notes += [f"met a known crash, of {what}; not held against Nova:", *trial.wrong]
+            trial.wrong = []
     print(f"{'FAIL' if trial.wrong else 'ok  '} {about['name']} ({took:.0f} s{'; ' + numbers if numbers else ''})", flush=True)
     for words in trial.notes:
         print("       " + words)

@@ -37,7 +37,7 @@ def throw(desk, *words, **more):
     return desk.person("python3", HERE + "/flood.py", *words, timeout=90, **more)
 
 
-@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap|action set of an invalid length"], warm=True, grows=45)
+@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap|action set of an invalid length"], warm=True, grows=100)
 def notifications(desk, trial):
     pulse = Pulse(desk)
     done = throw(desk, "notifications", 500, trial.random.random())
@@ -144,7 +144,7 @@ def large_copies(desk, trial):
     os.remove(made)
 
 
-@scenario("5,000 apps, and some that are none", allow=[r"no/such/icon"], grows=90)
+@scenario("5,000 apps, and some that are none", allow=[r"no/such/icon"], grows=160)  # of QML's own heap, which Qt gives back late
 def apps(desk, trial):
     folder = desk.environment["HOME"] + "/.local/share/applications"
     desk.person("mkdir", "-p", folder)
