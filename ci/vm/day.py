@@ -233,9 +233,9 @@ def stick(vm):
     vm.click_on("Homework.pdf")
     vm.press("Copy", 1)
     vm.plug_stick("SCHOOL")
-    time.sleep(5)
-    vm.shot("a stick plugged in")
-    vm.click_on("Open")
+    time.sleep(3)
+    vm.shot("a stick plugged in", still=False)
+    vm.click(1630, 108)  # Open, before the notification goes.
     time.sleep(3)
     vm.shot("the stick opened")
     vm.press("Paste", 3)
@@ -327,12 +327,16 @@ def at_the_projector(vm):
     vm.shot("mirror in the menu")
     vm.key("enter", 2.5)
     vm.shot("where mirroring is")
-    vm.click(1156, 503)  # the projector, in the arrangement
+    # The pointer's pad spans both screens, which are of a width.
+    vm.click(1156 // 2, 503)  # the projector, in the arrangement
     time.sleep(1)
-    vm.click_on("Extended Display")
-    time.sleep(1)
-    vm.shot("what the projector can be")
-    vm.click_on("Mirror of")
+    for choice in ("Extended Display", "Mirror of"):
+        vm.shot(f"before {choice}")
+        at = vm.find(choice)
+        if not at:
+            raise Failed(f"{choice!r} is not on the screen")
+        vm.click(at[0] // 2, at[1])
+        time.sleep(1)
     time.sleep(3)
     vm.shot("mirrored")
     vm.shot("the projector mirrored", screen=1)
