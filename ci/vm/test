@@ -195,11 +195,11 @@ def before_home(state):
 
 
 def hyprland(vm):
-    beside(vm, "hyprland", "Hyprland", "hyprctl dispatch exit")
+    beside(vm, "hyprland", "Hyprland", lambda: vm.key("super+m"))
 
 
 def plasma(vm):
-    beside(vm, "plasma", "Plasma", "qdbus6 org.kde.Shutdown /Shutdown logout")
+    beside(vm, "plasma", "Plasma", "busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout")
 
 
 # Updates, and accidents

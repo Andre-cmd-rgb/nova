@@ -97,8 +97,12 @@ class Computer(VM):
 
     def console(self, command, number=4, picture=None, timeout=900):
         """Logs in on a text console and types a command there, as a person without a desktop does."""
-        self.key(f"ctrl+alt+f{number}", 1)
-        self.wait(f"systemctl is-active getty@tty{number}", 20)
+        self.wait("systemctl is-active multi-user.target", 60)
+        for _ in range(5):  # a key pressed while the keyboard is being set up is lost
+            self.key(f"ctrl+alt+f{number}", 1)
+            if self.ok(f"grep -qx tty{number} /sys/class/tty/tty0/active"):
+                break
+        self.wait(f"systemctl is-active getty@tty{number}", 20, "a console")
         time.sleep(1)
         self.type(USER + "\n")
         time.sleep(1)
@@ -146,9 +150,11 @@ class Computer(VM):
 
     def log_in(self, session="nova", picture=None):
         """Types the password on the login screen that is up."""
-        self.wait("systemctl is-active display-manager && ps -eo comm= | grep -qE '^(quickshell|sddm-greeter|plasma-login-gr)'", 60, "a login screen")
+        self.wait("systemctl is-active display-manager && ps -eo comm= | grep -qE '^(quickshell|sddm-greeter|plasma-login-gr|agreety)'", 60, "a login screen")
         time.sleep(1)
         self.still(20)
+        if self.ok("pgrep -x agreety"):
+            raise Failed("Nova's login screen made room for a text login")
         if picture:
             self.shot(picture, still=False)
         self.type(PASSWORD)
@@ -164,7 +170,7 @@ class Computer(VM):
         self.still(20)
 
     def log_out(self, command="nova-system-logout"):
-        self.me(command, check=False)
+        command() if callable(command) else self.me(command, check=False)
         self.wait(f"! pgrep -u {USER} -x 'Hyprland|plasmashell|kwin_wayland|quickshell'", 40, "the end of the session")
         self.wait("systemctl is-active display-manager", 30)
 
@@ -253,7 +259,8 @@ def run(test, steps, base, packages, out):
         for last in (lambda: vm.shot("where it stopped", still=False),
                      lambda: vm.text("journal.txt", vm.run("journalctl -b --no-pager | tail -3000", check=False)),
                      lambda: vm.text("processes.txt", vm.run("ps axfo user,pid,stat,args; loginctl; systemctl --failed --no-pager", check=False)),
-                     lambda: vm.text("hyprland.txt", vm.run("cat /run/user/*/hypr/*/hyprland.log", check=False))):
+                     lambda: vm.text("hyprland.txt", vm.run("tail -n +1 /run/user/*/hypr/*/hyprland.log", check=False)),
+                     lambda: vm.text("quickshell.txt", vm.run("tail -n +1 /run/user/*/quickshell/by-id/*/log.log", check=False))):
             try:
                 last()
             except Exception as more:
