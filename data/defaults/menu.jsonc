@@ -44,13 +44,13 @@
 
   // Style
   "style.theme": {"icon": "󰸌", "label": "Theme", "aliases": ["theme", "themes", "colors"], "action": "nova-theme pick"},
-  "style.background": {"icon": "", "label": "Wallpaper", "aliases": ["background"], "action": "nova-theme bg pick"},
+  "style.background": {"icon": "", "label": "Wallpaper", "aliases": ["wallpaper", "background"], "action": "nova-theme bg pick"},
   "style.bar": {"icon": "󰂵", "label": "Transparent bar", "fact": "transparentBar", "action": "nova-bar transparent toggle"},
 
   // System. Each that closes every app asks first: only the row under the
   // question does it, and no search finds that row.
   "system.lock": {"icon": "", "label": "Lock", "action": "nova-system-lock"},
-  "system.suspend": {"icon": "󰒲", "label": "Sleep", "aliases": ["suspend"], "action": "nova-system-sleep"},
+  "system.suspend": {"icon": "󰒲", "label": "Sleep", "aliases": ["sleep", "suspend"], "action": "nova-system-sleep"},
   "system.hibernate": {"icon": "󰤁", "label": "Hibernate", "when": "nova-hibernation-available", "action": "nova-system-sleep hibernate"},
   "system.logout": {"icon": "󰍃", "label": "Log out", "title": "Log out?", "aliases": ["sign out", "log off"]},
   "system.logout.now": {"icon": "󰍃", "label": "Log out now", "search": false, "action": "nova-system-logout"},
