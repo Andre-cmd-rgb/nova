@@ -1,0 +1,242 @@
+#!/bin/bash
+
+# nova:summary=Keep the original of a file Nova changes in your home, and put it back
+# nova:args=adopt|put|wrote|restore|list [path]
+# nova:hidden=true
+
+# The only way Nova touches a file of a person's own (ARCHITECTURE.md).
+#
+#   nova-home adopt <path>      before changing it: keeps the original, or that there was none
+#   nova-home wrote <path>      after changing it: what is there now is Nova's
+#   nova-home put <path>        both, and the change too: standard input becomes the file
+#   nova-home restore [<path>]  puts it back, or everything
+#   nova-home list              what is kept: "changed <path>" or "added <path>", a line each
+#
+# After `adopt` the path is a plain file, or nothing with its folder made: a
+# link (a dotfile manager's) is kept and replaced by a copy, so that no write
+# goes through it. `wrote` is how later edits of the person's are told from
+# Nova's: `restore` takes Nova's change out of them, or, where the two cannot
+# be told apart, leaves the file and says so. A folder can be adopted only
+# before it exists; `restore` removes it whole.
+#
+# Exits 1 where the file must be left alone, and has said why.
+
+set -euo pipefail
+
+say() { printf '%s\n' "$*" >&2; }
+die() { say "nova-home: $*"; exit 1; }
+
+home=${HOME:?nova-home: HOME is not set}
+home=${home%/}
+state=${XDG_STATE_HOME:-$home/.local/state}/nova
+store=$state/home # list, kept/<path>, wrote/<path>; paths count from the home
+tmp=''
+trap '[[ -z $tmp ]] || rm -rf -- "$tmp"' EXIT
+
+tilde() { printf '~/%s' "$1"; }
+
+# <path> as it counts from the home, in $rel.
+relative() {
+  local path
+  path=$(realpath -ms -- "$1")
+  [[ $path == "$home"/* ]] || die "$1 is not in your home folder"
+  case $path/ in
+    "$home/.config/nova/"* | "$state/"*) die "$1 is Nova's own, and needs no keeping" ;;
+    *$'\n'*) die "a path with a line break in it is left alone" ;;
+  esac
+  rel=${path#"$home"/}
+}
+
+# How <rel> was found: file, link or none; fails where it is not kept.
+kind=''
+known() {
+  local line
+  kind=''
+  [[ -f $store/list ]] || return 1
+  while IFS= read -r line; do
+    [[ ${line#* } == "$1" && $line != folder\ * ]] || continue
+    kind=${line%% *}
+    return 0
+  done <"$store/list"
+  return 1
+}
+
+# The list with <rel>'s line, whatever its kind, replaced by <kind>'s, or gone.
+record() { # rel [kind]
+  local line new=$store/.list.new
+  {
+    while IFS= read -r line; do
+      [[ ${line#* } == "$1" ]] || printf '%s\n' "$line"
+    done < <(cat "$store/list" 2>/dev/null || true)
+    [[ -z ${2:-} ]] || printf '%s %s\n' "$2" "$1"
+  } >"$new"
+  mv -f -- "$new" "$store/list"
+}
+
+lock() {
+  { mkdir -p -- "$(dirname -- "$store")" && mkdir -pm700 -- "$store"; } 2>/dev/null && [[ -w $store ]] || die "cannot write to $store"
+  exec 9>"$store/.lock"
+  flock 9
+}
+
+# A copy of <from> in the place of <to>, all at once: never half a file.
+replace() { # from to [cp option...]
+  local status=0
+  tmp=$(mktemp -d -- "$(dirname -- "$2")/.nova-home.XXXXXX") || return 1
+  cp -a "${@:3}" -- "$1" "$tmp/file" && mv -fT -- "$tmp/file" "$2" || status=1
+  rm -rf -- "$tmp"
+  tmp=''
+  return "$status"
+}
+
+keep() { # folder rel: what is at <rel> now, as <folder>/<rel>
+  mkdir -p -- "$store/$1/$(dirname -- "$2")" && replace "$home/$2" "$store/$1/$2"
+}
+
+same() { # a b
+  if [[ -L $1 || -L $2 ]]; then
+    [[ -L $1 && -L $2 && $(readlink -- "$1") == "$(readlink -- "$2")" ]]
+  else
+    [[ -f $1 && -f $2 ]] && cmp -s -- "$1" "$2"
+  fi
+}
+
+# Takes Nova's change out of what the person edited since, so that the original
+# kept is their file as it would be without Nova. Fails where it cannot.
+follow() { # rel
+  local file=$home/$1 kept=$store/kept/$1 wrote=$store/wrote/$1
+  [[ -e $wrote || -L $wrote ]] || return 0
+  [[ -e $file || -L $file ]] || return 0
+  ! same "$file" "$wrote" && ! same "$file" "$kept" || return 0
+  [[ $kind != link && -f $file && ! -L $file && ! -L $wrote ]] || return 1
+  [[ $kind == file ]] || kept=/dev/null
+  rm -rf -- "$store/.follow"
+  mkdir -- "$store/.follow" || return 1
+  if diff -U3 -- "$wrote" "$kept" >"$store/.follow/change"; then
+    cp -- "$file" "$store/.follow/file" || return 1
+  else
+    patch --quiet --force --fuzz=3 --reject-file=- --output="$store/.follow/file" -- \
+      "$file" "$store/.follow/change" >/dev/null 2>&1 || return 1
+  fi
+  if [[ $kind == file || -s $store/.follow/file ]]; then
+    chmod --reference="$file" -- "$store/.follow/file" &&
+      mkdir -p -- "$store/kept/$(dirname -- "$1")" &&
+      mv -f -- "$store/.follow/file" "$store/kept/$1" &&
+      record "$1" file || return 1
+    kind=file
+  fi
+  keep wrote "$1"
+}
+
+adopt() { # rel
+  local rel=$1 file=$home/$1 dir made=()
+  if known "$rel"; then
+    # Cut off before it was done: the person's own link is still there.
+    [[ $kind == link ]] && same "$file" "$store/kept/$rel" || { follow "$rel" || true; return 0; }
+  else
+    [[ ! -d $file ]] || die "$(tilde "$rel") is a folder: adopt the files in it"
+    [[ ! -e $file && ! -L $file || -O $file || -L $file ]] ||
+      die "$(tilde "$rel") belongs to $(stat -c %U -- "$file"): left alone"
+    [[ ! -e $file || -f $file ]] || die "$(tilde "$rel") is no ordinary file: left alone"
+    dir=$(dirname -- "$file")
+    while [[ ! -e $dir ]]; do made+=("${dir#"$home"/}"); dir=$(dirname -- "$dir"); done
+    [[ -d $dir && -w $dir ]] || die "cannot write to $dir"
+    kind=none
+    if [[ -L $file ]]; then kind=link; elif [[ -e $file ]]; then kind=file; fi
+    [[ $kind == none ]] || keep kept "$rel" || die "cannot keep a copy of $(tilde "$rel")"
+    mkdir -p -- "$(dirname -- "$file")"
+    for dir in "${made[@]}"; do record "$dir" folder; done
+    record "$rel" "$kind"
+  fi
+  [[ $kind == link ]] || return 0
+  if [[ -f $file ]]; then
+    replace "$file" "$file" --dereference --no-preserve=ownership
+    chmod u+w -- "$file"
+  else
+    rm -f -- "$file"
+  fi
+}
+
+wrote() { # rel
+  known "$1" || die "$(tilde "$1") was not adopted"
+  [[ ! -d $home/$1 ]] || return 0
+  [[ -f $home/$1 ]] || die "$(tilde "$1") is not there"
+  keep wrote "$1"
+}
+
+put() { # rel, the file on stdin
+  local file=$home/$1
+  adopt "$1"
+  tmp=$(mktemp -d -- "$(dirname -- "$file")/.nova-home.XXXXXX")
+  cat >"$tmp/file"
+  [[ ! -f $file ]] || chmod --reference="$file" -- "$tmp/file"
+  mv -fT -- "$tmp/file" "$file"
+  rmdir -- "$tmp"
+  tmp=''
+  wrote "$1"
+}
+
+restore() { # rel
+  local rel=$1 file=$home/$1 kept=$store/kept/$1 dir
+  known "$rel" || return 0
+  dir=$(dirname -- "$file")
+  while [[ ! -e $dir ]]; do dir=$(dirname -- "$dir"); done
+  [[ -w $dir ]] || { say "$(tilde "$rel"): cannot write to $dir. What was there before Nova is still kept."; return 1; }
+  if [[ $kind != none && -d $file && ! -L $file ]] || ! follow "$rel"; then
+    if [[ $kind == none ]]; then
+      say "$(tilde "$rel"): Nova made it and it was changed since, so it stays."
+    else
+      replace "$kept" "$file.before-nova" || return 1
+      say "$(tilde "$rel"): changed since Nova changed it, so it stays. What was there before is beside it, as ${file##*/}.before-nova."
+    fi
+  elif [[ $kind == none ]]; then
+    rm -rf -- "$file" || return 1
+  elif ! same "$file" "$kept"; then
+    mkdir -p -- "$(dirname -- "$file")" && replace "$kept" "$file" || return 1
+  fi
+  rm -f -- "$kept" "$store/wrote/$rel"
+  record "$rel"
+  # The folders adopt made, innermost first, while there is nothing else in them.
+  while rel=$(dirname -- "$rel") && [[ $rel != . ]]; do
+    grep -qxF -- "folder $rel" "$store/list" || continue
+    [[ ! -d $home/$rel ]] || rmdir -- "$home/$rel" 2>/dev/null || break
+    record "$rel"
+  done
+}
+
+restore_all() {
+  local line paths=() failed=0
+  [[ -f $store/list ]] || return 0
+  mapfile -t paths < <(grep -v '^folder ' "$store/list")
+  for line in "${paths[@]}"; do restore "${line#* }" || failed=1; done
+  ((failed == 0)) || return 1
+  rm -rf -- "$store"
+}
+
+main() {
+  local what=${1:-} rel='' line
+  case $what in
+    adopt | put | wrote) (($# == 2)) || die "$what needs one path" ;;
+    restore) (($# <= 2)) || die "restore takes one path, or none for everything" ;;
+    list) (($# == 1)) || die "list takes nothing more" ;;
+    *) sed -n '/^#   nova-home/s/^# *//p' "$0" >&2; exit 2 ;;
+  esac
+  [[ -O $home ]] || die "$home belongs to somebody else: run this as them, not as $(id -un)"
+  if [[ $what == list ]]; then
+    [[ -f $store/list ]] || return 0
+    while IFS= read -r line; do
+      case $line in
+        folder\ *) ;;
+        none\ *) printf 'added %s/%s\n' "$home" "${line#* }" ;;
+        *) printf 'changed %s/%s\n' "$home" "${line#* }" ;;
+      esac
+    done <"$store/list"
+    return 0
+  fi
+  [[ $what != restore || -d $store ]] || return 0
+  [[ -z ${2:-} ]] || relative "$2"
+  lock
+  if [[ $what == restore && -z ${2:-} ]]; then restore_all; else "$what" "$rel"; fi
+}
+
+main "$@"
