@@ -52,6 +52,11 @@ slept() { grep -oE '^systemctl (hibernate|suspend).*' "$SCRATCH/calls" || true; 
   [ "$(slept | tail -n 1)" = "systemctl suspend --check-inhibitors=no" ]
 }
 
+@test "a hibernation that began and failed ends in sleep" {
+  WORKED=0 bash "$SCRATCH/apply"
+  [ "$(slept)" = $'systemctl hibernate --check-inhibitors=no\nsystemctl suspend --check-inhibitors=no' ]
+}
+
 @test "whoever asks, it does nothing with charge left, or with a charger in" {
   PERCENT=6.2 bash "$SCRATCH/apply"
   PERCENT=100 bash "$SCRATCH/apply"

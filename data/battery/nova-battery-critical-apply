@@ -21,5 +21,21 @@ if [[ ${state:-} != "$DISCHARGING" || ! $percentage =~ ^[0-9]+$ ]] || ((percenta
   echo "The battery is at ${percentage:-?}%, in UPower's state ${state:-unknown}: nothing to do."
   exit 0
 fi
+
+# logind only starts it, and it can still fail: too little swap for what is in
+# memory, or a driver that refuses.
+hibernate() {
+  local asked
+  systemctl reset-failed systemd-hibernate.service 2>/dev/null || true
+  systemctl hibernate --check-inhibitors=no || return 1
+  for _ in {1..30}; do
+    asked=$EPOCHSECONDS
+    sleep 1
+    # A second that took longer: the computer is back from it.
+    ((EPOCHSECONDS - asked < 5)) || return 0
+    ! systemctl --quiet is-failed systemd-hibernate.service || return 1
+  done
+}
+
 echo "The battery is at $percentage%: saving what is open."
-systemctl hibernate --check-inhibitors=no || systemctl suspend --check-inhibitors=no
+hibernate || systemctl suspend --check-inhibitors=no
