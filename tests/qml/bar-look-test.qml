@@ -131,6 +131,7 @@ ShellRoot {
   // What is wrong with the bar as it stands, in words, or "".
   function wrong(centred) {
     const all = places()
+    if (all.length === 0) return "the bar is not there"
     for (let i = 1; i < all.length; i++) {
       const over = all[i - 1].x + all[i - 1].width - all[i].x
       if (over > 0.5) return all[i].id + " is " + over + " px under " + all[i - 1].id
@@ -199,12 +200,16 @@ ShellRoot {
   function measured() {
     const [width, scale, text, centred] = sizes[at]
     const name = width + " at " + scale + (text === 12 ? "" : ", text at " + Math.round(text / 0.12) + "%")
-    const right = () => {
+    // Right for ten looks on end: on a screen that changes the bar is mapped
+    // afresh (Remap), and its widgets' pictures come later.
+    let looks = 0
+    waiter.when(() => {
       const off = wrong(centred)
+      looks = off ? 0 : looks + 1
       if (off) throw off
-      return true
-    }
-    waiter.when(right, name, () => waiter.stays(right, name + ": nothing over anything, nothing past the edge" + (centred ? ", the clock in the middle" : ""), () => {
+      return looks === 10
+    }, name, () => {
+      check(true, name + ": nothing over anything, nothing past the edge" + (centred ? ", the clock in the middle" : ""))
       // Until it is on the screen as it stays: two pictures the same, and
       // none of a black screen, which is a few hundred bytes.
       command.go(["sh", "-c", 'for try in $(seq 60); do grim -g "$1" "$2"; now=$(stat -c %s "$2"; md5sum <"$2"); [ "${now%%[!0-9]*}" -gt 2000 ] && [ "$now" = "$was" ] && exit; was=$now; sleep 0.05; done; exit 1',
@@ -212,7 +217,7 @@ ShellRoot {
           at++
           next()
         })
-    }))
+    })
   }
 
   function restore() {
