@@ -24,6 +24,7 @@ import traceback
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desktop as nova  # noqa: E402
+import scenarios  # noqa: E402
 
 SHOTS = os.environ.get("NOVA_SHOTS", "/tmp/nova-shots")
 
@@ -75,6 +76,9 @@ def attempt(desk, group, scenario, seed):
                 desk.logout()
             about["prepare"](desk)
             desk.login(**(about["login"] or {}))
+        if about["warm"]:
+            scenarios.open_each(desk)
+            desk.settle()
         watch = nova.Watch(desk, about["allow"], about["new_shell"], about["grows"])
         scenario(desk, trial)
         wrong, numbers = watch.end()
@@ -114,12 +118,16 @@ def main():
         found = [scenario for scenario in found if any(name in scenario.about["name"] for name in names)]
     desk = nova.Desktop()
     results = [attempt(desk, group, scenario, seed) for scenario in found]
-    if desk.environment:
+    try:
+        if not desk.environment:
+            desk.login()
         left = desk.logout()
-        print(f"{'FAIL' if left else 'ok  '} a logout leaves nothing of Nova running")
-        for line in left.values():
-            print("     ✗ still runs: " + line[:200])
-        results.append({"group": group, "name": "a logout leaves nothing running", "wrong": list(left.values()), "notes": [], "seconds": 0, "numbers": ""})
+    except nova.Broken as broken:
+        left = {0: str(broken)}
+    print(f"{'FAIL' if left else 'ok  '} a logout leaves nothing of Nova running")
+    for line in left.values():
+        print("     ✗ still runs: " + line[:200])
+    results.append({"group": group, "name": "a logout leaves nothing running", "wrong": list(left.values()), "notes": [], "seconds": 0, "numbers": ""})
     with open(f"{SHOTS}/{group}/results.json", "w") as file:
         json.dump({"seed": seed, "results": results}, file, indent=1)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

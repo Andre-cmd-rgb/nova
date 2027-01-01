@@ -1,5 +1,7 @@
 """One login of Nova on ci/soak/machine's computer, and what must hold for it."""
 import collections
+import fcntl
+import glob
 import json
 import os
 import pwd
@@ -7,6 +9,8 @@ import re
 import shutil
 import signal
 import socket
+import stat
+import struct
 import subprocess
 import time
 
@@ -22,6 +26,8 @@ SHELL = "/usr/share/nova/shell"
 # What this computer lacks, and says so: no fault of Nova's.
 LACKS = [
     r"Detected locale",
+    r"built against Qt|Failed to register with host portal|pids\.max|Network will not work",
+    r"(UPower|upower|[Bb]lue[Zz]|ObjectManager).*(ServiceUnknown|not activatable|not work|DBusError)|Could not start UPower",
     r"rtkit|RTKit|realtime|real-time",
     r"llvmpipe|libEGL|MESA|Vulkan|vulkan",
     r"fprintd|Fprint",
@@ -79,6 +85,19 @@ def pss(pid):
     return int(found[1]) / 1024 if found else 0
 
 
+def made_of(pid):
+    """The memory by what it is, in MB, for the log of one that grew."""
+    parts = collections.Counter()
+    for block in re.split(r"^(?=[0-9a-f]+-[0-9a-f]+ )", read(f"/proc/{pid}/smaps"), flags=re.M):
+        fields = block.split("\n", 1)[0].split(maxsplit=5)
+        if size := re.search(r"^Pss:\s+(\d+) kB", block, re.M):
+            name = fields[5] if len(fields) > 5 else "anonymous"
+            kind = "programs" if re.match(r"/(usr|opt|lib)", name) else re.sub(r"[-.:/]*\d+.*| \(deleted\)", "", name)
+            parts[kind] += int(size[1]) / 1024
+    threads = re.search(r"Threads:\s+(\d+)", read(f"/proc/{pid}/status"))
+    return ", ".join(f"{kind} {size:.0f}" for kind, size in parts.most_common(6)) + f"; {threads[1] if threads else 0} threads"
+
+
 def files_open(pid):
     try:
         return len(os.listdir(f"/proc/{pid}/fd"))
@@ -86,10 +105,41 @@ def files_open(pid):
         return 0
 
 
+class Keyboard:
+    """A keyboard of the kernel's own: what is typed comes as from a real one."""
+
+    KEYS = {letter: 16 + n for n, letter in enumerate("qwertyuiop")} | {letter: 30 + n for n, letter in enumerate("asdfghjkl")} \
+        | {letter: 44 + n for n, letter in enumerate("zxcvbnm")} | {digit: 2 + n for n, digit in enumerate("1234567890")} \
+        | {" ": 57, "Escape": 1, "Return": 28, "Shift": 42}
+
+    def __init__(self):
+        self.file = os.open("/dev/uinput", os.O_WRONLY)
+        fcntl.ioctl(self.file, 0x40045564, 1)  # UI_SET_EVBIT, EV_KEY
+        for key in range(1, 249):
+            fcntl.ioctl(self.file, 0x40045565, key)  # UI_SET_KEYBIT
+        fcntl.ioctl(self.file, 0x405C5503, struct.pack("4H80sI", 3, 1, 1, 1, b"Soak keyboard", 0))  # UI_DEV_SETUP
+        fcntl.ioctl(self.file, 0x5501)  # UI_DEV_CREATE
+        name = fcntl.ioctl(self.file, 0x8040552C, bytes(64)).rstrip(b"\0").decode()  # UI_GET_SYSNAME
+        # The container's /dev has only what was there as it started.
+        event, = glob.glob(f"/sys/devices/virtual/input/{name}/event*")
+        node, (major, minor) = "/dev/input/" + os.path.basename(event), map(int, read(event + "/dev").split(":"))
+        os.makedirs("/dev/input", exist_ok=True)
+        if not os.path.exists(node):
+            os.mknod(node, stat.S_IFCHR | 0o660, os.makedev(major, minor))
+        run("udevadm", "trigger", "--action=add", "--settle", event)
+
+    def press(self, key):
+        for down in (1, 0):
+            for event in ((1, self.KEYS[key], down), (0, 0, 0)):
+                os.write(self.file, struct.pack("qqHHi", 0, 0, *event))
+            time.sleep(0.012)
+
+
 class Desktop:
     def __init__(self):
         self.environment = {}
         self.signature = ""
+        self.keyboard = Keyboard()
 
     # ------------------------------------------------------------ the login
 
@@ -105,6 +155,7 @@ class Desktop:
         with open("/run/soak.env", "w") as file:
             file.writelines(f"{name}={value}\n" for name, value in environment.items())
         self.mark = self.journal_end()
+        run("faillock", "--user", NAME, "--reset")
         run("systemctl", "reset-failed", "soak-login.service")
         run("systemctl", "start", "soak-login.service")
         if not wait_for_shell:
@@ -113,6 +164,9 @@ class Desktop:
             raise Broken("no desktop 40 s after the login")
         if not wait(lambda: self.ipc("shell", "ping") == "ok", 40, 0.1):
             raise Broken("no shell 40 s after the desktop")
+        # An account's first theme, where nothing has picked one yet.
+        if self.person("nova-theme", "current").returncode or not os.path.exists(PERSON.pw_dir + "/.local/state/nova/current/background"):
+            self.person("nova-theme", "set", "catppuccin", timeout=60)
         self.settle()
 
     def logout(self):
@@ -167,6 +221,25 @@ class Desktop:
         more.setdefault("stdout", subprocess.DEVNULL)
         more.setdefault("stderr", subprocess.DEVNULL)
         return subprocess.Popen([str(a) for a in args], start_new_session=True, **self.identity(env), **more)
+
+    def app(self, *args):
+        """Starts a program as the session does, in the person's systemd."""
+        return self.start("systemd-run", "--user", "--quiet", "--wait", "--collect", "--", *args)
+
+    def copy(self, words=b"", kind="text/plain", source=None):
+        """Copies as an app does: wl-copy stays, to hand it out."""
+        file = open(source, "rb") if source else subprocess.PIPE
+        copier = self.start("wl-copy", "--type", kind, stdin=file)
+        if source:
+            file.close()
+        else:
+            copier.stdin.write(words)
+            copier.stdin.close()
+        try:
+            return copier.wait(30) == 0
+        except subprocess.TimeoutExpired:
+            copier.kill()
+            return False
 
     def identity(self, env=None):
         return {"user": PERSON.pw_uid, "group": PERSON.pw_gid, "extra_groups": [], "cwd": "/",
@@ -233,11 +306,11 @@ class Desktop:
         return total
 
     def type(self, text, enter=True):
-        """Types as a keyboard would."""
-        return self.person("wtype", "-d", "15", text, *(["-k", "Return"] if enter else []), timeout=20)
+        for key in [*text, *(["Return"] if enter else [])]:
+            self.keyboard.press(key)
 
     def key(self, name):
-        return self.person("wtype", "-k", name, timeout=20)
+        self.keyboard.press(name)
 
     def picture(self, path):
         self.person("grim", "-t", "jpeg", path, timeout=20)
@@ -272,6 +345,7 @@ class Watch:
         self.allow = [re.compile(pattern) for pattern in (*LACKS, *allow)]
         self.mark = desktop.journal_end()
         self.before = self.look()
+        self.parts = made_of(self.before["shell"])
 
     def look(self):
         shell = self.desktop.shell()
@@ -309,7 +383,7 @@ class Watch:
             wrong.append(f"left running: {count} × {line[:160]}")
         grown = now["memory"] - self.before["memory"]
         if grown > self.grows and not self.new_shell:
-            wrong.append(f"the shell grew by {grown:.0f} MB, {self.before['memory']:.0f} to {now['memory']:.0f}")
+            wrong.append(f"the shell grew by {grown:.0f} MB, {self.before['memory']:.0f} to {now['memory']:.0f}: {made_of(now['shell'])} (before: {self.parts})")
         files = now["files"] - self.before["files"]
         if files > 8 and not self.new_shell:
             wrong.append(f"the shell keeps {files} more files open than before")
@@ -317,7 +391,7 @@ class Watch:
             wrong.append(f"crashed: {core}")
         said = collections.Counter()
         for who, priority, words in desktop.journal(self.mark):
-            if priority <= 4 and not any(pattern.search(words) for pattern in self.allow):
+            if priority <= 4 and not any(pattern.search(f"{who}: {words}") for pattern in self.allow):
                 said[f"{who}: {words.strip()[:300]}"] += 1
         for words, count in said.most_common(25):
             wrong.append(f"in the log{f', {count} times' if count > 1 else ''}: {words}")
@@ -338,7 +412,9 @@ class Eye:
     def flag(self, name, on):
         path = f"{self.folder}/{name}"
         if on:
-            open(path, "w").close()
+            with open(path + ".new", "w") as file:
+                file.write(str(time.monotonic()))
+            os.replace(path + ".new", path)
         elif os.path.exists(path):
             os.remove(path)
 

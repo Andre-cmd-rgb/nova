@@ -4,11 +4,13 @@ import os
 import signal
 import time
 
-from desktop import PASSWORD, Broken, Eye, run, wait
+from desktop import CORES, NAME, PASSWORD, Broken, Eye, run, wait
 
-from . import SCALES, SIZES, cable, paint, plug, scenario, unplug, unplug_all
+from . import ONLY, SCALES, SIZES, cable_back, magenta, one_screen, paint, plug, scenario, there, unplug, unplug_all
+from .screens import GONE
 
-RELAUNCH = [r"Nova shell exited", r"session lock", r"exited with status"]
+RELAUNCH = [r"Nova shell exited", r"session lock", r"exited with status", r"Deleted existing file"]
+SLEEP = [r"Delay lock is active", r"inhibitor"]
 
 
 def secure(desk, seconds=15):
@@ -17,8 +19,7 @@ def secure(desk, seconds=15):
 
 def held(desk):
     """Whether the compositor holds a lock, whoever took it."""
-    screens = desk.screens()
-    return any("LOCK" in (screen.get("solitaryBlockedBy") or []) for screen in screens)
+    return desk.hypr("locked").strip() == "true"
 
 
 def lock(desk):
@@ -27,48 +28,57 @@ def lock(desk):
         raise Broken(f"no lock 15 s after it was asked for: {desk.lock_state()}")
 
 
-def unlock(desk, trial):
-    """Types the password until the lock opens: a key while a screen wakes may be lost."""
-    for attempt in range(4):
+def unlock(desk, trial, wrong_before=False):
+    """Types the password until the lock opens; once should do."""
+    for attempt in range(3):
         desk.type(PASSWORD)
         if wait(lambda: not desk.lock_state().get("locked", True) and not held(desk), 6):
-            trial.check(attempt == 0, "the right password had to be typed again")
+            trial.check(attempt == 0, "the right password had to be typed again" + (" after a wrong one" if wrong_before else ""))
             return
+        trial.picture(desk, "still-locked")
         desk.key("Escape")
-    trial.check(False, f"the right password does not open the lock: {desk.lock_state()}")
-    raise Broken("still locked")
+    raise Broken(f"the right password does not open the lock: {desk.lock_state()}")
 
 
 def judge(trial, eye):
     report = eye.close()
-    trial.note("; ".join(f"{name}: {count['judged']} frames under the lock" for name, count in sorted(report["screens"].items())))
+    trial.note("under the lock: " + "; ".join(f"{name} {count['judged']} frames" for name, count in sorted(report["screens"].items()) if count["judged"]))
+    trial.check(sum(count["judged"] for count in report["screens"].values()), "the eye saw no frame under the lock")
     trial.check(not report["ended"], "the eye lost the compositor")
+    for name, count in report["screens"].items():
+        trial.check(count["lost"] < 5, f"the eye lost {name} {count['lost']} times: {count.get('why')}")
     for seen in report["seen"][:10]:
         trial.check(False, f"{seen['what']} of the desktop could be seen on {seen['screen']} under the lock ({os.path.basename(seen['picture'])})")
 
 
-@scenario("the eye sees the desktop when nothing is locked")
+@scenario("the eye sees the desktop when nothing is locked", allow=GONE)
 def calibrate(desk, trial):
     window = paint(desk)
+    window.terminate()
+    window.wait()
     eye = Eye(desk, trial.folder + "/eye")
     eye.forbid()
-    time.sleep(2)
-    unplug(desk, "SOAK-1")
+    time.sleep(1)
     plug(desk, "SOAK-1")
     time.sleep(2)
-    trial.picture(desk, "desktop")
+    trial.picture(desk, "wallpaper")
+    window = magenta(desk)
+    time.sleep(1)
+    trial.picture(desk, "window")
     report = eye.close()
     unplug_all(desk)
     window.terminate()
-    seen = {entry["what"] for entry in report["seen"]}
-    trial.check(seen == {"the window", "the wallpaper"}, f"it saw only {seen or 'nothing'} of {report['screens']}")
+    seen = {(entry["screen"], entry["what"]) for entry in report["seen"]}
+    for screen in report["screens"]:
+        for what in ("the window", "the wallpaper"):
+            trial.check((screen, what) in seen, f"it did not see {what} on {screen}: {report['screens']}")
 
 
 @scenario("locked and unlocked again and again, with wrong passwords between")
 def again(desk, trial):
     window = paint(desk)
     eye = Eye(desk, trial.folder + "/eye")
-    for turn in trial.rounds(12, 90):
+    for turn in trial.rounds(12, 80):
         lock(desk)
         eye.forbid()
         if turn == 0:
@@ -76,23 +86,22 @@ def again(desk, trial):
             trial.picture(desk, "locked")
         if turn % 4 == 1:
             desk.type("wrong")
-            wait(lambda: not desk.lock_state().get("authenticating"), 8)
-            time.sleep(0.5)
-            trial.check(desk.lock_state().get("secure"), "a wrong password opened the lock")
+            time.sleep(4)
+            trial.check(desk.lock_state().get("secure") and held(desk), "a wrong password opened the lock")
             trial.picture(desk, "wrong")
         eye.forbid(False)
-        unlock(desk, trial)
+        unlock(desk, trial, turn % 4 == 1)
     judge(trial, eye)
     window.terminate()
 
 
-@scenario("screens plugged in and out while locked")
+@scenario("screens plugged in and out while locked", allow=GONE)
 def screens(desk, trial):
     window = paint(desk)
     eye = Eye(desk, trial.folder + "/eye")
     lock(desk)
     eye.forbid()
-    for turn in trial.rounds(60, 90):
+    for turn in trial.rounds(60, 60):
         name = f"SOAK-{turn % 3}"
         plug(desk, name, trial.random.choice(SIZES), trial.random.choice(SCALES))
         time.sleep(trial.random.choice([0, 0.02, 0.1, 0.4, 1]))
@@ -112,50 +121,46 @@ def screens(desk, trial):
     window.terminate()
 
 
-@scenario("no screen at all while locked, and one that comes back")
+@scenario("no screen at all while locked, and one that comes back", allow=GONE, login={}, restore=cable_back)
 def blind(desk, trial):
+    one_screen(desk)
     window = paint(desk)
     eye = Eye(desk, trial.folder + "/eye")
     lock(desk)
     eye.forbid()
-    for _ in trial.rounds(8, 60):
-        cable(False)
-        gone = wait(lambda: not any(s["name"].startswith("Virtual") for s in desk.screens()), 5)
-        trial.check(gone, "the screen did not go")
-        time.sleep(trial.random.choice([0.1, 1]))
-        cable(True)
-        back = wait(lambda: any(s["name"].startswith("Virtual") for s in desk.screens()), 5)
-        trial.check(back, "the screen did not come back")
-        trial.check(wait(lambda: held(desk), 3), "the lock is gone after the screen came back")
-        time.sleep(0.5)
+    for _ in trial.rounds(20, 40):
+        unplug(desk, ONLY)
+        trial.check(wait(lambda: not there(desk, ONLY), 5), "the screen did not go")
+        time.sleep(trial.random.choice([0, 0.1, 1]))
+        trial.check(held(desk), "the lock went with the last screen")
+        plug(desk, ONLY, trial.random.choice(SIZES))
+        trial.check(wait(lambda: there(desk, ONLY), 5), "the screen did not come back")
+        trial.check(held(desk), "the lock is gone after the screen came back")
+        time.sleep(trial.random.choice([0, 0.5]))
     trial.check(secure(desk), f"the shell does not hold the lock: {desk.lock_state()}")
-    trial.picture(desk, "back")
-    eye.forbid(False)
-    unlock(desk, trial)
-    judge(trial, eye)
-    window.terminate()
-
-
-@scenario("locked while no screen is there")
-def locked_blind(desk, trial):
-    window = paint(desk)
-    eye = Eye(desk, trial.folder + "/eye")
-    cable(False)
-    wait(lambda: not any(s["name"].startswith("Virtual") for s in desk.screens()), 5)
-    desk.ipc("lock", "lock")
-    time.sleep(2)
-    cable(True)
-    trial.check(secure(desk), f"no lock once the screen is back: {desk.lock_state()}")
-    eye.forbid()
     time.sleep(1)
     trial.picture(desk, "back")
     eye.forbid(False)
     unlock(desk, trial)
+
+    # And a lock asked for while no screen is there.
+    unplug(desk, ONLY)
+    wait(lambda: not there(desk, ONLY), 5)
+    desk.ipc("lock", "lock")
+    time.sleep(2)
+    trial.note(f"locked with no screen: {desk.lock_state()}")
+    plug(desk, ONLY, "1920x1200")
+    trial.check(secure(desk), f"no lock once the screen is back: {desk.lock_state()}")
+    eye.forbid()
+    time.sleep(1)
+    trial.picture(desk, "locked-blind")
+    eye.forbid(False)
+    unlock(desk, trial)
     judge(trial, eye)
     window.terminate()
 
 
-@scenario("the shell killed while locked", new_shell=True, allow=RELAUNCH)
+@scenario("the shell killed while locked", new_shell=True, allow=RELAUNCH + GONE)
 def killed(desk, trial):
     window = paint(desk)
     eye = Eye(desk, trial.folder + "/eye")
@@ -175,7 +180,8 @@ def killed(desk, trial):
         time.sleep(1)
         trial.picture(desk, "lock-is-back")
         time.sleep(10)
-    run("rm", "-f", *(f"/var/tmp/soak/cores/{core}" for core in os.listdir("/var/tmp/soak/cores")))
+    for core in os.listdir(CORES):
+        os.remove(f"{CORES}/{core}")
     eye.forbid(False)
     unlock(desk, trial)
     unplug_all(desk)
@@ -183,15 +189,15 @@ def killed(desk, trial):
     window.terminate()
 
 
-@scenario("asleep and awake again", allow=[r"Delay lock is active"])
+@scenario("asleep and awake again", allow=SLEEP + GONE)
 def sleep(desk, trial):
     window = paint(desk)
     eye = Eye(desk, trial.folder + "/eye")
-    for turn in trial.rounds(6, 90):
+    for turn in trial.rounds(6, 70):
         mark = desk.journal_end()
         run("systemctl", "suspend", timeout=20)
 
-        def asleep():
+        def awake():
             return "Operation 'suspend' finished" in run("journalctl", "-q", "-u", "systemd-logind", "--after-cursor", mark).stdout
         # The machine "sleeps" for a second; the lock must hold before that.
         slept = wait(lambda: run("systemctl", "is-active", "systemd-suspend.service").stdout.strip() == "activating", 10, 0.02)
@@ -200,7 +206,7 @@ def sleep(desk, trial):
         eye.forbid()
         if turn % 2:
             plug(desk, "SOAK-2", "1920x1080", 1.25)
-        wait(asleep, 10)
+        wait(awake, 10)
         time.sleep(0.5)
         trial.check(held(desk) and secure(desk), f"awake, and not locked: {desk.lock_state()}")
         if turn == 0:
@@ -213,3 +219,37 @@ def sleep(desk, trial):
         unlock(desk, trial)
     judge(trial, eye)
     window.terminate()
+
+
+@scenario("locks, sleeps and wakes in every order", allow=SLEEP + GONE)
+def orders(desk, trial):
+    """Whatever came before, a computer that sleeps is locked, and a lock opens."""
+    def asleep():
+        return run("systemctl", "is-active", "systemd-suspend.service").stdout.strip() == "activating"
+
+    hands = {"lock": lambda: desk.ipc("lock", "lock"), "logind locks": lambda: run("loginctl", "lock-sessions"),
+             "sleep": lambda: run("systemctl", "suspend", timeout=20), "woken": lambda: desk.person("nova-system-wake", timeout=10),
+             "logind unlocks": lambda: run("loginctl", "unlock-sessions"), "password": lambda: desk.type(PASSWORD), "preview": lambda: desk.ipc("lock", "preview"),
+             "screen": lambda: (plug(desk, "SOAK-1"), unplug(desk, "SOAK-1"))}
+    for _ in trial.rounds(10, 80):
+        said = []
+        for _ in range(4):
+            word = trial.random.choice([*hands, "sleep"])
+            said.append(word)
+            hands[word]()
+            if word == "sleep" and wait(asleep, 5, 0.02):
+                trial.check(held(desk), "asleep and not locked after: " + ", ".join(said))
+            time.sleep(trial.random.choice([0, 0.05, 0.3, 1]))
+        wait(lambda: not asleep(), 5)
+        desk.ipc("lock", "hidePreview")
+        time.sleep(1)
+        run("faillock", "--user", NAME, "--reset")
+        if held(desk):
+            trial.check(secure(desk, 5), "the compositor holds a lock the shell does not know, after: " + ", ".join(said))
+            desk.key("Escape")
+            desk.type(PASSWORD)
+            if not wait(lambda: not held(desk), 6):
+                trial.check(False, "the lock did not open after: " + ", ".join(said))
+                trial.picture(desk, "stuck")
+                unlock(desk, trial)
+        trial.check(not desk.lock_state().get("locked"), "the shell thinks it is locked and the compositor does not, after: " + ", ".join(said))

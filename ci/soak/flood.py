@@ -18,7 +18,8 @@ ANY = dbus.PROPERTIES_IFACE
 
 
 def picture(width, height, data, channels=4):
-    return dbus.Struct((dbus.Int32(width), dbus.Int32(height), dbus.Int32(width * channels), dbus.Boolean(channels == 4), dbus.Int32(8),
+    stride = min(width * channels, 2**31 - 1)
+    return dbus.Struct((dbus.Int32(width), dbus.Int32(height), dbus.Int32(stride), dbus.Boolean(channels == 4), dbus.Int32(8),
                         dbus.Int32(channels), dbus.ByteArray(data)), signature="iiibiiay")
 
 

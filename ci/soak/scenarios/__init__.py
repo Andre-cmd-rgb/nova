@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-from desktop import HERE, Broken, run, wait
+from desktop import HERE, SHELL, Broken, read, run, wait
 
 NOTHING = lambda desk: None  # noqa: E731
 
@@ -14,17 +14,21 @@ PANELS = [
     ("nova.clipboard", "{}"), ("nova.emojis", "{}"), ("nova.calendar", "{}"), ("nova.calculator", "{}"), ("nova.store", "{}"),
     ("nova.settings", "{}"),
 ]
+# The screen of a login that has no real one left.
+ONLY = "SOAK-ONLY"
 SCALES = [1, 1.25, 1.5, 1.6, 2]
 SIZES = ["1280x800", "1920x1080", "1920x1200", "1080x1920", "2560x1440"]
 
 
-def scenario(name, allow=(), new_shell=False, grows=30, login=None, prepare=NOTHING, restore=NOTHING):
+def scenario(name, allow=(), new_shell=False, grows=30, warm=False, login=None, prepare=NOTHING, restore=NOTHING):
     """Marks a function(desktop, trial) as a scenario. <allow>: patterns of
     lines that may be in the log. <new_shell>: the shell is meant to end and
-    come back. <login>: what Desktop.login takes, for a login of its own,
-    after prepare(desktop); restore(desktop) undoes that."""
+    come back. <grows>: the MB it may take and keep; <warm>: counted once
+    everything was open once, as what is read then stays. <login>: what
+    Desktop.login takes, for a login of its own, after prepare(desktop);
+    restore(desktop) undoes that."""
     def mark(function):
-        function.about = {"name": name, "allow": allow, "new_shell": new_shell, "grows": grows, "login": login,
+        function.about = {"name": name, "allow": allow, "new_shell": new_shell, "grows": grows, "warm": warm, "login": login,
                           "prepare": prepare, "restore": restore}
         return function
     return mark
@@ -39,9 +43,29 @@ def real_screen():
 
 
 def cable(plugged):
+    """Hyprland cannot bring a screen of vkms back (no renderer is found for
+    its card): out once, it is out until the next login."""
     with open(real_screen(), "w") as file:
-        file.write("on" if plugged else "off")
+        file.write("detect" if plugged else "off")
     run("udevadm", "trigger", "--action=change", "--subsystem-match=drm", "--settle")
+
+
+def cable_back(desk):
+    cable(True)
+
+
+def there(desk, name):
+    return any(screen["name"] == name for screen in desk.screens())
+
+
+def one_screen(desk):
+    """The real screen pulled out for the rest of this login, which has
+    another instead that plug() and unplug() bring back and take away."""
+    plug(desk, ONLY, "1920x1200")
+    cable(False)
+    if not wait(lambda: [screen["name"] for screen in desk.screens()] == [ONLY], 5):
+        raise Broken(f"screens {[screen['name'] for screen in desk.screens()]}, and not {ONLY} alone")
+    time.sleep(1)
 
 
 def plug(desk, name, size="1280x800", scale=1):
@@ -81,18 +105,49 @@ def check_screens(desk, trial):
 
 
 def paint(desk):
-    """A desktop in colours nothing else has (eye.py's): the wallpaper cyan,
-    and a window in magenta."""
-    wall = desk.environment["HOME"] + "/cyan.png"
-    desk.person("magick", "-size", "1920x1080", "xc:#00ffff", wall)
-    desk.person("nova-theme", "bg", "set", wall)
-    window = desk.start("/usr/lib/qt6/bin/qml", HERE + "/window.qml", env={"QT_QPA_PLATFORM": "wayland"})
-    if not wait(lambda: '"soak"' in desk.hypr("j/clients") or "Soak" in desk.hypr("j/clients"), 15):
-        raise Broken("the test's window did not open")
+    """A desktop in colours nothing else has (eye.py's): the wallpaper in
+    stripes of cyan and yellow, and on it a layer and a window in magenta."""
+    wall = desk.environment["HOME"] + "/stripes.png"
+    desk.person("magick", "(", "-size", "40x1080", "xc:#00ffff", "xc:#ffff00", "+append", "-write", "mpr:stripes", "+delete", ")",
+                "-size", "1920x1080", "tile:mpr:stripes", wall)
+    done = desk.person("nova-theme", "bg", "set", wall, timeout=60)
+    if done.returncode:
+        raise Broken("the wallpaper could not be set: " + done.stderr.strip()[-300:])
     time.sleep(1.5)
-    return window
+    return magenta(desk)
+
+
+def magenta(desk):
+    painter = desk.start("quickshell", "-p", HERE + "/paint.qml")
+    if not wait(lambda: '"Soak"' in desk.hypr("j/clients") and "soak-paint" in desk.hypr("j/layers"), 15):
+        painter.terminate()
+        raise Broken("the test's window did not open")
+    time.sleep(1)
+    return painter
+
+
+def panels():
+    """Those of PANELS this Nova has; a widget's only while it is in the bar."""
+    bar, found = read("/usr/share/nova/default/shell.json"), []
+    for folder, _, files in os.walk(SHELL + "/plugins"):
+        if "manifest.json" in files:
+            about = json.loads(read(folder + "/manifest.json"))
+            if {"panel", "overlay", "menu"} & set(about["kinds"]) or f'"{about["id"]}"' in bar:
+                found.append(about["id"])
+    return [panel for panel in PANELS if panel[0] in found]
+
+
+def open_each(desk, trial=None):
+    """Everything opened once; with a trial, looked at."""
+    for plugin, payload in panels():
+        opened = desk.ipc("shell", "summon", plugin, payload) == "ok"
+        time.sleep(1 if trial else 0.4)
+        if trial:
+            trial.check(opened, f"{plugin} does not open")
+            trial.picture(desk, plugin + payload.replace('{"menu":"', "-").rstrip('"}').replace("{", ""))
+        desk.ipc("shell", "hide", plugin)
 
 
 def close_all(desk):
-    for plugin in sorted({plugin for plugin, _ in PANELS}):
+    for plugin in sorted({plugin for plugin, _ in panels()}):
         desk.ipc("shell", "hide", plugin)

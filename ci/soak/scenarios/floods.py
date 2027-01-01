@@ -37,7 +37,7 @@ def throw(desk, *words, **more):
     return desk.person("python3", HERE + "/flood.py", *words, timeout=90, **more)
 
 
-@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap"], grows=45)
+@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap"], warm=True, grows=45)
 def notifications(desk, trial):
     pulse = Pulse(desk)
     done = throw(desk, "notifications", 500, trial.random.random())
@@ -106,12 +106,12 @@ def clipboard(desk, trial):
     pulse = Pulse(desk)
     for kind, source in [("text/plain", made), ("text/plain", "/dev/null"), ("image/png", "/usr/lib/libcrypto.so.3"), ("text/plain;charset=utf-8", "/usr/bin/bash"),
                          ("image/png", "/dev/null"), ("x-odd/kind", made), ("text/plain", "/etc/passwd")]:
-        desk.person("sh", "-c", f"wl-copy --type '{kind}' <'{source}'", timeout=30)
+        trial.check(desk.copy(kind=kind, source=source), f"wl-copy does not take {source}")
         time.sleep(1.5)
         most = pss(desk.shell())
         trial.check(most < before + 150, f"the shell holds {most:.0f} MB with {os.path.getsize(source) >> 20} MB of {kind} copied")
     for number in range(60):
-        desk.person("wl-copy", f"copy {number}", timeout=10)
+        desk.copy(f"copy {number}".encode())
     desk.ipc("shell", "summon", "nova.clipboard", "{}")
     time.sleep(1.5)
     trial.picture(desk, "history")
@@ -131,7 +131,7 @@ def large_copies(desk, trial):
         with open(made, "w") as file:
             file.write(f"{number}\n" + "a line of text to be copied, and another\n" * 24_000)
         began = time.monotonic()
-        desk.person("sh", "-c", f"wl-copy <'{made}'", timeout=10)
+        desk.copy(source=made)
         desk.ipc("shell", "ping")
         slowest = max(slowest, time.monotonic() - began)
         time.sleep(0.3)

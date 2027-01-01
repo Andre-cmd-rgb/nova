@@ -21,7 +21,7 @@ def network(bus):
     nm = dbus.Interface(bus.get_object("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"), MOCK)
     card = nm.AddWiFiDevice("soak0", "wlan0", dbus.Int32(100))
     points = [nm.AddAccessPoint(card, f"point{n}", name, f"02:00:00:00:00:{n:02x}", dbus.UInt32(2), dbus.UInt32(5180 + 20 * n),
-                                dbus.UInt32(540000), dbus.Byte(90 - n), dbus.UInt32(0x188))
+                                dbus.UInt32(540000), dbus.Byte(90 - n), dbus.UInt32(0x100))
               for n, name in enumerate(["Home", "Café <b>☕</b>", "x" * 32, "مقهى", "Neighbours"])]
     known = nm.AddWiFiConnection(card, "home", "Home", "wpa-psk")
     nm.AddActiveConnection(dbus.Array([card], signature="s"), known, points[0], "active", dbus.UInt32(2))

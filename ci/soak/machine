@@ -2,8 +2,8 @@
 # The computer the soak tests use: CI's container, with Nova installed where
 # pacman puts it and a systemd of its own, so that the login, the units, the
 # journal and logind are the real ones. Its display is vkms, a display card
-# without the card, which Mesa draws for on the processor; its sleep takes a
-# second and puts nothing to sleep.
+# without the card, which Mesa draws for on the processor, and its keyboard is
+# the kernel's too (uinput); its sleep takes a second and puts nothing to sleep.
 #
 #   ci/soak/machine up <tree>     as root in a privileged container; <tree> is what ci/run install made
 #   ci/soak/machine in <command>  runs it there, as root
@@ -16,7 +16,8 @@ person=ada
 # Hyprland opens a display card and nothing less, and vkms is the one a runner can have.
 display_card() {
   local path major minor
-  modprobe vkms
+  modprobe -a vkms uinput
+  [[ -e /dev/uinput ]] || mknod /dev/uinput c 10 223
   for path in /sys/class/drm/card*; do
     [[ -e $path/dev ]] || continue
     IFS=: read -r major minor <"$path/dev"
@@ -28,7 +29,7 @@ display_card() {
 
 settle_system() { # card
   local unit
-  useradd -m -u 1100 -c 'Ada Soak' "$person"
+  useradd -m -G wheel -u 1100 -c 'Ada Soak' "$person"
   echo "$person:soak" | chpasswd
   echo "$person ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/soak
 
@@ -110,7 +111,7 @@ up() {
   local tree=$1 card
   card=$(display_card | head -1)
   [[ -n $card ]] || { echo "soak: this kernel has no vkms" >&2; exit 1; }
-  pacman -Sy --noconfirm --needed wl-clipboard wtype hyprsunset hyprpicker xdg-desktop-portal-gtk \
+  pacman -Sy --noconfirm --needed wl-clipboard hyprsunset hyprpicker xdg-desktop-portal-gtk \
     xdg-desktop-portal-hyprland pipewire-pulse brightnessctl foot python-dbusmock >/dev/null
   rsync -rlpt --omit-dir-times --chown=root:root --chmod=D755 "$tree"/ /
   glib-compile-schemas /usr/share/glib-2.0/schemas

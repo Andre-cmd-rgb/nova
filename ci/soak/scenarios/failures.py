@@ -5,13 +5,20 @@ import signal
 import subprocess
 import time
 
-from desktop import HERE, NAME, PASSWORD, Broken, processes, run, wait
+from desktop import CORES, PASSWORD, PERSON, processes, read, run, wait
 from services import SERVICES, Service
 
 from . import close_all, scenario
 
-RELAUNCH = [r"Nova shell exited", r"exited with status"]
-LINKS = [r"[Nn]etwork|NetworkManager|[Bb]luez|[Bb]luetooth|UPower|upower|PowerProfiles|power profile|DBus|D-Bus|dbus"]
+RELAUNCH = [r"Nova shell exited", r"exited with status", r"Deleted existing file"]
+LINKS = [r"wireplumber|GLib|GVariant|[Nn]etwork|NetworkManager|[Bb]luez|[Bb]luetooth|UPower|upower|PowerProfiles|power profile|DBus|D-Bus|dbus"]
+
+
+def drop_cores(of=""):
+    """Those of what the test itself killed."""
+    for core in os.listdir(CORES):
+        if core.startswith(of):
+            os.remove(f"{CORES}/{core}")
 
 
 def kill_shell(desk, trial, how=signal.SIGKILL):
@@ -32,26 +39,72 @@ def killed(desk, trial):
     desk.ipc("notifications", "dismissAll")
 
     # A question for a password: the program that asked must get an answer.
-    asking = desk.start("pkexec", "--user", "root", "true")
-    trial.check(wait(lambda: "nova-polkit" in desk.hypr("j/layers"), 8), "no card for a password")
-    time.sleep(0.5)
-    trial.picture(desk, "password-card")
-    time.sleep(10)
-    kill_shell(desk, trial, signal.SIGSEGV)
-    trial.check(wait(lambda: asking.poll() is not None, 10), "pkexec waits for a shell that is gone")
-    asking.kill()
-    asking.wait()
-    again = desk.start("pkexec", "--user", "root", "true")
-    trial.check(wait(lambda: "nova-polkit" in desk.hypr("j/layers"), 8), "no card for a password after the shell came back")
+    for what, asking in (("pkexec", ["pkexec", "--user", "root", "true"]),
+                         ("gpg", ["sh", "-c", "printf 'SETDESC Soak\\nGETPIN\\nBYE\\n' | /usr/lib/nova/bin/nova-pinentry | grep -q '^D soak'"])):
+        question = ask(desk, trial, what, asking)
+        trial.picture(desk, what)
+        time.sleep(10)
+        kill_shell(desk, trial, signal.SIGSEGV)
+        if not trial.check(wait(lambda: question.poll() is not None, 10), f"{what} waits for a shell that is gone"):
+            question.kill()
+        question.wait()
+        question = ask(desk, trial, what + " after the shell came back", asking)
+        desk.type(PASSWORD)
+        trial.check(wait(lambda: question.poll() is not None, 10) is True and question.poll() == 0, f"{what} did not get the right password: {question.poll()}")
+        if question.poll() is None:
+            desk.key("Escape")
+            question.kill()
+        question.wait()
+        time.sleep(9)
+    drop_cores()
+
+
+def ask(desk, trial, what, command):
+    """Starts a program that wants a password, and waits for the card."""
+    def cards():
+        return {word for word in re.findall(r'"namespace": "([^"]+)"', desk.hypr("j/layers"))}
+    before, question = cards(), desk.app(*command)
+    trial.check(wait(lambda: cards() - before or question.poll() is not None, 8) and question.poll() is None, f"no card for {what}: {question.poll()}")
     time.sleep(1)
-    desk.type(PASSWORD)
-    trial.check(wait(lambda: again.poll() == 0, 10), f"the right password gives no right: {again.poll()}")
-    if again.poll() is None:
-        desk.key("Escape")
-        again.kill()
-    again.wait()
-    for core in os.listdir("/var/tmp/soak/cores"):
-        os.remove("/var/tmp/soak/cores/" + core)
+    return question
+
+
+RECORDER = "/usr/local/bin/gpu-screen-recorder"
+
+
+def recorder(desk):
+    """The recorder wants a graphics card: one in its place records a test picture."""
+    with open(RECORDER, "w") as file:
+        file.write("""#!/bin/bash
+while (($#)); do [[ $1 == -o ]] && out=$2; shift; done
+exec -a gpu-screen-recorder ffmpeg -v error -re -f lavfi -i testsrc=size=640x360:rate=30 -y "$out"
+""")
+    os.chmod(RECORDER, 0o755)
+
+
+@scenario("the shell killed while recording", new_shell=True, allow=RELAUNCH, prepare=recorder, login={}, restore=lambda desk: os.remove(RECORDER))
+def recording(desk, trial):
+    def records():
+        return any(line.startswith("gpu-screen-recorder") for line in processes().values())
+
+    if "--start" not in read("/usr/lib/nova/bin/nova-capture-screenrecording"):
+        trial.note("this Nova records only what the pointer chose: not tried")
+        return
+    desk.person("nova-capture-screenrecording", "--start", desk.screens()[0]["name"], "")
+    trial.check(wait(records, 10), "no recording starts")
+    time.sleep(11)
+    kill_shell(desk, trial)
+    time.sleep(2)
+    trial.check(records(), "the recording ended with the shell")
+    trial.picture(desk, "recording")
+    desk.person("nova-capture-screenrecording", "--stop-recording", timeout=30)
+    saved = wait(lambda: [name for _, _, files in os.walk(PERSON.pw_dir + "/Videos") for name in files], 15, 0.3)
+    trial.check(saved, "the recording was not saved")
+    trial.check(not records(), "the recording does not stop")
+    trial.note(f"saved: {saved}")
+    time.sleep(1)
+    trial.picture(desk, "saved")
+    desk.ipc("notifications", "dismissAll")
 
 
 @scenario("the shell killed five times in a row", new_shell=True, allow=RELAUNCH)
@@ -69,30 +122,31 @@ def helpers(desk, trial):
         names = [line.split()[0] for line in listed.splitlines()]
         return [name for name in names if re.match(r"nova-|pipewire|wireplumber|xdg-desktop-portal|hypr", name)]
 
+    def about(unit, what):
+        return desk.person("systemctl", "--user", "show", "-p", what, "--value", unit).stdout.strip()
+
     def pid(unit):
-        return int(desk.person("systemctl", "--user", "show", "-p", "MainPID", "--value", unit).stdout.strip() or 0)
+        return int(about(unit, "MainPID") or 0)
 
     found = [(unit, pid(unit)) for unit in units()]
     trial.note("killed: " + ", ".join(unit for unit, number in found if number))
     trial.check(any(unit.startswith("nova-sessiond") for unit, _ in found), "nova-sessiond does not run")
-    for how in (signal.SIGKILL, signal.SIGSEGV):
+    for how in (signal.SIGKILL, signal.SIGABRT):  # Rust takes a SIGSEGV from outside for nothing
         for unit, number in found:
             number = pid(unit)
             if not number:
                 continue
             os.kill(number, how)
             back = wait(lambda: pid(unit) not in (0, number), 12, 0.2)
-            on_demand = desk.person("systemctl", "--user", "show", "-p", "TriggeredBy", "--value", unit).stdout.strip()
-            bus_name = desk.person("systemctl", "--user", "show", "-p", "BusName", "--value", unit).stdout.strip()
-            trial.check(back or on_demand or bus_name, f"{unit} does not come back after signal {how.value}")
-    for core in os.listdir("/var/tmp/soak/cores"):
-        os.remove("/var/tmp/soak/cores/" + core)
+            trial.check(back or about(unit, "TriggeredBy") or about(unit, "BusName"),
+                        f"{unit} does not come back after {how.name}: {about(unit, 'ActiveState')}, {about(unit, 'Result')}, {about(unit, 'NRestarts')} restarts")
+    drop_cores()
     # Helpers the shell runs itself.
     shell = desk.shell()
     for number, line in processes().items():
         if "wl-paste" in line or "pactl" in line or "rfkill" in line:
             os.kill(number, signal.SIGKILL)
-    time.sleep(4)
+    wait(lambda: "wl-paste" in " ".join(processes().values()), 8)
     lines = " ".join(processes().values())
     trial.check("wl-paste" in lines, "nothing watches the clipboard once its watcher was killed")
     trial.check(desk.shell() == shell, "the shell went with its helpers")
@@ -139,6 +193,8 @@ def rounds_of(desk, trial, name):
     finally:
         service.stop()
     time.sleep(1)
+    # WirePlumber reads BlueZ too, and has not Nova's patience.
+    drop_cores("wireplumber")
 
 
 @scenario("NetworkManager there, hanging, gone, back and mad", allow=LINKS, grows=45)

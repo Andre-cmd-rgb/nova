@@ -5,7 +5,8 @@ import time
 
 from desktop import NAME, PERSON, run
 
-from . import PANELS, check_screens, close_all, scenario
+from . import check_screens, close_all, open_each, panels, plug, scenario, unplug
+from .screens import GONE
 
 HOME = PERSON.pw_dir
 SETTINGS = HOME + "/.config/nova/shell.json"
@@ -20,29 +21,23 @@ def write(path, words):
     run("chown", "-R", f"{NAME}:{NAME}", HOME + "/.config")
 
 
-def open_each(desk, trial, pictures=True):
-    for plugin, payload in PANELS:
-        trial.check(desk.ipc("shell", "summon", plugin, payload) == "ok", f"{plugin} does not open")
-        time.sleep(1)
-        if pictures:
-            trial.picture(desk, plugin + payload.replace('{"menu":"', "-").rstrip('"}').replace("{", ""))
-        desk.ipc("shell", "hide", plugin)
-
-
-@scenario("everything opened and closed 500 times, as chance has it", grows=40)
+@scenario("everything opened and closed 500 times, as chance has it", allow=GONE, warm=True, grows=40)
 def wear(desk, trial):
+    """While notifications and screens come and go, the lock is looked at, and
+    the settings change."""
     pages = ["wifi", "bluetooth", "sound", "displays", "battery", "theme", "keyboard", "about", "notifications", "updates", "nonsense"]
-    open_each(desk, trial, pictures=False)
-    close_all(desk)
-    time.sleep(3)
-    slowest = 0
+    with open("/usr/share/nova/default/shell.json", "rb") as file:
+        good = file.read()
+    slowest, slow, open_ones = 0, [], panels()
     for turn in trial.rounds(500, 200):
-        plugin, payload = trial.random.choice(PANELS)
+        plugin, payload = trial.random.choice(open_ones)
         if plugin == "nova.settings":
             payload = f'{{"page":"{trial.random.choice(pages)}"}}'
         verb = trial.random.choice(["toggle", "toggle", "summon", "hide"])
         desk.ipc("shell", verb, plugin, *([] if verb == "hide" else [payload]))
         slowest = max(slowest, desk.took)
+        if desk.took > 0.2:
+            slow.append(f"{verb} {plugin} {desk.took * 1000:.0f} ms")
         chance = trial.random.random()
         if chance < 0.1:
             desk.person("notify-send", f"Notification {turn}")
@@ -52,8 +47,17 @@ def wear(desk, trial):
         elif chance < 0.2:
             desk.ipc("lock", "preview")
             desk.ipc("lock", "hidePreview")
+        elif chance < 0.25:
+            plug(desk, "SOAK-1", "1920x1200", trial.random.choice([1, 1.5, 2]))
+        elif chance < 0.3:
+            unplug(desk, "SOAK-1")
+        elif chance < 0.33:
+            write(SETTINGS, good.replace(b"true", trial.random.choice([b"true", b"false"]), 1))
         time.sleep(trial.random.choice([0, 0, 0.05, 0.3]))
-    trial.note(f"the slowest answer: {slowest * 1000:.0f} ms")
+    unplug(desk, "SOAK-1")
+    if os.path.exists(SETTINGS):
+        os.remove(SETTINGS)
+    trial.note(f"the slowest answer: {slowest * 1000:.0f} ms; over 200 ms: {len(slow)} ({', '.join(slow[:6])})")
     trial.check(slowest < 1, f"the shell stood still for {slowest:.1f} s")
     close_all(desk)
     desk.ipc("notifications", "dismissAll")
@@ -110,18 +114,18 @@ def own_disk(desk):
 NO_SPACE = [r"No space left|Read-only file system|[Cc]ould not (write|save|create)|[Cc]annot|[Ff]ailed|Permission denied|not writ|disk"]
 
 
-@scenario("a login on a full disk", allow=NO_SPACE, login={"home": False}, prepare=full_disk, restore=own_disk, grows=60)
+@scenario("a login on a full disk", allow=NO_SPACE, login={"home": False}, prepare=full_disk, restore=own_disk, grows=100)
 def full(desk, trial):
     open_each(desk, trial)
     desk.person("notify-send", "On a full disk")
-    desk.person("wl-copy", "text")
+    desk.copy(b"text")
     desk.person("nova-capture-screenshot", "--fullscreen", timeout=10)
     time.sleep(1)
     trial.picture(desk, "desktop")
     close_all(desk)
 
 
-@scenario("a login with a home that cannot be written", allow=NO_SPACE, login={"home": False}, prepare=read_only, restore=own_disk, grows=60)
+@scenario("a login with a home that cannot be written", allow=NO_SPACE, login={"home": False}, prepare=read_only, restore=own_disk, grows=100)
 def readonly(desk, trial):
     open_each(desk, trial)
     time.sleep(1)
@@ -129,17 +133,17 @@ def readonly(desk, trial):
     close_all(desk)
 
 
-@scenario("in German", login={"LANG": "de_DE.UTF-8"}, grows=60)
+@scenario("in German", login={"LANG": "de_DE.UTF-8"}, grows=100)
 def german(desk, trial):
     open_each(desk, trial)
 
 
-@scenario("in Arabic", login={"LANG": "ar_EG.UTF-8"}, grows=60)
+@scenario("in Arabic", login={"LANG": "ar_EG.UTF-8"}, grows=100)
 def arabic(desk, trial):
     open_each(desk, trial)
 
 
-@scenario("with no language set, and text twice as large", login={"LANG": ""}, allow=[r"locale"], grows=60)
+@scenario("with no language set, and text twice as large", login={"LANG": ""}, allow=[r"locale"], grows=100)
 def large(desk, trial):
     desk.person("nova-display-text-size", "20")
     desk.person("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", "2.0")
