@@ -206,7 +206,15 @@ ShellRoot {
     same([welcome.page, Object.keys(welcome.tried)], ["done", []], "opened again on the page asked for, from the start")
     welcome.goTo("nova.settings")
     same(theShell.asked.slice(1), ["hide nova.welcome", "summon nova.settings"], "Settings takes its place")
-    sizes([[720, 640], [480, 400]], Model.pages)
+    welcome.open(JSON.stringify({ page: "keys" }))
+    window().visible = false
+    when(() => window().visible && named("key").length === 5, () => {
+      same([Object.keys(welcome.tried), theShell.asked.length], [["close-window"], 3],
+        "the key that closes a window, tried on the welcome, is marked, and the other keys stay in sight")
+      window().visible = false
+      same(theShell.asked.slice(3), ["hide nova.welcome"], "and pressed again closes it")
+      sizes([[720, 640], [480, 400]], Model.pages)
+    }, "the welcome comes back when its keys page is closed by the key it teaches")
   }
 
   // Each page in windows of these sizes: every word in sight across, and the
