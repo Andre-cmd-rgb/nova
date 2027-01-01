@@ -120,6 +120,19 @@ def stick(vm):
     vm.check("its packages are whole", vm.run("pacman -Dk | grep -v '^No'; pacman -Qkq nova nova-wallpapers nova-keyring", check=False))
 
 
+def unpacked(vm):
+    """nova pack and unpack, in the running session."""
+    now = "nova theme current; jq -cS . ~/.config/nova/shell.json"
+    vm.me("nova theme set nord && nova bar transparent true && sleep 2 && nova pack /tmp/mine.tar.gz")
+    packed = vm.me(now)
+    vm.me("nova theme set white && nova bar transparent false && sleep 2")
+    vm.check("the look and the bar change", "" if vm.me(now) != packed else packed)
+    vm.text("unpack.txt", vm.me("nova unpack /tmp/mine.tar.gz"))
+    time.sleep(5)
+    vm.shot("unpacked")
+    vm.check("what was packed comes out as it was, and stays", "" if vm.me(now) == packed else vm.me(now))
+
+
 def text(vm):
     """CachyOS as it starts with no desktop: the one command, one question, and no restart."""
     begun = time.time()
@@ -151,5 +164,6 @@ def text(vm):
     vm.log_in()
     vm.shot("after a restart")
     vm.check("CachyOS Hello stays away", "it is there" if vm.ok(HELLO) else "")
+    unpacked(vm)
     vm.well("after a restart")
 
