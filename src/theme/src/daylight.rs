@@ -1,0 +1,163 @@
+//! Day and night where the computer is, for the adaptive theme that is light
+//! by day and dark by night.
+
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const DAY: f64 = 86400.0;
+
+/// Whether the sun is up, and when that changes, in seconds since 1970.
+#[derive(Clone, Copy, Debug)]
+pub struct Sun {
+    pub up: bool,
+    pub until: u64,
+}
+
+/// The sun now, where the weather's place or the time zone is, as the night
+/// light has it. With neither, as at the equator: from six to six, UTC.
+pub fn now() -> Sun {
+    static LAST: Mutex<Option<Sun>> = Mutex::new(None);
+    let time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64();
+    let mut last = LAST.lock().unwrap_or_else(|broken| broken.into_inner());
+    if let Some(sun) = last.filter(|sun| time < sun.until as f64) {
+        return sun;
+    }
+    let place = Command::new("nova-nightlight-place")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let sun = sun(
+        time,
+        degrees(&place, "latitude"),
+        degrees(&place, "longitude"),
+    );
+    *last = Some(sun);
+    sun
+}
+
+/// The number `"<key>":` has in a line of JSON, 0 for none.
+fn degrees(json: &str, key: &str) -> f64 {
+    let number = |rest: &str| rest.split([',', '}']).next()?.trim().parse().ok();
+    json.split_once(&format!("\"{key}\":"))
+        .and_then(|(_, rest)| number(rest))
+        .unwrap_or(0.0)
+}
+
+/// The sunrise equation, good to a minute or two. Where the sun does not set,
+/// or does not rise, the answer holds for the day at hand.
+fn sun(time: f64, latitude: f64, longitude: f64) -> Sun {
+    // Days since noon of 1 January 2000, UTC.
+    let days = |time: f64| time / DAY - 10957.5;
+    let nearest = (days(time) + longitude / 360.0).round();
+    let turns = [-1.0, 0.0, 1.0].map(|day| {
+        let noon = nearest + day - longitude / 360.0;
+        let anomaly = (357.5291 + 0.985_600_28 * noon).to_radians();
+        let centre =
+            1.9148 * anomaly.sin() + 0.02 * (2.0 * anomaly).sin() + 0.0003 * (3.0 * anomaly).sin();
+        let ecliptic = anomaly + (centre + 180.0 + 102.9372).to_radians();
+        let transit = noon + 0.0053 * anomaly.sin() - 0.0069 * (2.0 * ecliptic).sin();
+        let declination = (ecliptic.sin() * 23.4397_f64.to_radians().sin()).asin();
+        let latitude = latitude.to_radians();
+        let hour = ((-0.833_f64).to_radians().sin() - latitude.sin() * declination.sin())
+            / (latitude.cos() * declination.cos());
+        let half = hour.clamp(-1.0, 1.0).acos() / std::f64::consts::TAU;
+        [transit - half, transit + half].map(|turn| (turn + 10957.5) * DAY)
+    });
+    Sun {
+        up: turns
+            .iter()
+            .any(|[rise, set]| (*rise..*set).contains(&time)),
+        until: turns
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|turn| *turn > time + 1.0)
+            .fold(time + DAY, f64::min)
+            .ceil() as u64,
+    }
+}
+
+/// Has systemd run `nova-theme refresh` at `time`, in this session only. One
+/// set for that time already is left as it is.
+pub fn refresh_at(time: u64) {
+    let _ = Command::new("systemd-run")
+        .args(["--user", "--quiet", "--collect"])
+        .arg(format!("--unit=nova-theme-daylight-{time}"))
+        .arg(format!("--on-calendar=@{time}"))
+        .arg("--timer-property=PartOf=nova-session.target")
+        .args(["nova-theme", "refresh"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 20 March 2026, 12:00 UTC, and 21 June 2026, 12:00 UTC.
+    const SPRING: f64 = 1_774_008_000.0;
+    const SUMMER: f64 = 1_782_043_200.0;
+    const HOUR: f64 = 3600.0;
+    const ROME: (f64, f64) = (41.9, 12.4833);
+
+    #[test]
+    fn the_sun_rises_and_sets_as_the_almanac_has_it() {
+        // Rome on 21 June: 03:35 to 18:48 UTC.
+        let noon = sun(SUMMER, ROME.0, ROME.1);
+        assert!(noon.up);
+        assert!((noon.until as f64 - (SUMMER + 6.8 * HOUR)).abs() < 300.0);
+        let night = sun(SUMMER - 10.0 * HOUR, ROME.0, ROME.1);
+        assert!(!night.up);
+        assert!((night.until as f64 - (SUMMER - 8.42 * HOUR)).abs() < 300.0);
+        // Evening: dark until the next day's sunrise.
+        let evening = sun(SUMMER + 8.0 * HOUR, ROME.0, ROME.1);
+        assert!(!evening.up && evening.until as f64 > SUMMER + 15.0 * HOUR);
+    }
+
+    #[test]
+    fn day_is_by_the_place_not_by_the_clock_of_greenwich() {
+        // Noon in Greenwich is night in Auckland and early morning in Denver.
+        assert!(!sun(SPRING, -36.85, 174.76).up);
+        assert!(!sun(SPRING, 39.74, -104.99).up);
+        assert!(sun(SPRING + 2.0 * HOUR, 39.74, -104.99).up);
+    }
+
+    #[test]
+    fn each_turn_is_followed_by_the_other() {
+        let (mut time, mut sun_now) = (SPRING, sun(SPRING, ROME.0, ROME.1));
+        for _ in 0..20 {
+            let next = sun_now.until as f64;
+            assert!(next > time && next < time + DAY);
+            let after = sun(next, ROME.0, ROME.1);
+            assert_ne!(after.up, sun_now.up, "at {next}");
+            (time, sun_now) = (next, after);
+        }
+    }
+
+    #[test]
+    fn where_the_sun_never_sets_it_is_day_and_looked_at_again() {
+        for hours in 0..24 {
+            let time = SUMMER + f64::from(hours) * HOUR;
+            let summer = sun(time, 78.2, 15.6);
+            assert!(summer.up, "{hours}");
+            assert!(summer.until as f64 > time && summer.until as f64 <= time + DAY + 1.0);
+            assert!(!sun(time, -78.2, 15.6).up, "{hours}");
+        }
+    }
+
+    #[test]
+    fn reads_the_place() {
+        let place = "{\"latitude\":-36.85,\"longitude\":174.7667,\"name\":\"Auckland\"}\n";
+        assert_eq!(degrees(place, "latitude"), -36.85);
+        assert_eq!(degrees(place, "longitude"), 174.7667);
+        assert_eq!(degrees("", "latitude"), 0.0);
+    }
+}

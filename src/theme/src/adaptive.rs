@@ -50,18 +50,18 @@ impl Mode {
 
 /// What a photo is read as.
 #[derive(Clone, Copy, Debug)]
-pub struct Reading {
+struct Reading {
     /// Dark or light: the one asked for, else the photo's own.
-    pub mode: Mode,
+    mode: Mode,
     /// The hue most of the photo's surfaces-to-be are, and how much chroma
     /// that part has.
-    pub tint: f64,
-    pub tint_chroma: f64,
+    tint: f64,
+    tint_chroma: f64,
     /// The hue that stands out, and the next one that does.
-    pub accent: f64,
-    pub second: f64,
+    accent: f64,
+    second: f64,
     /// 0 for a grey photo, 1 for a vivid one, a little over for neon.
-    pub vivid: f64,
+    vivid: f64,
 }
 
 /// A photo lighter than this gives a light theme.
@@ -101,8 +101,16 @@ fn peak(bins: &[f64; BINS], score: impl Fn(usize, f64) -> f64) -> Option<usize> 
         .map(|(i, _)| i)
 }
 
-pub fn read(pixels: &[Rgb], mode: Option<Mode>) -> Reading {
-    let colors: Vec<Oklch> = pixels.iter().map(|&p| Oklch::from_rgb(p)).collect();
+/// The most pixels weighed: enough for a picture's hues, and few enough for
+/// a few milliseconds.
+const WEIGHED: usize = 20_000;
+
+fn read(pixels: &[Rgb], mode: Option<Mode>) -> Reading {
+    let colors: Vec<Oklch> = pixels
+        .iter()
+        .step_by(pixels.len().div_ceil(WEIGHED).max(1))
+        .map(|&p| Oklch::from_rgb(p))
+        .collect();
     let count = colors.len().max(1) as f64;
     let lightness = colors.iter().map(|c| c.l).sum::<f64>() / count;
     let mode = mode.unwrap_or(if lightness > LIGHT_FROM {
@@ -247,14 +255,19 @@ const HUES: [(&str, f64, f64); 7] = [
     ("magenta", 322.0, 0.0),
 ];
 
-pub struct Palette {
-    pub mode: Mode,
+/// The colors.toml a picture gives, dark or light as asked, else as it is.
+pub fn colors(pixels: &[Rgb], mode: Option<Mode>) -> String {
+    Palette::from_reading(&read(pixels, mode)).to_toml()
+}
+
+struct Palette {
+    mode: Mode,
     colors: Vec<(String, Rgb)>,
     border: (Rgb, Rgb),
 }
 
 impl Palette {
-    pub fn from_reading(r: &Reading) -> Palette {
+    fn from_reading(r: &Reading) -> Palette {
         let mode = r.mode;
         let grey = r.vivid == 0.0;
         // Surfaces carry a little of the tint, more where the photo has more.
@@ -285,7 +298,7 @@ impl Palette {
                 put("dark_foreground", at(0.5, wash * 1.1, surface));
                 put(
                     "muted",
-                    readable(0.56, wash * 1.3, surface, background, 3.6, mode),
+                    readable(0.56, wash * 1.3, surface, background, 4.5, mode),
                 );
                 let chroma = 0.05 + 0.075 * v;
                 (
@@ -305,7 +318,7 @@ impl Palette {
                 put("dark_foreground", at(0.68, wash * 0.7, surface));
                 put(
                     "muted",
-                    readable(0.58, wash * 0.8, surface, background, 3.6, mode),
+                    readable(0.58, wash * 0.8, surface, background, 4.5, mode),
                 );
                 let chroma = 0.06 + 0.09 * v;
                 (
@@ -355,17 +368,13 @@ impl Palette {
     }
 
     #[cfg(test)]
-    pub fn get(&self, name: &str) -> Option<Rgb> {
+    fn get(&self, name: &str) -> Option<Rgb> {
         self.colors.iter().find(|(n, _)| n == name).map(|(_, c)| *c)
     }
 
-    /// The palette as a colors.toml, with `header` as its comment.
-    pub fn to_toml(&self, header: &str) -> String {
-        let mut out = String::new();
-        for line in header.lines() {
-            let _ = writeln!(out, "# {line}");
-        }
-        let _ = writeln!(out, "mode = \"{}\"", self.mode.name());
+    /// The palette as a colors.toml.
+    fn to_toml(&self) -> String {
+        let mut out = format!("mode = \"{}\"\n", self.mode.name());
         for (name, color) in &self.colors {
             let _ = writeln!(out, "{name} = \"{color}\"");
         }
@@ -378,66 +387,6 @@ impl Palette {
         );
         out
     }
-}
-
-/// The keys of a palette as theme::palette_from writes it: the mode, every
-/// color Palette::from_reading puts (the same names whatever the photo), the
-/// border, and `adaptive`.
-fn kept_keys() -> Vec<String> {
-    let colors = Palette::from_reading(&read(&[], Some(Mode::Dark))).colors;
-    std::iter::once("mode".to_owned())
-        .chain(colors.into_iter().map(|(name, _)| name))
-        .chain(["hyprland_active_border".to_owned(), "adaptive".to_owned()])
-        .collect()
-}
-
-/// Whether <text>, a palette kept in the cache (theme::adaptive_colors), is
-/// one as theme::palette_from writes it: `#` comments, and `key = "value"`
-/// lines whose value is a `#rrggbb` color, but for `mode` (dark or light),
-/// `adaptive` (auto, dark or light) and `hyprland_active_border` (two colors
-/// and an angle), each of its keys once and no other. An app given the cache
-/// could write anything there, and a value with more in it (`x/e #`) would
-/// reach the templates: sed's script for Adwaita's folders among them, where
-/// it adds a command. One with a color missing, or none at all, would leave
-/// the theme the engine's stand-ins for them: it is made again.
-pub fn is_kept(text: &str) -> bool {
-    let border = |value: &str| {
-        let words: Vec<&str> = value.split(' ').collect();
-        matches!(words[..], [from, to, angle]
-        if Rgb::parse(from).is_some()
-            && Rgb::parse(to).is_some()
-            && angle.strip_suffix("deg").is_some_and(|d| {
-                (1..=3).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())
-            }))
-    };
-    let mut keys = Vec::new();
-    let lines_ok = text
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .all(|line| {
-            let Some((key, value)) = line
-                .split_once(" = \"")
-                .and_then(|(key, rest)| Some((key, rest.strip_suffix('"')?)))
-            else {
-                return false;
-            };
-            let key_ok = !key.is_empty()
-                && key
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-            keys.push(key.to_owned());
-            key_ok
-                && match key {
-                    "mode" => Mode::parse(value).is_some(),
-                    "adaptive" => value == "auto" || Mode::parse(value).is_some(),
-                    "hyprland_active_border" => border(value),
-                    _ => Rgb::parse(value).is_some(),
-                }
-        });
-    let mut want = kept_keys();
-    keys.sort();
-    want.sort();
-    lines_ok && keys == want
 }
 
 #[cfg(test)]
@@ -455,55 +404,6 @@ mod tests {
         p.extend(field(0.65, 0.14, 345.0, 220));
         p.extend(field(0.75, 0.13, 60.0, 80));
         p
-    }
-
-    /// What palette_from writes is kept; what could carry more than a color
-    /// into a template is not.
-    #[test]
-    fn a_kept_palette_holds_colors_alone() {
-        let written = format!(
-            "{}adaptive = \"auto\"\n",
-            Palette::from_reading(&read(&dusk(), None)).to_toml("Taken from\n/home/a/sea.jpg")
-        );
-        assert!(is_kept(&written), "{written}");
-        assert!(is_kept(&format!("\n# note\n{written}\n")));
-        // Light, the same keys.
-        let light = format!(
-            "{}adaptive = \"light\"\n",
-            Palette::from_reading(&read(&dusk(), Some(Mode::Light))).to_toml("")
-        );
-        assert!(is_kept(&light), "{light}");
-        // Nothing, a color missing, one twice.
-        assert!(!is_kept(""));
-        assert!(!is_kept("# only a note\n"));
-        assert!(!is_kept("mode = \"light\"\nadaptive = \"dark\"\n"));
-        let missing: String = written
-            .lines()
-            .filter(|l| !l.starts_with("accent ="))
-            .map(|l| format!("{l}\n"))
-            .collect();
-        assert!(!is_kept(&missing), "{missing}");
-        assert!(!is_kept(&format!("{written}accent = \"#62a0ea\"\n")));
-        for line in [
-            "accent = \"x/e #\"",
-            "accent = \"#62a0ea/w /home/a/.bashrc\"",
-            "accent = \"#fff\"",
-            "accent = \"#62a0ea \"",
-            "accent = #62a0ea",
-            "accent=\"#62a0ea\"",
-            "accent = \"#62a0ea\" # x",
-            "Accent = \"#62a0ea\"",
-            "mode = \"dim\"",
-            "adaptive = \"auto x\"",
-            "hyprland_active_border = \"#62a0ea #000000 45deg x\"",
-            "hyprland_active_border = \"#62a0ea #000000 45\"",
-            "hyprland_active_border = \"#62a0ea rgb(0,0,0) 45deg\"",
-            "[colors]",
-            " accent = \"#62a0ea\"",
-        ] {
-            let text = format!("{written}{line}\n");
-            assert!(!is_kept(&text), "{line}");
-        }
     }
 
     #[test]
@@ -530,24 +430,58 @@ mod tests {
         assert_eq!(read(&snow, Some(Mode::Dark)).mode, Mode::Dark);
     }
 
+    /// A picture of its own colors side by side, in the shares given.
+    fn picture(parts: &[(&str, usize)]) -> Vec<Rgb> {
+        parts
+            .iter()
+            .flat_map(|(color, count)| vec![Rgb::parse(color).unwrap(); *count])
+            .collect()
+    }
+
     #[test]
-    fn everything_reads_on_its_background_in_both_modes() {
-        for pixels in [
-            dusk(),
-            field(0.5, 0.2, 140.0, 400),
-            field(0.9, 0.03, 80.0, 400),
-        ] {
+    fn whatever_the_picture_the_theme_reads_dark_and_light() {
+        let pictures = [
+            ("white", picture(&[("#ffffff", 100)])),
+            ("black", picture(&[("#000000", 100)])),
+            (
+                "grey",
+                picture(&[("#404040", 50), ("#808080", 50), ("#c0c0c0", 50)]),
+            ),
+            ("snow", picture(&[("#f4f8ff", 90), ("#dfe9f5", 20)])),
+            (
+                "night",
+                picture(&[("#04050a", 95), ("#1a2040", 4), ("#ffd890", 1)]),
+            ),
+            (
+                "neon",
+                picture(&[("#ff00ff", 40), ("#00ffff", 40), ("#ffff00", 20)]),
+            ),
+            ("red", picture(&[("#ff0000", 100)])),
+            ("yellow", picture(&[("#ffff00", 100)])),
+            ("green", picture(&[("#00ff00", 60), ("#003000", 40)])),
+            ("blue", picture(&[("#0000ff", 100)])),
+            ("dusk", dusk()),
+        ];
+        for (name, pixels) in &pictures {
             for mode in [Mode::Dark, Mode::Light] {
-                let p = Palette::from_reading(&read(&pixels, Some(mode)));
-                let background = p.get("background").unwrap();
-                let against = |name: &str| contrast(p.get(name).unwrap(), background);
-                assert!(against("foreground") >= 10.0, "{mode:?} foreground");
-                assert!(against("accent") >= 4.5, "{mode:?} accent");
-                assert!(against("muted") >= 3.5, "{mode:?} muted");
-                for name in ["red", "green", "yellow", "blue", "magenta", "cyan"] {
-                    assert!(against(name) >= 4.4, "{mode:?} {name} {}", against(name));
-                }
+                let p = crate::palette::Palette::from_text(&colors(pixels, Some(mode)));
+                assert_eq!(p.get("mode"), Some(mode.name()));
+                crate::palette::tests::check(&format!("{name}, {}", mode.name()), &p);
             }
+        }
+    }
+
+    /// Garish as it is, a picture never gives a garish screen: what covers it
+    /// stays near grey, and the accent is no more colorful than a pastel.
+    #[test]
+    fn a_garish_picture_gives_calm_surfaces() {
+        let neon = picture(&[("#ff00ff", 40), ("#00ffff", 40), ("#ffff00", 20)]);
+        for mode in [Mode::Dark, Mode::Light] {
+            let p = Palette::from_reading(&read(&neon, Some(mode)));
+            let chroma = |key| Oklch::from_rgb(p.get(key).unwrap()).c;
+            assert!(chroma("background") < 0.04, "{mode:?}");
+            assert!(chroma("foreground") < 0.04, "{mode:?}");
+            assert!((0.05..0.18).contains(&chroma("accent")), "{mode:?}");
         }
     }
 
@@ -628,9 +562,7 @@ mod tests {
 
     #[test]
     fn writes_a_palette_the_engine_reads() {
-        let text = Palette::from_reading(&read(&dusk(), None)).to_toml("From a test.\nTwo lines.");
-        assert!(text.starts_with("# From a test.\n# Two lines.\nmode = \"dark\"\n"));
-        let parsed = crate::palette::Palette::from_text(&text);
+        let parsed = crate::palette::Palette::from_text(&colors(&dusk(), None));
         assert!(parsed
             .rgb("background")
             .is_some_and(|c| luminance(c) < 0.05));

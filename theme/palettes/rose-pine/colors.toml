@@ -8,11 +8,11 @@ lighter_background = "#f2e9e1"  # overlay
 selection = "#dfdad9"           # highlight med
 
 foreground = "#575279"          # text
-light_foreground = "#797593"    # subtle
+light_foreground = "#605c79"    # subtle, a step darker
 dark_foreground = "#9893a5"     # muted
-muted = "#9893a5"               # muted
+muted = "#7d778a"               # muted, dark enough to read
 
-accent = "#d7827e"              # rose
+accent = "#b4637a"              # love: rose is too pale for a mark on base
 
 red = "#b4637a"                 # love
 green = "#56949f"               # foam
@@ -29,4 +29,4 @@ bright_magenta = "#b8a1d2"
 bright_cyan = "#ffaaa5"
 
 # Nova's wallpaper: the colors of its glass capsules, left to right.
-wallpaper = "blue green magenta accent"
+wallpaper = "blue green magenta cyan"

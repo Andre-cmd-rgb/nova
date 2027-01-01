@@ -1,7 +1,9 @@
 # The theme engine: palettes, templates, switching, the adaptive theme.
+ci/areas/theme
 src/theme/*
 theme/install.mk
 theme/palettes/*
+theme/apps/nova/*
 theme/templates/hyprland.lua.tpl
 theme/templates/shell.toml.tpl
 src/cli/bin/nova-theme-apply

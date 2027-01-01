@@ -1,23 +1,61 @@
-//! Template rendering.
+//! The template language.
+//!
+//! A template is any file named `<name>.tpl`, in /usr/share/nova/templates or
+//! ~/.config/nova/templates; it is rendered to `<name>` in the theme's folder.
+//! What stands in double braces is replaced, the rest stays as it is.
 //!
 //! ```text
-//! {{ key }}  {{ key_strip }}  {{ key_rgb }}     palette value, without #, as r,g,b
-//! {{ mix a b 30% }}  (also mix_strip, mix_rgb)  a blended 30% toward b;
-//!                                               a and b are keys or #rrggbb
-//! {{ legible a b 4.5 }}                         a, or the least change of it
-//!                                               that reads at 4.5:1 on b (WCAG)
-//! {{ hypr_gradient key fallback }}              Hyprland Lua color or gradient
-//! {{ gradient_start key fallback }}             first color of a gradient, #rrggbb
-//! {{ shell_gradient key fallback }}             gradient as "c1 c2 45deg"
+//! {{ accent }}                      a palette color, #rrggbb
+//! {{ mix accent background 30% }}   accent, 30% of the way to background
+//! {{ legible accent background 4.5 }}
+//!                                   accent, or the nearest color to it that
+//!                                   reads at 4.5:1 on background (WCAG)
+//! {{ on accent }}                   the color of text on accent, 4.5:1
+//! {{ alpha accent 80% }}            accent, 80% opaque: #rrggbbaa
+//! {{ if_dark accent background }}   the first in a dark theme, the second in
+//!                                   a light one: colors, or any two words
+//! {{ mode }}                        dark or light
 //! ```
 //!
-//! A token that does not resolve is left as written. Each value is of the
-//! shape its key takes (palette::valid_value), a color `#rrggbb`; a gradient
-//! takes only colors, and passes over a word that is none. No palette key
-//! ends in `_strip` or `_rgb` (palette::valid_key), so `{{ key_strip }}`
-//! and `{{ key_rgb }}` are always made from `key`.
+//! A color is a palette key, `#rrggbb`, or a function in parentheses:
+//! `{{ alpha (on accent) 70% }}`. An amount is `30%` or `0.3`.
+//!
+//! The palette's keys, all there in every theme, derived where its colors.toml
+//! leaves them out:
+//!
+//! ```text
+//! background  dark_background  darker_background  lighter_background
+//! foreground  light_foreground  dark_foreground  bright_foreground  muted
+//! accent  selection  selection_background  selection_foreground  cursor
+//! red  orange  yellow  green  cyan  blue  magenta  purple  brown
+//! bright_red  bright_yellow  bright_green  bright_cyan  bright_blue
+//! bright_magenta  bright_purple
+//! color0 to color15                 the terminal's sixteen: text in any of
+//!                                   1 to 15 reads on background
+//! ```
+//!
+//! The end of a key's or a function's name says how the color is written:
+//!
+//! ```text
+//! {{ accent }}        #7aa2f7       {{ alpha accent 80% }}        #7aa2f7cc
+//! {{ accent_strip }}  7aa2f7        {{ alpha_strip accent 80% }}  7aa2f7cc
+//! {{ accent_rgb }}    122,162,247   {{ alpha_rgb accent 80% }}    122,162,247,0.8
+//! {{ accent_argb }}   #ff7aa2f7     {{ alpha_argb accent 80% }}   #cc7aa2f7 (Qt)
+//! ```
+//!
+//! For borders, which may be a gradient (`"#cba6ff #12bff4 45deg"`), by the key
+//! or else by the fallback:
+//!
+//! ```text
+//! {{ hypr_gradient hyprland_active_border accent }}    for Hyprland's Lua
+//! {{ shell_gradient hyprland_active_border accent }}   "c1 c2 45deg"
+//! ```
+//!
+//! What does not resolve is left as written. A palette's value is never more
+//! than its key may hold (palette::valid_value), so a downloaded theme puts
+//! nothing but colors into a config file.
 
-use crate::color::legible;
+use crate::color::{contrast, legible};
 use crate::palette::{self, parse_amount, Palette, Rgb};
 
 pub fn render(text: &str, palette: &Palette) -> String {
@@ -44,51 +82,143 @@ pub fn render(text: &str, palette: &Palette) -> String {
     out
 }
 
+/// A color on its way through functions, with its opacity where one is set.
+#[derive(Clone, Copy)]
+struct Color {
+    rgb: Rgb,
+    alpha: Option<f64>,
+}
+
+/// How a color is written: the end of the key's or function's name.
+#[derive(Clone, Copy)]
+enum Form {
+    Hex,
+    Strip,
+    Decimal,
+    Argb,
+}
+
+impl Form {
+    /// The name without its ending, and the form it asks for.
+    fn of(name: &str) -> (&str, Form) {
+        for (end, form) in [
+            ("_strip", Form::Strip),
+            ("_argb", Form::Argb),
+            ("_rgb", Form::Decimal),
+        ] {
+            if let Some(base) = name.strip_suffix(end) {
+                return (base, form);
+            }
+        }
+        (name, Form::Hex)
+    }
+
+    fn write(self, color: Color) -> String {
+        let hex = color.rgb.to_string();
+        let byte = |alpha: f64| format!("{:02x}", (alpha * 255.0).round() as u8);
+        match (self, color.alpha) {
+            (Form::Argb, alpha) => format!("#{}{}", byte(alpha.unwrap_or(1.0)), &hex[1..]),
+            (Form::Hex, None) => hex,
+            (Form::Hex, Some(a)) => format!("{hex}{}", byte(a)),
+            (Form::Strip, None) => hex[1..].to_owned(),
+            (Form::Strip, Some(a)) => format!("{}{}", &hex[1..], byte(a)),
+            (Form::Decimal, None) => color.rgb.decimal(),
+            // At most three decimals, without the zeros at the end.
+            (Form::Decimal, Some(a)) => {
+                format!("{},{}", color.rgb.decimal(), (a * 1000.0).round() / 1000.0)
+            }
+        }
+    }
+}
+
 fn expand(inner: &str, p: &Palette) -> Option<String> {
-    let words: Vec<&str> = inner.split_whitespace().collect();
-    let operand = |word: &str| p.rgb(word).or_else(|| Rgb::parse(word));
+    let spaced = inner.replace('(', " ( ").replace(')', " ) ");
+    let words: Vec<&str> = spaced.split_whitespace().collect();
     match words[..] {
-        [key] => lookup(key, p),
-        ["legible", color, on, ratio] => {
-            let ratio = ratio
-                .parse::<f64>()
-                .ok()
-                .filter(|r| (1.0..=21.0).contains(r))?;
-            Some(legible(operand(color)?, operand(on)?, ratio).to_string())
-        }
-        [function @ ("mix" | "mix_strip" | "mix_rgb"), a, b, amount] => {
-            let color = operand(a)?.mix(operand(b)?, parse_amount(amount)?);
-            Some(match function {
-                "mix" => color.to_string(),
-                "mix_strip" => color.to_string()[1..].to_owned(),
-                _ => color.decimal(),
-            })
-        }
-        [function @ ("hypr_gradient" | "gradient_start" | "shell_gradient"), key, ref fallback @ ..]
+        [key] if p.get(key).is_some() => return p.get(key).map(str::to_owned),
+        [function @ ("hypr_gradient" | "shell_gradient"), key, ref fallback @ ..]
             if fallback.len() <= 1 =>
         {
-            // The key's gradient, else the fallback's: a key, or written out.
-            let fallback = fallback.first().copied();
-            p.get(key)
-                .and_then(|spec| gradient(function, spec, p))
-                .or_else(|| fallback.and_then(|f| gradient(function, p.get(f).unwrap_or(f), p)))
+            return [Some(key), fallback.first().copied()]
+                .into_iter()
+                .flatten()
+                .find_map(|spec| gradient(function, p.get(spec).unwrap_or(spec), p));
+        }
+        ["if_dark", dark, light] => {
+            let word = if is_dark(p) { dark } else { light };
+            return Some(expand(word, p).unwrap_or_else(|| word.to_owned()));
+        }
+        _ => {}
+    }
+    let (name, form) = Form::of(words.first()?);
+    let mut rest = words[1..].iter().copied();
+    let color = match rest.len() {
+        0 => plain(name, p),
+        _ => call(name, &mut rest, p),
+    }?;
+    rest.next().is_none().then(|| form.write(color))
+}
+
+fn is_dark(p: &Palette) -> bool {
+    p.get("mode") != Some("light")
+}
+
+fn plain(word: &str, p: &Palette) -> Option<Color> {
+    let rgb = p.rgb(word).or_else(|| Rgb::parse(word))?;
+    Some(Color { rgb, alpha: None })
+}
+
+/// The next color of <words>: a key, `#rrggbb`, or a function in parentheses.
+fn operand(words: &mut dyn Iterator<Item = &str>, p: &Palette) -> Option<Color> {
+    match words.next()? {
+        "(" => {
+            let name = words.next()?;
+            let color = call(name, words, p)?;
+            (words.next()? == ")").then_some(color)
+        }
+        word => plain(word, p),
+    }
+}
+
+fn call(name: &str, words: &mut dyn Iterator<Item = &str>, p: &Palette) -> Option<Color> {
+    let mut next = || operand(words, p);
+    let first = next()?;
+    let solid = |rgb| Some(Color { rgb, alpha: None });
+    match name {
+        "on" => solid(text_on(first.rgb, p)),
+        "alpha" => Some(Color {
+            alpha: Some(parse_amount(words.next()?)?),
+            ..first
+        }),
+        "mix" => {
+            let toward = next()?;
+            solid(first.rgb.mix(toward.rgb, parse_amount(words.next()?)?))
+        }
+        "legible" => {
+            let on = next()?;
+            let ratio = words.next()?.parse::<f64>().ok()?;
+            (1.0..=21.0)
+                .contains(&ratio)
+                .then(|| solid(legible(first.rgb, on.rgb, ratio)))?
+        }
+        "if_dark" => {
+            let light = next()?;
+            Some(if is_dark(p) { first } else { light })
         }
         _ => None,
     }
 }
 
-fn lookup(key: &str, p: &Palette) -> Option<String> {
-    if let Some(value) = p.get(key) {
-        return Some(value.to_owned());
-    }
-    // Of a color only: a gradient or a list of keys stripped of its first
-    // # is no color.
-    if let Some(base) = key.strip_suffix("_strip") {
-        return p.rgb(base).and(p.get(base)).map(|v| v[1..].to_owned());
-    }
-    key.strip_suffix("_rgb")
-        .and_then(|base| p.rgb(base))
-        .map(Rgb::decimal)
+/// The color of text on <surface>: the theme's own background or text color,
+/// whichever stands out more, moved on toward white or black if neither reads.
+fn text_on(surface: Rgb, p: &Palette) -> Rgb {
+    let own = [p.rgb("background"), p.rgb("foreground")];
+    let best = own
+        .into_iter()
+        .flatten()
+        .max_by(|a, b| contrast(*a, surface).total_cmp(&contrast(*b, surface)))
+        .unwrap_or(Rgb(255, 255, 255));
+    legible(best, surface, 4.5)
 }
 
 /// Renders a gradient spec ("c1 c2 45deg", colors as keys or written out);
@@ -119,106 +249,11 @@ fn gradient(function: &str, spec: &str, p: &Palette) -> Option<String> {
                 None => format!("{{ colors = {{ {} }} }}", list.join(", ")),
             }
         }
-        "gradient_start" => to_hex(first),
         _ => match angle {
             Some(a) => format!("{} {a}deg", colors.join(" ")),
             None => colors.join(" "),
         },
     })
-}
-
-/// `#rrggbbaa`, `rgba(rrggbbaa)` and `rgb(r,g,b)` all reduce to `#rrggbb`;
-/// anything else is returned as is.
-fn to_hex(color: &str) -> String {
-    let hex = |s: &str| (s.len() == 6 || s.len() == 8) && s.bytes().all(|b| b.is_ascii_hexdigit());
-    if let Some(digits) = color.strip_prefix('#').filter(|d| hex(d)) {
-        return format!("#{}", &digits[..6]);
-    }
-
-    let lower = color.to_ascii_lowercase();
-    let prefix = if lower.starts_with("rgba(") {
-        5
-    } else if lower.starts_with("rgb(") {
-        4
-    } else {
-        return color.to_owned();
-    };
-    let Some(inner) = color[prefix..].strip_suffix(')') else {
-        return color.to_owned();
-    };
-    if hex(inner) {
-        return format!("#{}", &inner[..6]);
-    }
-
-    let parts: Vec<&str> = inner.split(',').collect();
-    let channel = |s: &str| {
-        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| s.parse::<u64>().unwrap_or(u64::MAX).min(255))
-    };
-    let alpha_ok = parts
-        .get(3)
-        .is_none_or(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
-    match (
-        parts.len(),
-        parts.first().and_then(|s| channel(s)),
-        parts.get(1).and_then(|s| channel(s)),
-        parts.get(2).and_then(|s| channel(s)),
-    ) {
-        (3 | 4, Some(r), Some(g), Some(b)) if alpha_ok => format!("#{r:02x}{g:02x}{b:02x}"),
-        _ => color.to_owned(),
-    }
-}
-
-/// The table name of a `[name]` header line (not `[[array]]`), allowing a
-/// trailing comment.
-fn header(line: &str) -> Option<&str> {
-    let rest = line.trim_start().strip_prefix('[')?;
-    if rest.starts_with('[') {
-        return None;
-    }
-    let end = rest.find(']')?;
-    let after = rest[end + 1..].trim_start();
-    (end > 0 && (after.is_empty() || after.starts_with('#'))).then(|| &rest[..end])
-}
-
-/// Replaces `[section]` of a TOML document with the body of `replacement`, or
-/// appends it when the document has no such section.
-pub fn replace_section(toml: &str, section: &str, replacement: &str) -> String {
-    let body: Vec<&str> = replacement
-        .lines()
-        .filter(|l| header(l) != Some(section))
-        .collect();
-    let body = body.join("\n");
-    let block = format!("[{section}]\n{}\n", body.trim_end_matches('\n'));
-
-    let mut out = String::with_capacity(toml.len() + block.len());
-    let mut inside = false;
-    let mut done = false;
-    for line in toml.lines() {
-        if let Some(name) = header(line) {
-            if inside {
-                out.push_str(&block);
-                out.push('\n');
-                inside = false;
-                done = true;
-            }
-            if name == section {
-                inside = true;
-                continue;
-            }
-        }
-        if !inside {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    if !done {
-        if !inside && !out.is_empty() {
-            out.push('\n');
-        }
-        out.push_str(&block);
-    }
-    out
 }
 
 #[cfg(test)]
@@ -293,6 +328,80 @@ mod tests {
     }
 
     #[test]
+    fn writes_opacity_as_each_app_takes_it() {
+        let p = palette();
+        for (token, want) in [
+            ("alpha accent 80%", "#6e6e6ecc"),
+            ("alpha_strip accent 80%", "6e6e6ecc"),
+            ("alpha_rgb accent 80%", "110,110,110,0.8"),
+            ("alpha_argb accent 0.5", "#806e6e6e"),
+            ("accent_argb", "#ff6e6e6e"),
+            ("alpha_rgb #000000 100%", "0,0,0,1"),
+        ] {
+            assert_eq!(render(&format!("{{{{ {token} }}}}"), &p), want, "{token}");
+        }
+    }
+
+    #[test]
+    fn a_function_is_a_color_for_another_in_parentheses() {
+        let p = palette();
+        assert_eq!(
+            render("{{ alpha (mix foreground background 50%) 50% }}", &p),
+            "#80808080"
+        );
+        assert_eq!(
+            render(
+                "{{ mix_strip (on foreground) (mix #000000 #ffffff 100%) 0% }}",
+                &p
+            ),
+            "ffffff"
+        );
+        for broken in [
+            "{{ alpha (mix foreground background) 50% }}",
+            "{{ alpha (accent) 50% }}",
+            "{{ alpha (on accent 50% }}",
+            "{{ alpha accent 50% 20% }}",
+            "{{ on }}",
+            "{{ }}",
+        ] {
+            assert_eq!(render(broken, &p), broken);
+        }
+    }
+
+    #[test]
+    fn text_on_any_color_reads_and_is_the_themes_own_where_that_does() {
+        let p = Palette::from_text("background = \"#1a1b26\"\nforeground = \"#c0caf5\"\n");
+        assert_eq!(render("{{ on #7aa2f7 }}", &p), "#1a1b26");
+        assert_eq!(render("{{ on #202040 }}", &p), "#c0caf5");
+        for surface in [
+            "#777777", "#7f7f7f", "#a04040", "#ff0000", "#00ff00", "#8839ef",
+        ] {
+            let text = Rgb::parse(&render(&format!("{{{{ on {surface} }}}}"), &p)).unwrap();
+            let ratio = contrast(text, Rgb::parse(surface).unwrap());
+            assert!(ratio >= 4.5, "{text} on {surface}: {ratio:.2}");
+        }
+    }
+
+    #[test]
+    fn takes_one_of_two_by_the_themes_mode() {
+        let light = palette();
+        let dark = Palette::from_text("background = \"#000000\"\n");
+        for (token, in_dark, in_light) in [
+            ("if_dark vs-dark vs", "vs-dark", "vs"),
+            ("if_dark background accent_rgb", "#000000", "110,110,110"),
+            (
+                "if_dark_strip (mix #000000 #ffffff 50%) #ffffff",
+                "808080",
+                "ffffff",
+            ),
+        ] {
+            let token = format!("{{{{ {token} }}}}");
+            assert_eq!(render(&token, &dark), in_dark);
+            assert_eq!(render(&token, &light), in_light);
+        }
+    }
+
+    #[test]
     fn renders_gradients() {
         let p = palette();
         assert_eq!(
@@ -306,10 +415,6 @@ mod tests {
         assert_eq!(
             render("{{ shell_gradient hyprland_active_border accent }}", &p),
             "#6e6e6e #000000 45deg"
-        );
-        assert_eq!(
-            render("{{ gradient_start hyprland_active_border accent }}", &p),
-            "#6e6e6e"
         );
         // A gradient of no color takes the fallback's; with none, the token
         // is left as written.
@@ -361,7 +466,8 @@ mod tests {
             .collect();
         for token in &tokens {
             for word in token.split_whitespace() {
-                let base = word.trim_end_matches("_strip").trim_end_matches("_rgb");
+                let word = word.trim_matches(['(', ')']);
+                let base = Form::of(word).0;
                 for key in [word, base] {
                     if key
                         .bytes()
@@ -387,11 +493,12 @@ mod tests {
             "#62a0ea x/e 45deg",
             "45deg",
         ];
-        let hex = |s: &str| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit());
-        let color = |s: &str| s.strip_prefix('#').is_some_and(hex);
+        let hex = |s: &str| matches!(s.len(), 6 | 8) && s.bytes().all(|b| b.is_ascii_hexdigit());
         let decimal = |s: &str| {
             let parts: Vec<&str> = s.split(',').collect();
-            parts.len() == 3 && parts.iter().all(|p| p.parse::<u8>().is_ok())
+            matches!(parts.len(), 3 | 4)
+                && parts[..3].iter().all(|p| p.parse::<u8>().is_ok())
+                && parts.get(3).is_none_or(|a| a.parse::<f64>().is_ok())
         };
         for value in hostile {
             let text: String = keys
@@ -404,13 +511,11 @@ mod tests {
                     continue;
                 };
                 let words: Vec<&str> = token.split_whitespace().collect();
-                let ok = match words[..] {
-                    ["mode"] => out == "light" || out == "dark",
-                    [key] if key.ends_with("_strip") => hex(&out),
-                    [key] if key.ends_with("_rgb") => decimal(&out),
-                    ["mix_strip", ..] => hex(&out),
-                    ["mix_rgb", ..] => decimal(&out),
-                    ["hypr_gradient", ..] => {
+                let ok = match (words[0], Form::of(words[0]).1) {
+                    ("mode", _) => out == "light" || out == "dark",
+                    // A word written in the template itself.
+                    ("if_dark", _) if words[1..].contains(&out.as_str()) => true,
+                    ("hypr_gradient", _) => {
                         let inner = out
                             .strip_prefix("{ colors = { ")
                             .and_then(|o| o.split_once(" }"))
@@ -421,10 +526,12 @@ mod tests {
                                 .is_some_and(palette::gradient_color)
                         })
                     }
-                    ["shell_gradient", ..] => out
+                    ("shell_gradient", _) => out
                         .split(' ')
                         .all(|w| palette::gradient_color(w) || palette::angle(w).is_some()),
-                    _ => color(&out),
+                    (_, Form::Decimal) => decimal(&out),
+                    (_, Form::Strip) => hex(&out),
+                    _ => out.strip_prefix('#').is_some_and(hex),
                 };
                 assert!(ok, "{{{{{token}}}}} gave {out:?} with every key {value:?}");
                 assert!(
@@ -433,40 +540,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn reduces_colors_to_hex() {
-        assert_eq!(to_hex("#11223344"), "#112233");
-        assert_eq!(to_hex("rgba(aabbccdd)"), "#aabbcc");
-        assert_eq!(to_hex("RGB(300,0,16)"), "#ff0010");
-        assert_eq!(to_hex("rgba(1,2,3,0.5)"), "#010203");
-        assert_eq!(to_hex("rgb(1, 2, 3)"), "rgb(1, 2, 3)");
-        assert_eq!(to_hex("blue"), "blue");
-    }
-
-    #[test]
-    fn replaces_a_middle_section() {
-        let toml = "[a]\nx = 1\n\n[lock]\ny = 2\n\n[b]\nz = 3\n";
-        assert_eq!(
-            replace_section(toml, "lock", "[lock]\ny = 9\n"),
-            "[a]\nx = 1\n\n[lock]\ny = 9\n\n[b]\nz = 3\n"
-        );
-    }
-
-    #[test]
-    fn replaces_a_last_section_and_appends_a_missing_one() {
-        assert_eq!(
-            replace_section("[a]\nx = 1\n\n[lock]\ny = 2\n", "lock", "y = 9"),
-            "[a]\nx = 1\n\n[lock]\ny = 9\n"
-        );
-        assert_eq!(
-            replace_section("[a]\nx = 1\n", "lock", "y = 9\n\n"),
-            "[a]\nx = 1\n\n[lock]\ny = 9\n"
-        );
-        assert_eq!(
-            replace_section("[[a]]\n[lock] # c\n", "lock", "y = 9"),
-            "[[a]]\n[lock]\ny = 9\n"
-        );
     }
 }

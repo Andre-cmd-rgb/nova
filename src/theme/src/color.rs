@@ -99,6 +99,14 @@ impl Oklch {
     }
 }
 
+/// How different two colors look: their distance in OKLab, where 0.02 is about
+/// the least an eye sees.
+pub fn apart(a: Rgb, b: Rgb) -> f64 {
+    let (a, b) = (Oklch::from_rgb(a), Oklch::from_rgb(b));
+    let across = a.c.powi(2) + b.c.powi(2) - 2.0 * a.c * b.c * (a.h - b.h).to_radians().cos();
+    ((a.l - b.l).powi(2) + across.max(0.0)).sqrt()
+}
+
 /// The way round the hue circle from `from` to `to`, in -180..=180 degrees.
 pub fn hue_turn(from: f64, to: f64) -> f64 {
     (to - from + 180.0).rem_euclid(360.0) - 180.0

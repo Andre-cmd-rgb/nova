@@ -1,11 +1,9 @@
-//! What a picture is, of those copied into the Wallpapers folder: a file
-//! named as a picture of a kind Nova shows, of `MOST` bytes at most, whose
-//! first bytes begin as one does. nova-theme holds a picture to it before
-//! copying it (picture.rs, background.rs), and nova-sessiond, which builds
-//! this same file in (its wallpaper.rs), before asking about an app's on the
-//! shell's card, so that no card asks about a file nova-theme would refuse.
-//! And what of a name shows as itself, the one rule for the card's words and
-//! a copy's name. Only the standard library, so that both build it.
+//! What a picture is: a file named as a picture of a kind Nova shows, of
+//! `MOST` bytes at most, whose first bytes begin as one does. And what of a
+//! name shows as itself. nova-theme holds a picture it copies to this, and
+//! nova-sessiond, which builds this same file in, one an app asks about, so
+//! that no card asks about a file nova-theme would refuse. Only the standard
+//! library, so that both build it.
 
 use std::path::Path;
 
@@ -16,8 +14,7 @@ pub const MOST: u64 = 256 << 20;
 pub const HEAD: usize = 4096;
 
 /// The kinds of picture the background and the picker can show, by name (no
-/// BMP, which libvips here cannot read): fsutil::is_image's, which lists a
-/// folder's pictures.
+/// BMP, which libvips cannot read).
 pub const NAMES: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "svg"];
 
 /// Whether <path> is named as a picture of a kind Nova shows.
@@ -29,22 +26,13 @@ pub fn named(path: &Path) -> bool {
 
 /// The characters shown as nothing, or that change how the text by them is
 /// shown, from and to, each pair a range: Unicode's
-/// Default_Ignorable_Code_Point (17.0) but for the joiners of Persian words
-/// and of emoji (U+200C, U+200D) and the selector of an emoji's picture
-/// (U+FE0F), which hide nothing a reader misses; and Unicode's other format
-/// characters (General_Category Cf): the Arabic, Syriac and Kaithi signs
-/// drawn over the digits after them (U+0600 to U+0605, U+06DD, U+070F,
-/// U+0890, U+0891, U+08E2, U+110BD, U+110CD), the marks of an interlinear
-/// note (U+FFF9 to U+FFFB), and the Egyptian hieroglyphs' format controls
-/// and blanks (U+13430 to U+13455). Among the ignorables are the marks that set the direction of what follows (U+202E shows
-/// "invoice\u{202E}fdp.desktop" as "invoicepotksed.pdf"), the spaces of no
-/// width (two names the same to the eye), the Hangul fillers, the soft
-/// hyphen and the invisible tags. It is the one table of them: for what
-/// shows as itself here (the portal's card, a copy's name, nova-sessiond's
-/// list of what keeps the screen on), for the names nova-sessiond's file
-/// chooser takes, and for the file picker's window, which holds names to the
-/// same table (FilePickerModel.js's INVISIBLE); a test of filechooser.rs's
-/// checks the two are one.
+/// Default_Ignorable_Code_Point (17.0), the marks that set the direction of
+/// what follows among them, and its other format characters (General_Category
+/// Cf). Not the joiners of Persian words and of emoji (U+200C, U+200D) nor the
+/// selector of an emoji's picture (U+FE0F), which hide nothing a reader
+/// misses. The file picker's window holds names to the same table
+/// (FilePickerModel.js's INVISIBLE); a test of filechooser.rs's checks the two
+/// are one.
 pub const INVISIBLE: &[(u32, u32)] = &[
     (0x00AD, 0x00AD),
     (0x034F, 0x034F),
@@ -199,8 +187,7 @@ mod tests {
         for c in not.chars() {
             assert!(!shows_as_itself(c), "{c:?}");
         }
-        // As shown: spaces of other kinds as a space (recheck158: the card
-        // showed a no-break one as �, the copy's name a space), the rest not.
+        // As shown: spaces of other kinds as a space, the rest not.
         let shown: String = "1.00.00\u{202f}PM\u{a0}a\tb\nc\u{3000}d\u{200b}e\u{202e}f\u{1b}g"
             .chars()
             .map(|c| as_shown(c).unwrap_or('_'))
@@ -254,8 +241,6 @@ mod tests {
         assert_eq!(kind(b"RIFF\x24\0\0\0WEBPVP8 "), Some("webp"));
         let mut bmp = b"BM\0\0\0\0\0\0\0\0\x36\0\0\0".to_vec();
         bmp.extend(40u32.to_le_bytes());
-        // No BMP: the libvips its thumbnails and colors are made with
-        // cannot read one.
         assert_eq!(kind(&bmp), None);
         assert_eq!(
             kind(b"\xef\xbb\xbf<?xml version=\"1.0\"?>\n<svg xmlns=\"\">"),

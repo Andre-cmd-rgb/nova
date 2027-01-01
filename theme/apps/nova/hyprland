@@ -1,0 +1,12 @@
+#!/bin/bash
+# The window borders and group tabs. They are set in the running compositor: a
+# reload reads the whole config again and undoes what was switched since.
+# Someone with borders of their own gets the reload, so that theirs stay on top.
+set -euo pipefail
+
+[[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || exit 0
+if grep -qsE '^[^-]*(border|groupbar)' "${XDG_CONFIG_HOME:-$HOME/.config}/nova/hypr/looknfeel.lua"; then
+  hyprctl reload
+else
+  hyprctl eval "dofile(\"$1/hyprland.lua\")"
+fi
