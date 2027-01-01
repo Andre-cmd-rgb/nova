@@ -236,6 +236,8 @@ Column {
         Caption {
           visible: row.modelData === root.listing.default
           text: "Default"
+          // On the chosen one's fill too.
+          color: row.quiet
         }
       }
     }
