@@ -4,8 +4,9 @@
 FROM docker.io/cachyos/cachyos:latest
 
 COPY packages /tmp/packages
-RUN printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf \
- && sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 12/; /^NoExtract/d' /etc/pacman.conf \
+RUN grep -q '^\[multilib\]' /etc/pacman.conf \
+ || printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >>/etc/pacman.conf; \
+ sed -i 's/^#\?ParallelDownloads.*/ParallelDownloads = 12/; /^NoExtract/d' /etc/pacman.conf \
  && pacman -Syu --noconfirm --needed $(sed 's/#.*//' /tmp/packages) \
  && rm -rf /var/cache/pacman/pkg/* /usr/share/doc /usr/share/gtk-doc /tmp/packages \
  && echo 'en_US.UTF-8 UTF-8' >/etc/locale.gen && locale-gen \

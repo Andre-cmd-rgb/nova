@@ -4,7 +4,6 @@ src/install/*
 src/cli/bin/nova-remove
 packaging/nova/*
 packaging/nova-keyring/*
-packaging/install.mk
 tools/build-package
 tools/keyring-*
 tools/repo-build
