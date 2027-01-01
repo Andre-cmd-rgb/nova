@@ -63,6 +63,19 @@ StoreData {
     })
   }
 
+  // A button that goes as it is pressed, as Get does, would keep the keys: a
+  // second Return would be one more Get that nobody sees.
+  readonly property Item focused: keys.Window.activeFocusItem
+  Connections {
+    target: root.focused
+    function onVisibleChanged() { Qt.callLater(root.leaveHidden) }
+  }
+  function leaveHidden() {
+    if (!window.visible || !focused || focused.visible || !content.item) return
+    focused.focus = false
+    content.item.forceActiveFocus()
+  }
+
   function choose(id) {
     seek("")
     shownId = ""

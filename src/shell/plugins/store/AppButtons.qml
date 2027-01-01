@@ -36,6 +36,7 @@ Flow {
     onClicked: buttons.store.launch(buttons.app)
   }
   Button {
+    id: ask
     visible: buttons.st.action === "open" && !buttons.confirming && buttons.st.kept === ""
     tabStop: true
     bordered: true
@@ -71,7 +72,10 @@ Flow {
     tabStop: true
     bordered: true
     text: "Cancel"
-    onClicked: buttons.confirming = false
+    onClicked: {
+      buttons.confirming = false
+      ask.forceActiveFocus()
+    }
   }
   Button {
     visible: buttons.st.action === "busy" && buttons.st.cancel

@@ -26,8 +26,9 @@ ShellRoot {
     store: store
   }
 
+  function focused() { return scene.window().contentItem.Window.activeFocusItem }
   function at() {
-    var item = scene.window().contentItem.Window.activeFocusItem
+    var item = focused()
     return item && item.app ? item.app.name : item && item.text !== undefined ? item.text : ""
   }
 
@@ -84,8 +85,12 @@ ShellRoot {
       ["another source, other facts", () => ["Verified by its developer", "1.2 GB", "Sandboxed", "Can use some of your folders"].every(scene.says), () => {
         scene.sh("touch \"$HOME/hold\"")
       }],
-      ["", () => scene.ran, () => scene.press("Get")],
+      ["", () => scene.ran, () => {
+        scene.button("Get").forceActiveFocus()
+        scene.key(Qt.Key_Return)
+      }],
       ["an install says how far it is, and can be stopped", () => scene.says("Downloading 40%") && scene.button("Stop"), null],
+      ["the button that went has not kept the keys", () => focused() && focused().visible, null],
       scene.picture("app-busy"),
       ["", () => true, () => scene.sh("rm \"$HOME/hold\"")],
       ["then there is Open and Remove", () => scene.button("Open") && scene.button("Remove…") && !scene.button("Flathub"), () => {
@@ -95,7 +100,9 @@ ShellRoot {
       ["Open opens it", () => scene.called("nova-apps-open flathub org.gimp.GIMP"), () => scene.press("Remove…")],
       ["Remove asks first, and says what goes", () => scene.says("Its data goes with it.") && at() === "Cancel", null],
       scene.picture("app-remove"),
-      ["", () => true, () => scene.press("Remove")],
+      ["", () => true, () => scene.key(Qt.Key_Return)],
+      ["", () => at() === "Remove…" && scene.button("Remove…"), () => scene.press("Remove…")],
+      ["", () => scene.button("Cancel"), () => scene.press("Remove")],
       ["and removes it", () => scene.called("nova-apps-job remove org.gimp.GIMP GIMP flathub org.gimp.GIMP") && scene.button("Get"), () => scene.press("Website")],
       ["its website opens in the browser", () => scene.called("nova-launch-browser https://gimp.test/"), () => {
         scene.all(item => item.looked !== undefined)[0].looked(0)
