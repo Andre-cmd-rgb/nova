@@ -167,6 +167,14 @@ home_now() {
   [ "$(cat "$file")" = 'color green' ]
 }
 
+# No file can grow past nothing: what a full disk does to every write.
+@test "the originals are where nova remove looks, whatever XDG_STATE_HOME says" {
+  echo original >"$file"
+  echo nova | XDG_STATE_HOME=$SCRATCH/elsewhere nova-home put "$file"
+  nova-home restore
+  [ "$(cat "$file")" = original ]
+}
+
 @test "a file deleted since comes back, and one Nova made does not" {
   echo original >"$file"
   echo nova | nova-home put "$file"

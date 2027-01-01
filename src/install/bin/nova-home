@@ -28,8 +28,8 @@ die() { say "nova-home: $*"; exit 1; }
 
 home=${HOME:?nova-home: HOME is not set}
 home=${home%/}
-state=${XDG_STATE_HOME:-$home/.local/state}/nova
-store=$state/home # list, kept/<path>, wrote/<path>; paths count from the home
+state=$home/.local/state/nova # never $XDG_STATE_HOME: nova remove asks as root, and knows none
+store=$state/home # list, kept/<path>, wrote/<path>, first/<path>; paths count from the home
 tmp=''
 trap '[[ -z $tmp ]] || rm -rf -- "$tmp"' EXIT
 
