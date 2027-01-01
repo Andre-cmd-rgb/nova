@@ -114,9 +114,9 @@ hands() { HANDS=$* run timeout 60 "$greeter_session"; }
   grep -qx 'switchxkblayout all 1' "$SCRATCH/hyprctl"
 }
 
-@test "a computer nobody has used Nova on yet, small" {
-  screen 1366x768 1
-  desktops Nova Plasma
-  hands shown still picture:first type:zebra7 key:Return
+@test "without a password Return is enough, and an expired one is told from a wrong one" {
+  people 'max:1000:Max' 'kid:1001:Kid'
+  echo kid >"$NOVA_LOGIN_STATE/blank"
+  hands shown type:zebra7 key:Return failed still picture:expired key:Right chosen:Kid still picture:no-password key:Return
   [ "$status" -eq 0 ]
 }

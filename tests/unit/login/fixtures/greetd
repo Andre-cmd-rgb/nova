@@ -46,6 +46,8 @@ while True:
             asked = False
             if (user, request.get("response")) in (("ada", "zebra7"), ("kid", "")):
                 say(connection, type="success")
+            elif user == "max" and request.get("response") == "zebra7":
+                say(connection, type="error", error_type="auth_error", description="pam_acct_mgmt: NEW_AUTHTOK_REQD")
             else:
                 time.sleep(0.6)
                 say(connection, type="error", error_type="auth_error", description="pam_authenticate: AUTH_ERR")

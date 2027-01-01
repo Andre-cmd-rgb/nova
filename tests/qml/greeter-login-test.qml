@@ -86,6 +86,18 @@ ShellRoot {
       same(login.failure, "Log in on a console (Ctrl+Alt+F2)", "a question the login screen cannot ask says where it can be answered")
     },
     () => {
+      ask("old")
+      greetd.authMessage("You are required to change your password immediately (password expired).", false, false, false)
+      greetd.authFailure("pam_acct_mgmt: NEW_AUTHTOK_REQD")
+      same(login.failure, "Your password has expired. Change it on a console (Ctrl+Alt+F2)", "an expired password says where it can be changed")
+    },
+    () => {
+      ask("")
+      same(greetd.told.join(), "create ada,answer ", "an empty password is an answer like another")
+      greetd.authFailure("pam_authenticate: AUTH_ERR")
+      same(login.failure, "Wrong password", "where it is not the right one")
+    },
+    () => {
       ask("right")
       greetd.error("the session could not be made")
       same(login.failure, "Could not log in", "trouble of greetd's own is said")

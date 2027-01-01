@@ -74,7 +74,12 @@ QtObject {
       }
     }
 
-    function onAuthFailure(message) { login.refuse("Wrong password") }
+    function onAuthFailure(message) {
+      // The right password, and greetd cannot ask for the new one.
+      const expired = message.includes("NEW_AUTHTOK_REQD")
+      if (expired) login.said = ""
+      login.refuse(expired ? "Your password has expired. Change it on a console (Ctrl+Alt+F2)" : "Wrong password")
+    }
     function onError(error) { login.refuse("Could not log in") }
 
     function onReadyToLaunch() {
