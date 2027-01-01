@@ -84,7 +84,7 @@ says() { # status line...
 @test "a file in the way is named" {
   write_file "$COMPUTER/root/usr/share/painter.bin" mine
   fails update
-  [ "$(last .text)" = "A file that belongs to no package is in the way." ]
+  [ "$(last .text)" = "Files are in the way of the new packages. Move them away, or remove the package they belong to, then try again." ]
   [[ $(last .detail) == *"usr/share/painter.bin exists in filesystem"* ]]
   [ "$(cat "$COMPUTER/root/usr/share/painter.bin")" = mine ]
 }
@@ -104,6 +104,14 @@ says() { # status line...
   [[ $(last .text) == "Two packages do not go together"* ]]
   [[ $(last .detail) == *steady* ]]
   [ "$(installed steady)" = 1.0-1 ]
+}
+
+@test "a package of the person's own that holds the update back is named" {
+  package "$SCRATCH/own" hobby 1-1 'depend = settled=1.0'
+  pacman -U --noconfirm "$SCRATCH"/own/*.pkg.tar.gz >/dev/null
+  fails update
+  [ "$(last .text)" = "hobby, which is not from the package servers, does not fit the new packages. Update or remove it, then try again." ]
+  [[ $(last .detail) == *"breaks dependency 'settled=1.0' required by hobby"* ]]
 }
 
 @test "a lock left by a power cut is taken away, and one in use is not" {
@@ -200,6 +208,23 @@ says() { # status line...
   [ "$(last .back)" = "Snapshot 7 was taken before the update." ]
 }
 
+@test "a server skipped on the way is not why the installing failed" {
+  says 1 'Packages (1) a-1-1' ':: Retrieving packages...' \
+    "error: failed retrieving file 'a-1-1-any.pkg.tar.zst' from mirror.example.org : Connection timed out" \
+    ':: Processing package changes...' 'upgrading a...' 'error: problem occurred while upgrading a' \
+    'error: failed to commit transaction (transaction aborted)'
+  fails update
+  [ "$(last .text)" = "pacman stopped: failed to commit transaction (transaction aborted)." ]
+}
+
+@test "a disk that fills up during the download is no trouble with the network" {
+  says 1 'Packages (1) a-1-1' ':: Retrieving packages...' \
+    "error: failed retrieving file 'a-1-1-any.pkg.tar.zst' from mirror.example.org : Failure writing output to destination, passed 16384 returned 0" \
+    'error: failed to commit transaction (failed to retrieve some files)'
+  fails update
+  [ "$(last .text)" = "There is not enough space on the disk. Make room, then try again." ]
+}
+
 @test "a packager's key that is not known yet: the keyrings first, then once more" {
   says 1 'error: a: signature from "B" is unknown trust' 'error: failed to commit transaction (invalid or corrupted package)'
   stub pacman "case \$1 in
@@ -213,6 +238,18 @@ says() { # status line...
   stub pacman "[[ \$1 == -Syu ]] && cat $COMPUTER/says; exit 1"
   fails update
   [ "$(last .text)" = "A package could not be verified. Try again in a few hours." ]
+}
+
+@test "nor one whose key the key servers do not give either" {
+  says 1 'error: key "F4A617F51C9D1FA3" could not be imported' 'error: required key missing from keyring' \
+    'error: failed to commit transaction (unexpected error)'
+  stub pacman "case \$1 in
+    -Syu) [[ ! -e $COMPUTER/keys ]] || { echo 'Packages (1) a-1-1'; echo 'upgrading a...'; exit 0; }; cat $COMPUTER/says; exit 1 ;;
+    -Qq) echo archlinux-keyring ;;
+    -Sy) touch $COMPUTER/keys ;;
+  esac"
+  update
+  [ "$(last .text)" = "1 package updated." ]
 }
 
 @test "Flatpak's apps, the system's and the person's, with the graphics drivers they need" {

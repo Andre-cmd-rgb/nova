@@ -82,7 +82,8 @@ pacman_said() { # line
       phase=install
       say install "$from" "Checking the packages"
       ;;
-    ':: Processing package changes'*) changed=true ;;
+    # A server that was skipped before is no reason any more.
+    ':: Processing package changes'*) changed=true errors=() ;;
     'upgrading '*... | 'installing '*... | 'reinstalling '*... | 'downgrading '*... | 'removing '*...)
       installed=$((installed < total ? installed + 1 : total))
       [[ $line == removing* ]] || begun "${line#* }"
@@ -204,13 +205,25 @@ finish() { # done|failed text [detail]
 
 # What stopped pacman, for a person.
 why() {
+  local own
   case "${errors[*]}" in
     *'unable to lock database'*) echo "Another program is installing packages. Try again when it is done." ;;
     *'unresolvable package conflicts'*) echo "Two packages do not go together, and only you can choose between them: run sudo pacman -Syu in a terminal." ;;
-    *'could not satisfy dependencies'*) echo "The package servers are half way through a change. Try again in a few hours." ;;
-    *'conflicting files'*) echo "A file that belongs to no package is in the way." ;;
-    *'not enough free disk space'* | *'No space left'*) echo "There is not enough space on the disk." ;;
-    *signature* | *'invalid or corrupted'*) echo "A package could not be verified. Try again in a few hours." ;;
+    *'could not satisfy dependencies'*)
+      # One from the AUR, say, which waiting does not change.
+      # lint-patterns: pipefail the q is pacman's, not grep's
+      own=$(printf '%s\n' "${notes[@]}" | sed -n 's/.* required by //p' | grep -xFf <(pacman -Qmq 2>/dev/null) | sed -n 1p)
+      if [[ -n $own ]]; then
+        echo "$own, which is not from the package servers, does not fit the new packages. Update or remove it, then try again."
+      else
+        echo "The package servers are half way through a change. Try again in a few hours."
+      fi
+      ;;
+    *'conflicting files'*) echo "Files are in the way of the new packages. Move them away, or remove the package they belong to, then try again." ;;
+    *'not enough free disk space'* | *'No space left'* | *'writing output'* | *'writing received data'*)
+      echo "There is not enough space on the disk. Make room, then try again."
+      ;;
+    *signature* | *'invalid or corrupted'* | *'missing from keyring'*) echo "A package could not be verified. Try again in a few hours." ;;
     *retriev* | *synchronize*) echo "The download stopped. Check the connection, then try again." ;;
     *) echo "pacman stopped${errors[*]:+: ${errors[-1]}}." ;;
   esac
@@ -263,7 +276,7 @@ if ((status)) && ! $changed; then
     # A list that is no list, as a hotel's sign-in page leaves one.
     *'/sync/'*) upgrade --refresh ;;
     # A computer not updated for months does not know the newer packagers' keys yet.
-    *signature* | *'invalid or corrupted'*)
+    *signature* | *'invalid or corrupted'* | *'missing from keyring'*)
       say check 3 "Fetching the packagers' new keys"
       mapfile -t keyrings < <(pacman -Qq archlinux-keyring cachyos-keyring nova-keyring 2>/dev/null)
       pacman -Sy --noconfirm --color never "${keyrings[@]}" </dev/null 2>&1 3>&-

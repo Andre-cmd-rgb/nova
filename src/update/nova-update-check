@@ -114,7 +114,7 @@ touch plan flatpak flatpak.old aur news
 # ---- CachyOS's packages
 
 packages() {
-  local again=() broken
+  local again=() own broken
   mkdir -p "$lists"
   rm -rf "$lists/local"
   ln -s "$real/local" "$lists/local"
@@ -142,7 +142,13 @@ packages() {
   # A list that is no list, as a hotel's sign-in page leaves one: a new one next time.
   ! grep -qF "$lists/sync/" plan.out || rm -rf "$lists/sync"
   [[ ! -s error ]] || return 0
-  sed -nE 's/^:: (.*(conflict|breaks|unable to).*)/These updates do not fit together yet: \1./p' plan.out | sed -n '$p' >error
+  # lint-patterns: pipefail the q is pacman's, not grep's
+  own=$(sed -n 's/^::.* required by //p' plan.out | grep -xFf <(pacman -Qmq --dbpath "$lists" 2>/dev/null) | sed -n 1p) || own=''
+  if [[ -n $own ]]; then
+    echo "$own, which is not from the package servers, does not fit the new packages. Update or remove it." >error
+    return 0
+  fi
+  sed -nE 's/^:: (.*(breaks|unable to).*)/These updates do not fit together yet: \1./p' plan.out | sed -n '$p' >error
   [[ -s error ]] || sed -n 's/^error: /pacman stopped: /p' plan.out | sed -n 1p >error
 }
 

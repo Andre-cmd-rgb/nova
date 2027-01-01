@@ -120,6 +120,14 @@ ago() { # seconds: the last answer is that old
   [[ $(names system) == *linux-test* ]]
 }
 
+@test "a package of the person's own that holds the updates back is named" {
+  package "$SCRATCH/own" hobby 1-1 'depend = settled=1.0'
+  pacman -U --noconfirm "$SCRATCH"/own/*.pkg.tar.gz >/dev/null
+  check
+  [ "$(jq -r .error "$OUT")" = "hobby, which is not from the package servers, does not fit the new packages. Update or remove it." ]
+  [[ $(names system) == *linux-test* ]]
+}
+
 @test "what an update that was cut off began with waits to be installed again" {
   cut_off
   check
