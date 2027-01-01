@@ -8,9 +8,10 @@
 # settings and logs. Never read: passwords, keys, serial numbers, and what is
 # in the person's own files.
 #
-# Taken out of all of it: the names of the person, the account, the computer,
-# and the networks and Bluetooth devices known here; addresses (e-mail, IP,
-# MAC), ids, serial numbers, the weather's place and accounts in the settings.
+# Taken out of all of it: the names of the people, accounts and the computer,
+# and of the networks and Bluetooth devices known here; the names of files and
+# drives; addresses (e-mail, web, IP, MAC), ids, serial numbers, keys to other
+# services, the weather's place and accounts in the settings.
 
 set -euo pipefail
 export LC_ALL=C.UTF-8
@@ -78,31 +79,56 @@ write() {
 # <text> as sed -E reads it literally.
 literal() { sed -E 's/[][\/.*^$|+?(){}]/\\&/g' <<<"$1"; }
 
+# What a rule would take and may stay (the web addresses of Nova and CachyOS, a
+# unit's or a screen mode's @) is set aside first: its mark becomes \x01.
 mask() {
-  local hex='[0-9A-Fa-f]' octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])' edge='[^[:alnum:]]' word rule
-  local mac="s/(^|$edge)($hex{2}[:_-]){5}$hex{2}($edge|\$)/\\1<mac>\\3/g" rules=()
+  local hex='[0-9A-Fa-f]' octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])' edge='[^[:alnum:]]' dash='(-|\\x2d)' word rule rules=()
+  local mac="s/(^|$edge)($hex{2}[:_-]){5}$hex{2}($edge|\$)/\\1<mac>\\3/g"
   name_rule() { # word mark: twice, as a match takes the character after it
-    ((${#1} >= 3)) && [[ ! ${1,,} =~ ^(root|nova|localhost|user|home|admin|cachyos|wired|lo)$ ]] || return 0
+    ((${#1} >= 2)) && [[ ! ${1,,} =~ ^(root|nova|localhost|user|home|admin|cachyos|wired|lo)$ ]] || return 0
     rule="s/(^|$edge)$(literal "$1")($edge|\$)/\\1<$2>\\2/gI"
     rules+=(-e "$rule" -e "$rule")
   }
-  name_rule "$(uname -n)" computer
-  name_rule "$(id -un)" user
+  people() { getent passwd | awk -F : -v me="$UID" '$3 == me || ($3 >= 1000 && $3 < 60000)'; }
+  word=$(uname -n)
+  for word in "$word" "${word%%.*}" "$(hostnamectl --pretty 2>/dev/null)"; do name_rule "$word" computer; done
   # The networks and devices before the person: their names often hold theirs.
-  while IFS= read -r word; do name_rule "$word" network; done < <(nmcli -g NAME connection show 2>/dev/null | sed 's/\\:/:/g'; nmcli -g SSID device wifi list --rescan no 2>/dev/null | sed 's/\\:/:/g')
+  while IFS= read -r word; do name_rule "$word" network; done < <(
+    nmcli -e no -g NAME connection show 2>/dev/null
+    nmcli -e no -g SSID device wifi list --rescan no 2>/dev/null
+    nmcli -g UUID connection show 2>/dev/null | while read -r word; do nmcli -e no -g 802-11-wireless.ssid connection show "$word" 2>/dev/null; done)
   while read -r _ _ word; do name_rule "$word" device; done < <(timeout 1 bluetoothctl devices 2>/dev/null)
-  name_rule "$(getent passwd "$UID" | cut -d : -f 5 | cut -d , -f 1)" name
-  for word in $(getent passwd "$UID" | cut -d : -f 5 | cut -d , -f 1); do name_rule "$word" name; done
+  while read -r word; do name_rule "$word" serial; done < <(hyprctl -j monitors all 2>/dev/null | jq -r '.[].serial' 2>/dev/null)
+  while IFS= read -r word; do name_rule "$word" name; done < <(people | cut -d : -f 5 | cut -d , -f 1)
+  while read -r word; do name_rule "$word" user; done < <(id -un; people | cut -d : -f 1)
+  for word in $(people | cut -d : -f 5 | cut -d , -f 1); do name_rule "$word" name; done
   sed -E -e "s/$(literal "$HOME")/~/g" \
-    -e "s/[[:alnum:]._%+-]+@[[:alnum:]-]+(\\.[[:alnum:]-]+)*\\.(com|org|net|edu|gov|io|dev|me|eu|[a-z]{2})\\b/<email>/gI" \
+    -e "s#~/([^.[:space:]/\"'][^\"':;,)>]*)#~/<file>#g" \
+    -e "s#(~/\\.[^[:space:]]*/(backgrounds|wallpapers)/)[^\"':;,)>]+#\\1<file>#gI" \
+    -e "s#/home/[^/[:space:]\"':;,)]+#/home/<user>#g" \
+    -e "s#(^|[[:space:]\"'=(]|://)/(mnt|(run/)?media)/[^\"':;,)]+#\\1/\\2/<drive>#g" \
+    -e "s#://(([a-z0-9-]+\\.)*(github\\.com|archlinux\\.org|cachyos\\.org|flathub\\.org|freedesktop\\.org|hypr\\.land|qt\\.io)/)#\\x01\\1#g" \
+    -e "s#\\b(https?|wss?|s?ftps?|ssh|smb|nfs|(cal|card)?davs?|webcals?|imaps?|smtps?|ldaps?)://[^[:space:]\"'<>]+#<url>#gI" \
+    -e "s#\\x01#://#g" \
+    -e "s/([0-9]x[0-9]+)@/\\1\\x01/g" -e "s/@([^@[:space:]]*\\.(service|socket|scope|slice|target|timer|path|mount|swap|device))\\b/\\x01\\1/g" \
+    -e "s/[[:alnum:]._%+-]+@[[:alnum:]-]+(\\.[[:alnum:]-]+)*/<email>/g" \
+    -e "s/\\x01/@/g" \
+    -e "s/\\b[[:alnum:]-]+(\\.[[:alnum:]-]+)*\\.(local|lan|internal|localdomain|home\\.arpa|fritz\\.box|ts\\.net)\\b/<host>/gI" \
+    -e "s#\\b(bearer|authorization: *[a-z]+) +[[:alnum:]._~+/=-]+#\\1 <secret>#gI" \
+    -e "s/\\b([[:alnum:]_-]*(token|secret|passw(or)?d|passphrase|psk|api[_-]?key)[\"']?[[:space:]]*[=:,][[:space:]]*[\"']?)[^[:space:]\"',;)]+/\\1<secret>/gI" \
+    -e "s/\\b(sk-|gh[opsur]_|github_pat_|glpat-|xox[abeprs]-|hf_|AKIA|AIza)[[:alnum:]_-]{12,}/<secret>/g" \
+    -e "s#(\\bby$dash(id|uuid|label|partuuid|partlabel)[/-])([[:alnum:]._+:-]|\\\\x[0-9a-f]{2})+#\\1<id>#g" \
+    -e "s/(\"desc:[^\"]*) [^\" ]+\"/\\1 <serial>\"/g" \
     "${rules[@]}" \
     -e "$mac" -e "$mac" \
     -e "s/\\b(enx|wlx)$hex{12}\\b/\\1<mac>/g" \
-    -e "s/\\b$hex{8}(-$hex{4}){3}-$hex{12}\\b/<id>/g" -e "s/\\b$hex{32}\\b/<id>/g" \
+    -e "s/\\b$hex{8}($dash$hex{4}){3}$dash$hex{12}\\b/<id>/g" -e "s/\\b$hex{32}\\b/<id>/g" \
     -e "s/\\b($octet\\.){3}$octet\\b/<ip>/g" \
     -e "s/\\b($hex{1,4}:){7}$hex{1,4}\\b/<ip>/g" -e "s/\\b$hex{1,4}(:$hex{1,4})*::($hex{1,4}(:$hex{1,4})*)?/<ip>/g" \
-    -e "s/(([Ss]erial([ _-]?[Nn]umber)?|\\bS\\/N|IMEI|ICCID)[:=] *)[^ ,;)]+/\\1<serial>/g" \
-    -e "s/(\\b(SSID|ssid)[:=] *)('[^']*'|\"[^\"]*\"|[^,;)[:space:]]+)/\\1<network>/g"
+    -e "s/((serial([ _-]?(number|short|no))?|\\bS\\/N|IMEI|ICCID)[\"']?[=:] *[\"']?)[^[:space:],;)\"']+/\\1<serial>/gI" \
+    -e "s/(\\b(lat(itude)?|lon(gitude)?)\\b[\"']?[=: ]+)-?[0-9]+(\\.[0-9]+)?/\\1<place>/gI" \
+    -e "s/(\\bssid[:=] *)('[^']*'|\"[^\"]*\"|[^,;)[:space:]]+)/\\1<network>/gI" \
+    -e "s/(\\b(ssid'? value|connection) ')[^']*'/\\1<network>'/gI"
 }
 
 name=nova-report-$(date +%F-%H%M).txt
