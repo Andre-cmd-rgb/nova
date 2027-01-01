@@ -265,6 +265,7 @@ transaction_alone() { # command in front...
       *--print*) echo 1000000 ;;
       *--downloadonly*) ;;
       *)
+        cat "${!#}" >>"$CALLS"
         echo "(1/1) Performing snapper pre snapshots for the following configurations..."
         echo "upgrading linux..."
         rm -r 1.old/{pkgbase,vmlinuz,modules.dep,kernel}
@@ -285,6 +286,9 @@ transaction_alone() { # command in front...
     esac'
   transaction_alone env
   [ "$(tail -n 1 "$SCRATCH/log")" = well ]
+  # pacman is told to leave what is the kernel's own, and has its own settings too.
+  grep -qxF 'NoUpgrade = usr/lib/modules/1.old/kernel/* usr/lib/modules/1.old/modules.*' "$CALLS"
+  grep -qxF 'Include = /etc/pacman.conf' "$CALLS"
   # Nothing takes it for a kernel that is installed: no pkgbase, no vmlinuz.
   whole='1.old/extra 1.old/kernel 1.old/modules.dep 1.old/extra/nvidia.ko 1.old/kernel/vfat.ko'
   grep -qxF "packages: $whole" "$CALLS"

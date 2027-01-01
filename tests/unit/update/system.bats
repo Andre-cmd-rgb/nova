@@ -196,15 +196,50 @@ says() { # status line...
   grep -A1 -xF -- "-f $(pacman-conf CacheDir | sed 's,/$,,')" "$COMPUTER/synced" | grep -qx before
 }
 
-@test "the kernel in the boot menu keeps its modules until the new one is there" {
+# The kernel that is in the boot menu, in $old, with a driver of another package's.
+older_kernel() {
   export NOVA_MODULES_DIR=$COMPUTER/root/usr/lib/modules
-  local old=$NOVA_MODULES_DIR/7.4.0
+  old=$NOVA_MODULES_DIR/7.4.0
   write_file "$old/kernel/fs/vfat.ko" vfat
+  write_file "$old/modules.order" order
   write_file "$old/pkgbase" linux-test
   write_file "$old/vmlinuz" kernel
-  printf '%s\n' %FILES% usr/ usr/lib/ usr/lib/modules/{,7.4.0/{,kernel/{,fs/{,vfat.ko}},pkgbase,vmlinuz}} >"$COMPUTER/db/local/linux-test-7.4.0-1/files"
+  printf '%s\n' %FILES% usr/ usr/lib/ usr/lib/modules/{,7.4.0/{,kernel/{,fs/{,vfat.ko}},modules.order,pkgbase,vmlinuz}} >"$COMPUTER/db/local/linux-test-7.4.0-1/files"
   # depmod's, which no package has.
   write_file "$old/modules.dep" dep
+}
+
+@test "at no moment is the kernel in the boot menu without its modules" {
+  older_kernel
+  # What pacman takes away is not put back here, which comes a moment later.
+  stub cp 'exit 1'
+  mv "$BIN/pacman" "$BIN/pacman.real"
+  stub pacman "$BIN/pacman.real \"\$@\" || exit; [[ \$1 != -Syu ]]"
+  fails update
+  [ "$(installed linux-test)" = 7.4.1-1 ]
+  [ "$(cat "$old/kernel/fs/vfat.ko")" = vfat ]
+  [ -e "$old/modules.order" ]
+  [ ! -e "$old/pkgbase" ]
+}
+
+@test "one that was cut off while it was unpacked is replaced where it is" {
+  write_file "$FILES/linux-test/usr/lib/modules/7.4.1/kernel/fs/vfat.ko" vfat
+  write_file "$FILES/linux-test/usr/lib/modules/7.4.1/pkgbase" linux-test
+  package "$COMPUTER/repos/cachyos" linux-test 7.4.1-1
+  rm -r "$FILES/linux-test"
+  repo-add -q "$COMPUTER/repos/cachyos/cachyos.db.tar.gz" "$COMPUTER/repos/cachyos/linux-test-7.4.1-1-any.pkg.tar.gz" >/dev/null
+  export NOVA_MODULES_DIR=$COMPUTER/root/usr/lib/modules
+  pacman -Syu --noconfirm >/dev/null
+  : >"$NOVA_MODULES_DIR/7.4.1/kernel/fs/vfat.ko"
+  write_file "$NOVA_UPDATE_UNFINISHED" $'linux-test\n'
+  update
+  [ "$(last .phase)" = done ]
+  [ "$(cd "$NOVA_MODULES_DIR" && find . -type f | sort | xargs)" = './7.4.1/kernel/fs/vfat.ko ./7.4.1/pkgbase' ]
+  [ "$(cat "$NOVA_MODULES_DIR/7.4.1/kernel/fs/vfat.ko")" = vfat ]
+}
+
+@test "the kernel in the boot menu keeps its modules until the new one is there" {
+  older_kernel
   # Cut off after the packages, before the hooks.
   mv "$BIN/pacman" "$BIN/pacman.real"
   stub pacman "$BIN/pacman.real \"\$@\" || exit; [[ \$1 != -Syu || ! -e $COMPUTER/cut ]]"

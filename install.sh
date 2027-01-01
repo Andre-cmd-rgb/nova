@@ -434,17 +434,28 @@ settled() {
 
 # With its old package pacman takes a kernel's modules away, and that kernel is
 # the boot menu's until the last hooks have run: cut off in between, the
-# computer would start to a root prompt and no further. So they are linked aside
-# and put back, without what calls them an installed kernel, until all is
-# through. `nova update` does the same, and each lets go of what the other held.
-hold_modules() {
-  local kernel
+# computer would start to a root prompt and no further. So pacman is told to
+# leave them, and what other packages had in there is linked aside and put back,
+# without what calls it an installed kernel, until all is through. `nova update`
+# does the same, and each lets go of what the other held.
+hold_modules() { # what pacman is told to install
+  local kernel name
   rm -rf "$modules/.held"
-  mkdir "$modules/.held" 2>/dev/null || return 0
-  for kernel in "$modules"/*/pkgbase; do
-    [[ ! -e $kernel ]] || cp -al "${kernel%/*}" "$modules/.held/" || true
-  done
-  rm -rf "$modules"/.held/*/{pkgbase,vmlinuz,build,source}
+  echo '[options]' >"$state/pacman.conf"
+  if mkdir "$modules/.held" 2>/dev/null; then
+    for kernel in "$modules"/*/pkgbase; do
+      [[ -e $kernel ]] || continue
+      name=$(<"$kernel") kernel=${kernel%/*}
+      cp -al "$kernel" "$modules/.held/" || true
+      # One that is installed once more is to be replaced where it is.
+      [[ " $* " != *" $name "* ]] || pacman -Qu "$name" >/dev/null 2>&1 || continue
+      touch "$kernel/.held" || true
+      kernel=usr/lib/modules/${kernel##*/}
+      echo "NoUpgrade = $kernel/kernel/* $kernel/modules.*" >>"$state/pacman.conf"
+    done
+    rm -rf "$modules"/.held/*/{pkgbase,vmlinuz,build,source}
+  fi
+  echo 'Include = /etc/pacman.conf' >>"$state/pacman.conf"
 }
 
 put_back() { # [all]: also what another package had in there
@@ -578,8 +589,8 @@ transaction() { # percent from, to, pacman's operation and targets
   # From here it is seen through. What runs beside it to show how far it is
   # hears no Ctrl+C either: one that died would end this script.
   trap '' INT TERM HUP
-  hold_modules
-  (trap - INT TERM HUP; exec setsid "${whole[@]}" pacman "$@" --noconfirm) &
+  hold_modules "$@"
+  (trap - INT TERM HUP; exec setsid "${whole[@]}" pacman "$@" --noconfirm --config "$state/pacman.conf") &
   job=$!
   while kill -0 "$job" 2>/dev/null; do
     now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
@@ -606,7 +617,7 @@ transaction() { # percent from, to, pacman's operation and targets
   done
   wait "$job" || status=$?
   put_back all
-  rm -rf "$modules/.held"
+  rm -rf "$modules/.held" "$state/pacman.conf"
   settled
   ((status == 0)) || return "$status"
   job=''
