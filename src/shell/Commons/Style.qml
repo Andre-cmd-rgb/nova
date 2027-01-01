@@ -110,6 +110,8 @@ QtObject {
   // A height of text and what is round it, up to the grid: an edge that comes
   // after it is on a whole pixel at 1.25, 1.5 and 2, and so is drawn sharp.
   function onGrid(px) { return 4 * Math.ceil(px / 4 - 0.01) }
+  // <px> at the nearest whole pixel of a screen with <ratio> of them to one.
+  function onPixel(px, ratio) { return Math.round(px * ratio) / ratio }
 
   function barSize(px) { return space(px) }
 

@@ -11,6 +11,7 @@ import "lib"
 // hold is on a whole pixel of the screen, whatever the heights of the words
 // over it: on half a one it would be drawn over three, smeared. Its hairlines
 // are all as wide as a border, and the two beside a row under the pointer go.
+// A bar panel's card is on whole pixels too.
 ShellRoot {
   id: test
 
@@ -42,6 +43,29 @@ ShellRoot {
     }
   }
 
+  PanelWindow {
+    id: strip
+    anchors { top: true; left: true; right: true }
+    implicitHeight: 28
+    Item { id: spot; x: 301; width: 28; height: 28 }
+  }
+
+  PanelSurface {
+    id: panel
+    host: Item {
+      property bool opened: false
+      property QtObject bar: QtObject {
+        readonly property int thickness: 28
+        readonly property var popup: null
+        readonly property var buttons: []
+        function claimPopup(key, open) {}
+      }
+      function close() { opened = false }
+    }
+    widget: spot
+    wantHeight: 101
+  }
+
   function all(item) {
     return Array.from(item.children).filter(child => child.visible).reduce((found, child) => found.concat([child], all(child)), [])
   }
@@ -61,6 +85,19 @@ ShellRoot {
     check(drawn.length >= 14, "all that has an edge is found: " + drawn.length)
     check(off.length === 0, "every edge is on a whole pixel" + (off.length ? ": " + off.join(", ") : ""))
     check(cuts().every(cut => whole(cut.height * 1.5)), "the hairlines are whole pixels: " + cuts()[0].height)
+    panel.host.opened = true
+    waiter.when(() => panel.visible && panel.devicePixelRatio === 1.5, "a panel opens", card)
+  }
+
+  function card() {
+    const at = panel._cardAt
+    const sides = [at.x, at.y, at.y + panel._cardHeight].map(side => side * 1.5)
+    check(at.y > 28 && sides.every(whole), "a panel's card is on whole pixels: " + sides)
+    panel.host.opened = false
+    waiter.when(() => !panel.visible, "the panel closes", hover)
+  }
+
+  function hover() {
     input.mouseMove(link)
     waiter.when(() => link.lit && cuts().length === 1, "the hairlines beside a row under the pointer go", () => {
       check(true, "the hairlines beside a row under the pointer go")
