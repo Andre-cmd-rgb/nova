@@ -174,11 +174,25 @@ function deviceText(device) {
   return [model, how].filter(function (s) { return s }).join("  ·  ")
 }
 
+// What a printer is called: in the network by the name it goes by there,
+// which CUPS leaves in its address alone. How it was found is no part of it.
+function deviceName(device) {
+  const own = /^[a-z]+:\/\/([^\/]+)\._[a-z-]+\._tcp\b/.exec(device.uri)
+  let name = String(device.info || "")
+  try {
+    if (own) name = decodeURIComponent(own[1])
+  } catch (none) {
+    // No name that can be read.
+  }
+  return name.replace(/ \((driverless|USB)\)$/, "")
+}
+
 // The devices not yet printers, those that work without a driver first. One
 // found twice (a USB printer, and the driverless address ipp-usb gives it)
 // stays once, the driverless one.
 function newDevices(devices, printers) {
   const fresh = (devices || []).filter(d => !(printers || []).some(p => p.uri === d.uri))
+    .map(d => Object.assign({}, d, { info: deviceName(d) }))
   const sorted = fresh.filter(d => d.driverless).concat(fresh.filter(d => !d.driverless))
   const called = d => d.info || d.uri
   return sorted.filter((d, i) => sorted.findIndex(one => called(one) === called(d)) === i)

@@ -74,6 +74,14 @@ ShellRoot {
       { uri: "ipp://old/", info: "Old", model: "Old", driverless: true }
     ]
     check(Printers.newDevices(devices, [{ uri: "ipp://old/" }]).map(d => d.uri), ["dnssd://Acme%20Z._ipp._tcp.local/", "dnssd://Hall._ipp._tcp.local/"], "added ones are left out, a USB printer found twice stays once, and driverless first")
+    check(Printers.newDevices([
+      { uri: "ipps://Room%204%20Printer._ipps._tcp.local/", info: "Acme Z (driverless)", driverless: true },
+      { uri: "dnssd://Room%204%20Printer._pdl-datastream._tcp.local/", info: "Acme Z", driverless: false },
+      { uri: "ipp://10.0.0.5/ipp/print", info: "Acme Q (driverless)", driverless: true },
+      { uri: "usb://Acme/R?serial=1", info: "Acme R", driverless: false },
+      { uri: "ipp://Acme%20R%20(USB)._ipp._tcp.local/", info: "Acme R (driverless)", driverless: true },
+      { uri: "dnssd://100%._ipp._tcp.local/", info: "Acme P", driverless: true }
+    ], []).map(d => d.info), ["Room 4 Printer", "Acme Q", "Acme R", "Acme P"], "one in the network has the name it goes by there, one on a cable its own, and each is listed once")
     check(Printers.deviceText(devices[1]), "Works without a driver", "a driverless device says so")
     check(Printers.deviceText({ uri: "usb://x", info: "A", model: "Acme A" }), "Acme A  ·  USB", "a USB device with its model")
     check(Printers.deviceText({ uri: "socket://10.0.0.5", info: "Box", model: "Box" }), "Network", "a network one")

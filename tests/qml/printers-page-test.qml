@@ -278,15 +278,15 @@ ShellRoot {
     () => same(ran(), [], "with no second password: it was turned on as it was installed"),
     until(() => page.addSheet.searched, "the printers are looked for"),
     () => {
-      same(page.addSheet.fresh.map(d => d.info), ["Acme Laser 9", "Office laser", "Acme Inkjet Z"], "the printers found, those that work without a driver first")
+      same(page.addSheet.fresh.map(d => d.info), ["Acme Laser", "Office laser", "Acme Inkjet Z"], "the printers found, those that work without a driver first")
       page.addSheet.choose(page.addSheet.fresh[0])
-      same([page.addSheet.name, driverLine().detail], ["Acme_Laser_9", "Works without a driver"], "one that works without a driver: named, and IPP Everywhere")
+      same([page.addSheet.name, driverLine().detail], ["Acme_Laser", "Works without a driver"], "one that works without a driver: named, and IPP Everywhere")
       page.addSheet.add()
     },
     until(() => ran().length === 1, "the printer is added"),
     () => {
-      same(ran()[0], "add Acme_Laser_9 dnssd://Acme%20Laser._ipp._tcp.local/?uuid=1 everywhere", "add runs with the name, the device and -m everywhere")
-      same([page.wantName, page.addSheet.opened], ["Acme_Laser_9", false], "and it is chosen once CUPS lists it")
+      same(ran()[0], "add Acme_Laser dnssd://Acme%20Laser._ipp._tcp.local/?uuid=1 everywhere", "add runs with the name, the device and -m everywhere")
+      same([page.wantName, page.addSheet.opened], ["Acme_Laser", false], "and it is chosen once CUPS lists it")
       page.addSheet.open()
     },
     until(() => page.addSheet.searched, "the printers are looked for again"),
