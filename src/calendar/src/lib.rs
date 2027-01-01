@@ -519,6 +519,7 @@ fn cmd_add() -> Result<(), SyncError> {
         ("principal", string(principal)),
         ("home", string(home)),
     ]);
+    let mut stored = false;
     let calendars = edit_config(|config| {
         let same = |a: &Json| {
             ["type", "user", "principal", "home"]
@@ -529,9 +530,14 @@ fn cmd_add() -> Result<(), SyncError> {
             return Err(SyncError::error("This account is in the Calendar already."));
         }
         secret_store(&id, &label, &secret)?;
+        stored = true;
         config.list_mut("accounts").push(account.clone());
         Ok(add_calendars(config, &id, calendars))
-    })?;
+    });
+    if calendars.is_err() && stored {
+        secret_clear(&id);
+    }
+    let calendars = calendars?;
     let added = [("account", account), ("calendars", Json::Array(calendars))];
     println!("{}", json::write(&object(added)));
     Ok(())
@@ -565,7 +571,8 @@ fn cmd_subscribe() -> Result<(), SyncError> {
         ]);
         config.list_mut("calendars").push(calendar.clone());
         Ok(calendar)
-    })?;
+    })
+    .inspect_err(|_| secret_clear(&id))?;
     keep_feed(&calendar, &feed)?;
     println!("{}", json::write(&object([("calendar", calendar)])));
     Ok(())

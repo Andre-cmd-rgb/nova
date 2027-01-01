@@ -1110,6 +1110,33 @@ fn a_server_with_weak_etags_or_none_has_every_change() {
 }
 
 #[test]
+fn an_account_or_a_feed_that_could_not_be_added_leaves_no_secret() {
+    let pc = Pc::new("no-room");
+    let server = Server::new();
+    server.fake.state().feed = Some(("\"f1\"".into(), vcal(&[], "")));
+    let url = server.fake.url();
+    let address = format!("{url}feed.ics");
+    let account: [(&str, &str); 4] = [
+        ("type", "caldav"),
+        ("url", &url),
+        ("user", &server.user),
+        ("password", &server.password),
+    ];
+    let feed: [(&str, &str); 1] = [("url", &address)];
+    for (command, fields) in [("add", &account[..]), ("subscribe", &feed[..])] {
+        let done = pc.run_with_room(99, false, &[command], Some(&request(fields)));
+        pc.check(
+            done.code == 1 && done.stderr.contains("could not be written"),
+            format!("{command}: with no room for the list, it fails: {}", done.stderr.trim()),
+        );
+        pc.check(
+            pc.secrets().is_empty(),
+            format!("{command}: and the keyring keeps nothing of it"),
+        );
+    }
+}
+
+#[test]
 fn a_disk_full_or_a_sync_killed_as_it_keeps_its_state_loses_nothing() {
     for killed in [true, false] {
         let when = if killed { "killed" } else { "disk full" };
@@ -1121,7 +1148,7 @@ fn a_disk_full_or_a_sync_killed_as_it_keeps_its_state_loses_nothing() {
         pc.delete("Home", "d");
         // Room for the calendar's file, and none for the longer state.
         let room = pc.text("Home").len() + 500;
-        let done = pc.sync_with_room(room, killed);
+        let done = pc.run_with_room(room, killed, &["sync"], None);
         pc.check(done.code != 0, format!("{when}: the sync fails"));
         pc.sync();
         pc.sync();
