@@ -206,7 +206,7 @@ hypr() { # lua
       lay_out("settled " .. d.name)
     end
     -- As Hyprland: the display is off, its workspaces go to the first other
-    -- display on, then it is gone.
+    -- display on, the config is told, and only then is it off the list.
     function unplug(name)
       local d = find(name)
       d.enabled = false
@@ -220,10 +220,10 @@ hypr() { # lua
           fire("workspace.move_to_monitor", w, backup)
         end
       end
+      fire("monitor.removed", d)
       for i, o in ipairs(monitors) do
         if o == d then table.remove(monitors, i) end
       end
-      fire("monitor.removed", d)
       lay_out("unplugged " .. name)
     end
     -- Off by its rule, or on again, as Hyprland then has it.
@@ -491,6 +491,28 @@ desk again DP-5: 2560x1440@99.95 at 0x0, 1
 all three eDP-1: 3840x2400@60 at 0x0, 2
 all three DP-5: 2560x1440@99.95 at auto, 1
 all three DP-2: preferred at auto, 1.5'
+}
+
+@test "a display taken away is gone at once: the others go where they are kept without it, and its place is free" {
+  { rule eDP-1 3840x2400@60 0x0 2
+    rule "$lenovo" 2560x1440@99.95 1920x0 1
+    rule "$dell" 3840x2160@60 4480x0 1.5
+    arrangement eDP-1 0x0 "$lenovo" 1920x0 "$dell" 4480x0
+    arrangement eDP-1 2560x240 "$dell" 0x0; } | settings
+  gives 'monitors = { panel(), l27h(), dell() }
+    load_config()
+    unplug("DP-5")
+    now("two")
+    print("gone " .. rules[LENOVO].position)' 'two eDP-1: 3840x2400@60 at 2560x240, 2
+two DP-2: 3840x2160@60 at 0x0, 1.5
+gone auto'
+  rm "$SETTINGS"
+  # One of two of a description: the other goes by it again.
+  gives 'local twin = function(name) return display(name, "Dell Inc. DELL P2422H", { 527, 296 }, { "1920x1080@60", "1920x1080@75" }) end
+    monitors = { twin("DP-1"), twin("DP-2") }
+    load_config()
+    unplug("DP-1")
+    print(rules["desc:Dell Inc. DELL P2422H"].mode)' '1920x1080@75'
 }
 
 @test "an arrangement made in Settings holds at once, over the one before: for a plug, and for the lid" {

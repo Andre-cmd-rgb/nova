@@ -483,8 +483,13 @@ local first = true
 -- Every display's rule worked out, and the displays put in their places. Sends
 -- nothing where Hyprland holds these rules already, and all of them where it
 -- does not, as it applies them together. Returns whether it sent any.
-function displays.settle()
-  local all = all_displays()
+-- <gone>: a display unplugged, which Hyprland has on its list until after it
+-- has told of it.
+function displays.settle(gone)
+  local all = {}
+  for _, display in ipairs(all_displays()) do
+    if not gone or display.name ~= gone.name then all[#all + 1] = display end
+  end
   local rules, worked_out = first and remembered_rules() or {}, {}
   first = false
   for _, display in ipairs(all) do
@@ -752,7 +757,9 @@ hl.on("monitor.added", function(display)
 end)
 hl.on("monitor.removed", function(display)
   present[displays.key(display, all_displays())] = nil
-  displays.settle()
+  -- Told of one switched off by its rule too, which is still plugged in.
+  local rule = rule_made(display)
+  displays.settle(not (rule and rule.disabled) and display or nil)
 end)
 hl.on("workspace.move_to_monitor", displays.workspace_moved)
 hl.on("workspace.created", displays.workspace_created)
