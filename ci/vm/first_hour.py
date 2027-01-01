@@ -268,6 +268,15 @@ def copy_and_paste(vm):
     vm.check("the screenshot can be pasted", "" if "image/png" in vm.me("wl-paste -l", check=False) else vm.me("wl-paste -l", check=False) or "nothing is copied")
 
 
+def stuck(vm):
+    """What hands from Windows press when something hangs."""
+    vm.press("Terminal", 2)
+    vm.key("ctrl+alt+delete", 1)
+    vm.shot("ctrl, alt and delete")
+    vm.check("Ctrl+Alt+Delete closes nothing", "" if windows(vm) else "the terminal is gone")
+    close_all(vm)
+
+
 def second_screen(vm):
     vm.press("Terminal", 2)
     vm.plug_screen(1920, 1080)
@@ -354,7 +363,7 @@ def update(vm):
     close_all(vm)
 
 
-STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, downloads, copy_and_paste, second_screen, stick, printer, call, no_bluetooth, update]
+STEPS = [welcome, wifi, browser, an_app, dark, wallpaper, files, downloads, copy_and_paste, stuck, second_screen, stick, printer, call, no_bluetooth, update]
 
 
 def stage(vm):
