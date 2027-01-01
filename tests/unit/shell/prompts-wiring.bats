@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 
 # Who the polkit card says is asking (plugins/polkit/bin/asker), from a
-# stand-in for /proc.
+# stand-in for /proc; and that the card is the one polkit gets in a Nova
+# session.
 
 load ../test_helper
 
@@ -60,4 +61,29 @@ asker() { "$REPO_ROOT/src/shell/plugins/polkit/bin/asker" "$1"; }
   run asker org.freedesktop.policykit.exec
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
+}
+
+# As systemd works a login out, from a folder of units, starting nothing.
+@test "another polkit agent, enabled for every desktop, is not started in Nova, and is elsewhere" {
+  [[ -x /usr/lib/systemd/systemd ]] || needs systemd
+  local units=$SCRATCH/units target
+  mkdir -p "$units"/{graphical,nova}-session.target.wants "$SCRATCH/run"
+  chmod 700 "$SCRATCH/run"
+  cp "$REPO_ROOT/data/session/systemd/nova-session.target" "$REPO_ROOT/src/account/nova-polkit.target" "$units/"
+  ln -s ../nova-polkit.target "$units/nova-session.target.wants/"
+  for target in graphical-session graphical-session-pre basic default shutdown; do
+    printf '[Unit]\nDescription=stock\n' >"$units/$target.target"
+  done
+  printf '[Unit]\nPartOf=graphical-session.target\nAfter=graphical-session.target\n[Service]\nExecStart=/bin/true\n' \
+    >"$units/hyprpolkitagent.service"
+  ln -s ../hyprpolkitagent.service "$units/graphical-session.target.wants/"
+  for target in graphical nova; do
+    env -i HOME="$SCRATCH" XDG_RUNTIME_DIR="$SCRATCH/run" SYSTEMD_UNIT_PATH="$units" \
+      timeout 30 /usr/lib/systemd/systemd --test --user --unit="$target-session.target" --no-pager \
+      >"$SCRATCH/$target" 2>"$SCRATCH/said" || true
+    grep -qF "Action: $target-session.target -> start" "$SCRATCH/$target" ||
+      { cat "$SCRATCH/said" >&2; needs "a systemd that makes a test run here"; }
+  done
+  grep -qF 'Action: hyprpolkitagent.service -> start' "$SCRATCH/graphical"
+  fails grep -F 'Action: hyprpolkitagent.service -> start' "$SCRATCH/nova"
 }

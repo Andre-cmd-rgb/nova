@@ -1,0 +1,10 @@
+[Unit]
+Description=Nova's shell asks for administrator passwords
+# polkit takes one agent a session, the first to come. Another one enabled
+# for every desktop, as Hyprland's own asks to be, would keep Nova's card
+# away: it is not started in a Nova session, and is as it was in any other.
+Conflicts=hyprpolkitagent.service plasma-polkit-agent.service
+PartOf=nova-session.target
+
+[Install]
+WantedBy=nova-session.target
