@@ -168,7 +168,7 @@ Item {
         model: [
           { label: "Sleep", icon: "\u{F0904}", verb: "suspend" },
           { label: "Restart", icon: "\u{F0709}", verb: "reboot" },
-          { label: "Shut Down", icon: "\u{F0425}", verb: "poweroff" }
+          { label: "Shut down", icon: "\u{F0425}", verb: "poweroff" }
         ]
 
         Button {
