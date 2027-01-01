@@ -20,7 +20,6 @@ import json
 import os
 import pathlib
 import statistics
-import subprocess
 import sys
 import threading
 import time
@@ -140,6 +139,8 @@ def main(out, seconds=300):
     def work(what, computer):
         try:
             what(computer, found.setdefault(computer.name, {}), int(seconds))
+            if what is not night:
+                computer.shot(out / f"{computer.name}.png")  # what was measured, to look at
         except Exception as error:
             traceback.print_exc()
             ready.abort()
