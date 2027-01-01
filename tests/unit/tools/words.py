@@ -20,7 +20,7 @@ NAMES = set("""
 # Do Not Disturb is unreadable in a sentence without them.
 PHRASES = re.compile(r"Do Not Disturb|Text Editor|Login Manager|Settings → \w+|Open Software update")
 # What shows a text: a property, a key of a list, a helper's words.
-SHOWN = re.compile(r"""(?:\b(?:text|label|title|detail|hint|note|says|yes|no|accept|tooltipText|placeholderText|emptyText|name|displayName|description|message|question|placeholder|failure|trouble|error|empty)"?\s*[:=]|\b(?:same|say|refuse|ask)\(|\b(?:echo|say|die|fail|stop|osd|failed|nova-notification-send)\b|--(?:title|accept) )""")
+SHOWN = re.compile(r"""(?:\b(?:text|label|title|detail|hint|note|says|yes|no|accept|tooltipText|placeholderText|emptyText|name|displayName|description|message|question|placeholder|failure|trouble|error|empty)"?\s*[:=]|\b(?:same|say|refuse|ask)\(|\b(?:echo|say|die|fail|stop|osd|failed|nova-notification-send)\b|--(?:title|accept|button) )""")
 # What a search finds an entry by is as people type it.
 SEARCHED = re.compile(r'"(?:words|aliases)": \[[^]]*\]|"also": \{[^}]*\}')
 BRITISH = re.compile(r"\b(?:colour|favourite|behaviour|recognis|synchronis|organis|customis|cancell(?:ed|ing)|centred|grey)\w*", re.I)

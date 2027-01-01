@@ -49,7 +49,7 @@ if [[ -s $unfinished && ! $here/update-told -nt $unfinished ]]; then
   touch "$here/update-told"
   notice=$(nova-notification-send -u critical -p -g 󰚰 -- "An update was cut off" \
     "Some of its packages may be half installed. Finish it before you restart the computer." \
-    --button "Finish It" --exec nova-settings updates)
+    --button "Finish it" --exec nova-settings updates)
   shell=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
     org.freedesktop.DBus GetNameOwner s org.freedesktop.Notifications | cut -d'"' -f2)
   echo "$shell $notice" >"$here/update-cut-off"
@@ -99,7 +99,7 @@ fi
 if newer Hyprland hyprland; then
   if ! timeout 5 Hyprland --version &>/dev/null; then
     nova-notification-send -u critical -g 󰀦 -- "Do not log out or restart yet" \
-      "The Hyprland that was installed does not start. Look for updates again in a few hours." --button "Software Update" --exec nova-settings updates
+      "The new Hyprland does not start. Look for updates again in a few hours." --button "Open Software update" --exec nova-settings updates
   elif ! nova-update-restart-needed >/dev/null 2>&1; then
     nova-notification-send -g 󰍃 -- "Log out to finish the update" "Hyprland was updated." --button "Log out" --exec nova-system-logout
   fi

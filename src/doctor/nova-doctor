@@ -67,7 +67,7 @@ check_shell() {
   if nova-session-pgrep -f nova-launch-shell >/dev/null; then
     problem --safe shell "The bar and the menus are not running" "The Nova shell does not answer." nova restart shell
   else
-    problem shell "The bar and the menus cannot start" "The Nova shell stopped every time: journalctl -b -t nova-shell says why. If an update broke it, the next one may mend it, or go back to the snapshot from before it, in the boot menu." nova update
+    problem shell "The bar and the menus cannot start" "An update may mend them. If one broke them, restart, open Snapshots in the boot menu and choose the one from before it. What went wrong is in journalctl -b -t nova-shell." nova update
   fi
 }
 

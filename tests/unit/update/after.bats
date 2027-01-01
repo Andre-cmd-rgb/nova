@@ -85,7 +85,7 @@ ended() { # phase back
   touch -d '1 minute ago' "$DB/db.lck"
   stub uptime 'date "+%F %T"'
   timeout 20 env "$REPO_ROOT/src/update/nova-update-after"
-  [ "$(calls 'nova-notification-send -u critical .*An update was cut off .*--button Finish It --exec nova-settings updates$')" -eq 1 ]
+  [ "$(calls 'nova-notification-send -u critical .*An update was cut off .*--button Finish it --exec nova-settings updates$')" -eq 1 ]
   after
   [ "$(calls nova-notification-send)" -eq 1 ]
 }

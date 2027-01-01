@@ -38,7 +38,8 @@ QML
 5: word
 9: capitals
 11: word" ]
-  printf '%s\n' "folder=\$(nova-file-picker --title 'Add a Folder' --directory)" >"$SCRATCH/folders.sh"
+  printf '%s\n' "folder=\$(nova-file-picker --title 'Add a Folder' --directory)" '  "It is not whole." --button "Finish It" --exec true' >"$SCRATCH/folders.sh"
   run python3 "$BATS_TEST_DIRNAME/words.py" "$SCRATCH/folders.sh"
   [ "$status" -eq 1 ]
+  [ "${#lines[@]}" -eq 2 ]
 }
