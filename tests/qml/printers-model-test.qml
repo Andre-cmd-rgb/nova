@@ -27,7 +27,7 @@ ShellRoot {
     check(say(Object.assign({}, idle, { reasons: ["offline-report"] })), "Cannot be reached", "offline is not reached")
     check(Printers.status(Object.assign({}, idle, { state: 5, reasons: ["paused"] })), { text: "Paused", tone: "quiet" }, "stopped and paused is paused")
     check(say(Object.assign({}, idle, { state: 5 })), "Stopped", "stopped with no reason is stopped")
-    check(say(Object.assign({}, idle, { accepting: false })), "Not accepting documents", "not accepting")
+    check(say(Object.assign({}, idle, { accepting: false })), "Does not take documents", "not accepting")
     // A problem is said before a pause, and what is wrong before what is low.
     check(say(Object.assign({}, idle, { state: 5, reasons: ["paused", "media-jam-error"] })), "Paper jam", "a jam over a pause")
     const busy = Object.assign({}, idle, { state: 4, jobs: [{ id: 3, name: "report.pdf", state: 3 }, { id: 4, name: "slides.pdf", state: 5 }] })

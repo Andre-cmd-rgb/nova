@@ -15,9 +15,9 @@ pub fn check(resp: &Response) -> Result<(), SyncError> {
         0..=299 => return Ok(()),
         401 | 403 => SyncError::signin("The user name or the password was not accepted."),
         404 => SyncError::error("There is no calendar at that address. Check it."),
-        s @ 500.. => {
-            SyncError::error(format!("The server failed to answer ({s}). Try again later."))
-        }
+        s @ 500.. => SyncError::error(format!(
+            "The server failed to answer ({s}). Try again later."
+        )),
         s => SyncError::error(format!("The server refused the request ({s}).")),
     })
 }
@@ -72,7 +72,9 @@ pub fn propfind(
     let resp = http.xml("PROPFIND", address, &body, depth)?;
     if resp.status != 207 {
         check(&resp)?;
-        return Err(SyncError::error("That address has no CalDAV calendars. Check it."));
+        return Err(SyncError::error(
+            "That address has no CalDAV calendars. Check it.",
+        ));
     }
     Ok(multistatus(&resp)?.0)
 }

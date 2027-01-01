@@ -379,7 +379,9 @@ fn fetch_feed(address: &str, etag: &str, modified: &str) -> Result<Option<Feed>,
     dav::check(&resp)?;
     let mut root = ical::parse(resp.text().trim_start_matches('\u{feff}'))?;
     if !root.children.iter().any(|c| c.name == "VCALENDAR") {
-        return Err(SyncError::error("There is no calendar at that address. Check it."));
+        return Err(SyncError::error(
+            "There is no calendar at that address. Check it.",
+        ));
     }
     let calendar = calendar_of(&mut root);
     // A zone its items name and it does not define.

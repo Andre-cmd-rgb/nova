@@ -2,7 +2,7 @@
 
 # nova-system-shutdown and nova-system-reboot: what holds a shutdown up is
 # said before any window closes, and each step hands on the restart; what
-# only apps hold off is offered "… Anyway".
+# only apps hold off is offered "… anyway".
 
 load ../test_helper
 

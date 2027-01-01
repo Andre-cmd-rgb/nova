@@ -129,8 +129,8 @@ impl Entry {
     pub fn read(path: &Path) -> Result<Entry, String> {
         let file = path.display();
         let bytes = fs::read(path).map_err(|e| format!("{file} could not be read: {e}"))?;
-        let mut entry = Entry::from_bytes(&bytes)
-            .map_err(|e| format!("{file} is not an app's file: {e}"))?;
+        let mut entry =
+            Entry::from_bytes(&bytes).map_err(|e| format!("{file} is not an app's file: {e}"))?;
         entry.path = path.to_owned();
         entry.languages = environment_languages();
         Ok(entry)
@@ -244,8 +244,8 @@ impl Entry {
                 Some(action) => format!("The action {action} of {file} has no Exec"),
                 None => format!("{file} has no Exec"),
             })?;
-        let words = tokenize(&line)
-            .map_err(|e| format!("{file} has an Exec GLib cannot read: {e}"))?;
+        let words =
+            tokenize(&line).map_err(|e| format!("{file} has an Exec GLib cannot read: {e}"))?;
         if words[0].is_empty() {
             return Err(format!("{file} has an empty Exec"));
         }

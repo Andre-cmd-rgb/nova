@@ -70,7 +70,7 @@ case $step in
     held=$(blockers) buttons=()
     if [[ -z $held && -z $step ]]; then
       held=$(apps)
-      buttons=(--buttons "$(jq -nc --arg says "$name Anyway" '[{says: $says, argv: $ARGS.positional}]' \
+      buttons=(--buttons "$(jq -nc --arg says "$name anyway" '[{says: $says, argv: $ARGS.positional}]' \
         --args -- "$self" "${how[@]}" --anyway)")
     fi
     if [[ -n $held ]]; then

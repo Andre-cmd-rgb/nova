@@ -610,7 +610,7 @@ local function fail(message, code)
   os.exit(code or 1)
 end
 
-local usage = "Usage: nova-shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]"
+local usage = "Usage: nova shortcuts [--json | set <id> <keys> | off <id> | reset <id> | reset --all]"
 
 local function as_json(listed, yours, problem)
   local have = hyprland_keys()

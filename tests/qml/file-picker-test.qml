@@ -439,7 +439,7 @@ ShellRoot {
         click("report.txt", Qt.ControlModifier)
         win.accept()
       },
-      until(() => win.message.startsWith("More than one link"), "two links that lead elsewhere are refused"),
+      until(() => win.message.startsWith("Two or more of these are links"), "two links that lead elsewhere are refused"),
       () => win.cancel()
     ], answered('{"type":"cancel"}', "nothing is answered"),
     asked({ mode: "folder", folder: down }), [

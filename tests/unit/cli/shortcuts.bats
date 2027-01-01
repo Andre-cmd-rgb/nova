@@ -35,7 +35,7 @@ file() { echo "$HOME/.config/nova/hypr/shortcuts.lua"; }
 
 # A field of the shortcut <id> in --json: its keys, its state, its caps.
 field() { # id field
-  shortcuts --json | jq -r --arg id "$1" --arg field "$2" '.shortcuts[] | select(.id == $id) | .[$field] | if type == "array" then join(" + ") else . end'
+  shortcuts --json | jq -r --arg id "$1" --arg field "$2" '.shortcuts[] | select(.id == $id) | .[$field] | if type == "array" then join("+") else . end'
 }
 
 # Every bind the config makes as Hyprland would (live ones, not in a submap),
@@ -165,7 +165,7 @@ nova_binds() {
   fails grep -qxF "SUPER + W" <(bound)
   [ "$(field close-window state)" = changed ]
   [ "$(field close-window caps)" = "Super+Q" ]
-  [ "$(field close-window defaultCaps)" = "Super + W" ]
+  [ "$(field close-window defaultCaps)" = "Super+W" ]
   [ "$(shortcuts --json | jq -r .changes)" = true ]
   # Its old keys are free for another.
   run shortcuts set float-or-tile "SUPER + W"
@@ -448,8 +448,8 @@ EOF
   run shortcuts
   [ "$status" -eq 0 ]
   [ "$(sed -n 1p <<<"$output")" = "Windows" ]
-  grep -qxE '  Super \+ Q +Close window \(was Super \+ W\) +close-window' <<<"$output"
-  grep -qxE '  Super \+ Shift \+ B +Browser +browser' <<<"$output"
+  grep -qxE '  Super\+Q +Close window \(was Super\+W\) +close-window' <<<"$output"
+  grep -qxE '  Super\+Shift\+B +Browser +browser' <<<"$output"
   grep -qx 'System' <<<"$output"
   rm -r "${NOVA_PATH:?}/default/hypr"
   run shortcuts --json
