@@ -205,6 +205,8 @@ as_root() {
 
   show 0 'Getting ready'
   mkdir -p "$state"
+  local again=() from=5 needed=(--needed)
+  mend
   has nova || remember
   [[ $snapshot != snapper ]] || snapper -c root create -c number -d 'before Nova'
   if ((${#files[@]} == 0)); then
@@ -215,14 +217,21 @@ as_root() {
   pacman -Sy
   doing='installing'
   # Files that went missing come back only when the package is put on again.
-  local needed=(--needed)
   ! has nova || pacman -Qkq nova || needed=()
+  if ((${#again[@]})); then
+    # Files of theirs are no package's yet, and would be in the way.
+    ((${#files[@]} == 0)) || needed=(--overwrite '*')
+    mapfile -t again < <(pacman -Qq | grep -xFf <(printf '%s\n' "${again[@]}") | grep -xFf <(pacman -Slq))
+    ((${#again[@]} == 0)) || transaction 5 50 -S --overwrite '*' "${again[@]}"
+    from=50
+  fi
   if ((${#files[@]})); then
-    transaction 5 60 -Su --needed "${extra[@]}"
+    transaction "$from" 60 -Su --needed "${extra[@]}"
     transaction 60 95 -U "${needed[@]}" "${files[@]}"
   else
-    transaction 5 95 -Su "${needed[@]}" nova/nova "${extra[@]}"
+    transaction "$from" 95 -Su "${needed[@]}" nova/nova "${extra[@]}"
   fi
+  rm -f "$state/begun"
 
   doing='finishing'
   show 96 'Finishing'
@@ -247,6 +256,30 @@ alone() {
   [[ -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]] ||
     stop 'Something else is installing or updating right now.' 'Let it finish, and run this again.'
   rm -f "$lock"
+}
+
+# What the power going in the middle of an installation left: $again is to be
+# installed once more, as pacman takes all of it for installed, the package
+# that is half there and those whose hooks never ran.
+mend() {
+  local entry name version
+  [[ -s $state/begun ]] || return 0
+  for entry in /var/lib/pacman/local/*; do
+    # pacman writes it last, and without one leaves the package half there for good.
+    [[ -d $entry && ! -s $entry/desc ]] || continue
+    version=${entry##*/}
+    name=${version%-*-*}
+    version=${version#"$name"-}
+    {
+      printf '%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n' "$name" "$version"
+      # Nova's own needs go with it; what was here before stays as if asked for.
+      grep -qxFe "$name" "$state/packages" || printf '%%REASON%%\n1\n\n'
+    } >"$entry/desc"
+    touch "$entry/files"
+    echo "installing $name..." # to the log, which is read next, and by a run after this
+  done
+  mapfile -t again < <(tail -n "+$(<"$state/begun")" "$log" |
+    sed -nE 's/^(re)?(installing|upgrading|downgrading) (.*)\.\.\.$/\3/p' | sort -u)
 }
 
 # What `nova remove` must know to leave everything as it was: kept from the
@@ -299,7 +332,7 @@ no_repository() {
 # One pacman run, as two: the download, which may be stopped, and then the
 # installation, which no Ctrl+C or closed window reaches.
 transaction() { # percent from, to, pacman's operation and targets
-  local from=$1 to=$2 size count start line now mid cache keyrings
+  local from=$1 to=$2 size count start line now mid cache keyrings noted=0
   shift 2
   mid=$((from + (to - from) * 2 / 3))
   cache=$(pacman-conf CacheDir | sed -n 1p)
@@ -322,6 +355,8 @@ transaction() { # percent from, to, pacman's operation and targets
 
   doing='installing'
   line=$(wc -l <"$log")
+  # Where in the log it begins: that is what mend goes by after a power cut.
+  [[ -s $state/begun ]] || { echo "$((line + 1))" >"$state/begun"; sync "$state/begun"; }
   # From here it is seen through. What runs beside it to show how far it is
   # hears no Ctrl+C either: one that died would end this script.
   trap '' INT TERM HUP
@@ -329,6 +364,8 @@ transaction() { # percent from, to, pacman's operation and targets
   job=$!
   while kill -0 "$job" 2>/dev/null; do
     now=$(since "$line" '(re)?(installing|upgrading|downgrading) ')
+    ((now == noted)) || sync -d "$log" || true
+    noted=$now
     if ((now == 0)); then
       show "$mid" 'Checking the packages'
     elif ((now < count)); then
