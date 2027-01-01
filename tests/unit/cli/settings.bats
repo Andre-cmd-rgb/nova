@@ -281,7 +281,7 @@ LOG
   [ "$(<"$HOME/summoned")" = 'shell summon nova.settings {"page":""}' ]
   run nova-settings frobnicate
   [ "$status" -eq 2 ]
-  [[ $output == *"the pages are: wifi bluetooth "* ]]
+  [[ $output == *"the pages are: wifi network bluetooth "* ]]
 }
 
 @test "idle lock: reads, sets in minutes, never, and refuses nonsense" {
