@@ -327,6 +327,7 @@ def stage(vm):
 def first_hour(vm):
     vm.install(picture=False)
     vm.reboot()
+    vm.wait("curl -sfo /dev/null https://cachyos.org", 60, "a network")
     stage(vm)
     vm.cable(False)
     vm.log_in(picture="login screen")
