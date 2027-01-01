@@ -530,11 +530,14 @@ FloatingWindow {
         color: Util.alpha(Commons.Color.foreground, 0.03)
 
         Flickable {
+          id: side
           anchors.fill: parent
           anchors.margins: win.gap
           contentHeight: entries.implicitHeight
           boundsBehavior: Flickable.StopAtBounds
           clip: true
+
+          TouchpadScroll { flickable: side }
 
           Column {
             id: entries
@@ -742,6 +745,7 @@ FloatingWindow {
             reuseItems: true
             cacheBuffer: win.rowHeight * 6
             Controls.ScrollBar.vertical: Controls.ScrollBar {}
+            TouchpadScroll { flickable: list }
 
             Accessible.role: Accessible.List
             Accessible.name: "Files in " + (Model.shown(Model.baseName(win.folder)) || "/")
@@ -918,6 +922,7 @@ FloatingWindow {
 
         // Every name, as each is granted.
         Flickable {
+          id: granted
           Layout.fillWidth: true
           Layout.preferredHeight: Math.min(savesText.implicitHeight, Style.space(96))
           visible: win.mode === "save-files"
@@ -925,6 +930,7 @@ FloatingWindow {
           clip: true
           boundsBehavior: Flickable.StopAtBounds
           Controls.ScrollBar.vertical: Controls.ScrollBar {}
+          TouchpadScroll { flickable: granted }
 
           Words {
             id: savesText

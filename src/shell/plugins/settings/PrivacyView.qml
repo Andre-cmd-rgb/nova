@@ -231,12 +231,14 @@ Column {
     }
 
     Flickable {
+      id: scroller
       width: parent.width
       height: Math.min(permissions.height, sheet.height - Style.space(200))
       contentHeight: permissions.height
       boundsBehavior: Flickable.StopAtBounds
       clip: true
       ScrollBar.vertical: ScrollBar {}
+      TouchpadScroll { flickable: scroller }
 
       Column {
         id: permissions

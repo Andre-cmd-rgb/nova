@@ -79,6 +79,8 @@ Popup {
 
     Accessible.role: Accessible.List
 
+    TouchpadScroll { flickable: rows }
+
     Keys.priority: Keys.BeforeItem
     Keys.onPressed: event => {
       const last = count - 1

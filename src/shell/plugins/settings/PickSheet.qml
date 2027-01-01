@@ -85,6 +85,8 @@ SettingsSheet {
     boundsBehavior: Flickable.StopAtBounds
     model: sheet.found
 
+    TouchpadScroll { flickable: list }
+
     HoverHandler {
       onPointChanged: sheet.follow(point.scenePosition)
     }

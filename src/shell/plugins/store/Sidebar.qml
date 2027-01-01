@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 
 // The App Center's pages, as Settings lists its own: one stop for Tab, and
 // the arrows go through them.
@@ -20,6 +21,8 @@ Flickable {
   activeFocusOnTab: true
   Accessible.role: Accessible.List
   Accessible.name: "Pages"
+
+  TouchpadScroll { flickable: sidebar }
 
   Keys.onPressed: event => {
     var by = event.key === Qt.Key_Down ? 1 : event.key === Qt.Key_Up ? -1 : 0

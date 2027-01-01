@@ -81,6 +81,8 @@ FocusScope {
     Accessible.role: Accessible.List
     Accessible.name: "Pages"
 
+    TouchpadScroll { flickable: list }
+
     model: sidebar.pages
     keyNavigationEnabled: false
     // The focus is on the row of the page, for a screen reader to say that one.
