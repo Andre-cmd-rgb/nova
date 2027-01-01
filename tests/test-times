@@ -3,7 +3,6 @@
 # a run's parts kept (gh run download <run> -p 'tests-*' -D <dir>).
 8.0 src/battery/tests/roundtrip.sh
 1.6 src/power/test/roundtrip.sh
-12.4 tests/qml/app-library-test.qml
 0.0 tests/qml/audio-test.qml
 0.0 tests/qml/bar-test.qml
 0.8 tests/qml/bar-tooltip-test.qml
@@ -28,16 +27,11 @@
 0.0 tests/qml/charge-limit-test.qml
 0.8 tests/qml/charge-test.qml
 0.1 tests/qml/choice-test.qml
-2.2 tests/qml/clipboard-history-test.qml
-1.0 tests/qml/clipboard-pictures-test.qml
 0.0 tests/qml/clipboard-test.qml
 0.2 tests/qml/clock-hours-test.qml
 0.2 tests/qml/clock-panel-test.qml
 0.0 tests/qml/clock-test.qml
 0.2 tests/qml/datetime-page-test.qml
-1.1 tests/qml/desktop-entries-new-folder-test.qml
-3.1 tests/qml/desktop-entries-symlink-test.qml
-3.3 tests/qml/desktop-entries-watch-test.qml
 0.0 tests/qml/dictation-test.qml
 0.0 tests/qml/displays-test.qml
 1.0 tests/qml/displays-watch-test.qml
@@ -209,8 +203,6 @@
 17.3 tests/unit/session/sleep-lock.bats
 0.9 tests/unit/session/unit-order.bats
 4.4 tests/unit/shell/alloc.bats
-11.0 tests/unit/shell/clipboard-images.bats
-0.6 tests/unit/shell/clipboard-text.bats
 6.6 tests/unit/shell/dictation.bats
 2.3 tests/unit/shell/failure-text.bats
 0.2 tests/unit/shell/file-watch.bats

@@ -14,7 +14,7 @@
 // What asks for a calculation, once a search is put qalc's way.
 const ASKS = /[-+*\/×÷^!%(]|\bto\b/
 // What no sum holds, and file names, paths and code do.
-const NOT_A_SUM = /[_~#@:;\\$&|<>{}\[\]"`'?]|\d{4}-\d{1,2}-\d{1,2}/
+const NOT_A_SUM = /[_~#@:;\\&|<>{}\[\]"`'?]|\d{4}-\d{1,2}-\d{1,2}/
 // A number alone, as a search for a file named so is.
 const NUMBER_ALONE = /^[-+−]?(\d[\d.,]*|\.\d+)$/
 

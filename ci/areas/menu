@@ -17,8 +17,6 @@ tests/unit/cli/clipboard.bats
 tests/unit/cli/remove-launcher-entry.bats
 tests/unit/shell/app-library.bats
 tests/unit/shell/clipboard-*
-tests/qml/app-library-*
-tests/qml/desktop-entries-*
 tests/qml/menu-*
 tests/qml/clipboard-*
 tests/qml/emojis-*

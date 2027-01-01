@@ -17,7 +17,6 @@ tests/unit/cli/audio-*.bats
 tests/unit/cli/brightness-*.bats
 tests/unit/cli/nightlight.bats
 tests/unit/shell/keys.bats
-tests/unit/shell/*.pl
 tests/qml/audio-*
 tests/qml/ddc-display-*
 tests/qml/keys-*
