@@ -38,4 +38,3 @@ install-apps:
 	install -Dm644 $(APPS_SRC)/data/flathub.flatpakrepo $(DESTDIR)$(NOVA_SHARE)/apps/flathub.flatpakrepo
 	install -Dm644 $(APPS_SRC)/data/nova-app-store.desktop $(DESTDIR)$(PREFIX)/share/applications/nova-app-store.desktop
 	install -Dm644 $(APPS_SRC)/data/nova-app-store.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/nova-app-store.svg
-	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/libalpm/hooks $(APPS_SRC)/hooks/*.hook
