@@ -316,6 +316,7 @@ Column {
       Row {
         spacing: Style.space(8)
         Button {
+          id: testPage
           text: "Print Test Page"
           bordered: true
           tabStop: true
@@ -339,7 +340,11 @@ Column {
         text: "Make Default"
         bordered: true
         tabStop: true
-        onClicked: root.run(["default", root.chosen], unchanged)
+        onClicked: {
+          // This line goes once it is done.
+          if (_ringed) testPage.forceActiveFocus()
+          root.run(["default", root.chosen], unchanged)
+        }
       }
     }
 
@@ -391,7 +396,8 @@ Column {
     footer: Failure { id: unprinted }
 
     Repeater {
-      model: root.shown.jobs || []
+      // By the document, so that Cancel keeps the keys as others print.
+      model: ScriptModel { objectProp: "id"; values: root.shown.jobs || [] }
       Line {
         id: job
         required property var modelData
