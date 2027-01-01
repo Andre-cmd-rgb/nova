@@ -1785,6 +1785,24 @@ mod tests {
         pick(&request, &mime, memory, places, app, &setup.bounds())
     }
 
+    /// A name the window shows as something else than it is would be picked
+    /// for what it seems: both ends refuse the same characters.
+    #[test]
+    fn the_shell_has_the_same_characters_that_show_as_nothing() {
+        let model = include_str!("../../../shell/plugins/file-picker/FilePickerModel.js");
+        let (_, table) = model.split_once("var INVISIBLE = [\n").unwrap();
+        let (table, _) = table.split_once("\n]").unwrap();
+        let ours: Vec<String> = crate::kind::INVISIBLE
+            .iter()
+            .map(|(from, to)| format!("[0x{from:04X}, 0x{to:04X}]"))
+            .collect();
+        let shells: Vec<&str> = table
+            .lines()
+            .map(|line| line.trim().trim_end_matches(','))
+            .collect();
+        assert_eq!(shells, ours);
+    }
+
     #[test]
     fn mime_types_are_their_globs_with_aliases_and_subtypes() {
         let dir = scratch("fc-mime");
