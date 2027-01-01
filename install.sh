@@ -91,8 +91,29 @@ login_screen() {
   esac
 }
 
+# Quickshell, which draws Nova's bar and menus, goes with the Qt it was built
+# for and that one's patch releases, and CachyOS can have one of the two days
+# before the other. nova-update-check looks the same way; this file comes alone.
+# Says both versions where they are apart, and nothing where it cannot tell.
+apart() (
+  # What was cut off is finished, whatever it brings.
+  [[ ! -s $state/begun ]] || exit 0
+  lists=$(mktemp -d) as=()
+  trap 'rm -rf "$lists"' EXIT
+  # Root's pacman downloads as a user that owns nothing.
+  chmod 755 "$lists"
+  ((EUID == 0)) || as=(fakeroot --)
+  timeout 60 "${as[@]}" pacman -Sy --disable-sandbox-filesystem --dbpath "$lists" --logfile /dev/null &>/dev/null || exit 0
+  found=$(pacman -Sddp --print-format '= %n %v %l' --dbpath "$lists" qt6-base quickshell 2>/dev/null) || exit 0
+  qt=$(sed -nE 's/^= qt6-base ([0-9]+\.[0-9]+).*/\1/p' <<<"$found")
+  url=$(sed -n 's/^= quickshell [^ ]* //p' <<<"$found")
+  built=$(curl -fsS --max-time 30 "$url" 2>/dev/null | bsdtar -xOqf - .BUILDINFO 2>/dev/null |
+    sed -nE 's/^installed = qt6-base-([0-9]+\.[0-9]+).*/\1/p') || true
+  [[ -z $qt || -z $built || $qt == "$built" ]] || echo "$qt $built"
+)
+
 check() {
-  local ID='' PRETTY_NAME='this system' free file
+  local ID='' PRETTY_NAME='this system' free file qt='' built=''
   [[ -n $inside ]] || ((EUID != 0)) || stop 'Run this as yourself, not as root.' 'It asks for your password once, when it needs it.'
   [[ $(uname -m) == x86_64 ]] || stop "Nova needs a 64-bit Intel or AMD computer. This one is $(uname -m)."
   # shellcheck source=/dev/null
@@ -112,6 +133,11 @@ check() {
   for file in "${files[@]}"; do [[ -r $file ]] || stop "$file cannot be read."; done
   ((${#files[@]})) || curl -fsSL --max-time 20 -o /dev/null "$site/nova.db" ||
     stop "Nova's packages cannot be reached." "Is the network on? They are at $site"
+  [[ -z $live ]] || progress 0 "Looking at CachyOS's packages"
+  read -r qt built < <(apart) || true
+  progress_end
+  [[ -z $built ]] || stop "Nova's bar and menus would not start today: CachyOS has Qt $qt, and Quickshell for Qt $built." \
+    'Run this again in a day or two.'
 }
 
 plan() {
