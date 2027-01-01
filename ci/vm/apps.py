@@ -1,0 +1,222 @@
+"""Other people's apps in Nova, beside KDE: the ones CachyOS brings with it, and
+the ones most people get next. Each is opened as the menu opens it, pictured,
+and asked for a file; what every kind of file and link opens in; an open app in
+the next theme; what an app says of itself in the bar."""
+import json
+import shlex
+import time
+
+import scenes
+from computer import USER
+from scenes import put
+
+HOME = f"/home/{USER}"
+
+FILES = f"""
+cd {HOME}; mkdir -p Pictures Videos Music Documents Downloads
+ffmpeg -v error -y -f lavfi -i testsrc2=s=1600x1000 -frames:v 1 Pictures/Harbour.png
+ffmpeg -v error -y -f lavfi -i gradients=s=1600x1000:c0=0x7fd1c7:c1=0x27485c -frames:v 1 Pictures/Beach.jpg
+ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x720:d=20 -f lavfi -i sine=d=20 -pix_fmt yuv420p Videos/Trip.mp4
+ffmpeg -v error -y -f lavfi -i sine=d=20 Music/Song.mp3
+rsvg-convert -f pdf -o Documents/Ticket.pdf /run/vm/ticket.svg
+python3 -c 'import shutil; shutil.make_archive("Downloads/Photos", "zip", "Pictures")'
+chown -R {USER}:{USER} {HOME}
+"""
+TICKET = """<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842" font-family="Inter" font-size="14">
+<text x="60" y="100" font-size="28" font-weight="bold">Boarding pass</text>
+<text x="60" y="140">Harbour line, 09:40, pier 4</text><rect x="60" y="180" width="200" height="200" fill="none" stroke="black" stroke-width="4"/></svg>"""
+
+# What a person expects each to open in, on a KDE computer they chose nothing on.
+OPENS_IN = {
+    "image/png": "gwenview", "image/jpeg": "gwenview", "image/webp": "gwenview", "image/gif": "gwenview", "image/svg+xml": "gwenview", "image/avif": "gwenview",
+    "text/plain": "kate", "text/markdown": "kate", "application/json": "kate", "text/x-python": "kate", "application/x-shellscript": "kate", "text/csv": "kate|calc",
+    "application/pdf": "okular", "application/zip": "ark", "application/x-compressed-tar": "ark", "inode/directory": "dolphin",
+    "video/mp4": "haruna|mpv", "audio/mpeg": "haruna|mpv", "audio/flac": "haruna|mpv",
+    "text/html": "firefox", "x-scheme-handler/https": "firefox",
+}
+
+
+def clients(vm):
+    return [window for window in json.loads(vm.me("hyprctl -j clients")) if window["mapped"]]
+
+
+def see(vm, name, still=True):
+    """A picture, and what Hyprland says of the windows on it."""
+    file = vm.shot(name, still)
+    with (vm.texts / "windows.txt").open("a") as out:
+        out.write(f"== {file.stem}\n")
+        for window in clients(vm):
+            out.write("  {class} | {title} | {at} {size} | floating {floating} | x11 {xwayland} | full {fullscreen} | {tags}\n".format(**window))
+    return file
+
+
+def start(vm, command, timeout=60):
+    """Opens it as the menu would, and waits for a window of its own."""
+    before = {window["address"] for window in clients(vm)}
+    vm.me(f"setsid -f nova-launch -- {command} >>/tmp/apps.log 2>&1")
+    end = time.time() + timeout
+    while time.time() < end:
+        new = [window for window in clients(vm) if window["address"] not in before]
+        if new:
+            time.sleep(1.5)
+            return new[0]
+        time.sleep(0.4)
+    vm.check(f"{command} opens", f"no window within {timeout} s")
+    see(vm, f"{command} did not open")
+    return None
+
+
+def close_all(vm):
+    for _ in range(6):
+        if not clients(vm):
+            return
+        vm.me("nova-hyprland-window-close-all", check=False)
+        time.sleep(1)
+    vm.me("hyprctl -j clients | jq -r '.[].pid' | xargs -r kill -9", check=False)
+    time.sleep(1)
+
+
+def asks_for_a_file(vm, name, keys="ctrl+o"):
+    """That the file dialog is Nova's."""
+    before = {window["address"] for window in clients(vm)}
+    vm.key(keys)
+    end = time.time() + 10
+    new = []
+    while time.time() < end and not new:
+        time.sleep(0.4)
+        new = [window for window in clients(vm) if window["address"] not in before]
+    see(vm, f"{name} asks for a file")
+    vm.check(f"{name}: its file dialog is Nova's", "" if new and new[0]["class"] == "org.quickshell" else f"{new and (new[0]['class'], new[0]['title'])}")
+    vm.key("escape", 0.8)
+
+
+def one(vm, name, command, keys=None, then=()):
+    window = start(vm, command)
+    if window:
+        see(vm, name)
+        if keys:
+            asks_for_a_file(vm, name, keys)
+        for what, key in then:
+            vm.key(key, 1)
+            see(vm, f"{name} {what}")
+            vm.key("escape", 0.6)
+    close_all(vm)
+
+
+def ready(vm, packages):
+    vm.run("pacman -Syu --noconfirm --needed " + packages, 900)
+    vm.install(picture=False)
+    vm.run("timedatectl set-ntp false; date -s 10:24")
+    put(vm, ".config/nova/hypr/monitors.lua", scenes.MONITOR)
+    for name, said in scenes.DOCUMENTS.items():
+        put(vm, f"Documents/{name}", said)
+    (vm.share / "ticket.svg").write_text(TICKET)
+    vm.run(FILES, 120)
+    vm.reboot()
+    vm.run(scenes.BATTERY + "; date -s 10:24", check=False)
+    # KDE once, as on any such computer; its login screen has no choice to remember before.
+    vm.log_in("plasma")
+    time.sleep(5)
+    vm.still(20)
+    vm.choose("nova")
+    vm.log_out("busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout")
+    vm.log_in()
+    time.sleep(3)
+    see(vm, "first login")
+    close_all(vm)
+
+
+def apps(vm):
+    ready(vm, "okular libreoffice-fresh code alacritty spectacle kdeconnect haruna gwenview kate ark")
+    vm.text("entries.txt", vm.run("ls /usr/share/applications; pacman -Q", check=False))
+    wrong = []
+    for kind, wanted in OPENS_IN.items():
+        said = vm.me(f"LC_ALL=C gio mime {shlex.quote(kind)} | head -1", check=False).strip()
+        found = said.rpartition(": ")[2].lower()
+        if not any(name in found for name in wanted.split("|")):
+            wrong.append(f"{kind} opens in {found or 'nothing'}, not {wanted}")
+    vm.check("files open in the app for them", "\n".join(wrong))
+    vm.text("nova apps.txt", vm.me("nova-settings state apps 2>&1; nova default browser; nova default editor; nova default terminal", check=False))
+
+    one(vm, "dolphin", f"org.kde.dolphin.desktop {HOME}", then=[("properties", "alt+enter"), ("its menu", "alt+m"), ("settings", "ctrl+shift+comma")])
+    one(vm, "konsole", "org.kde.konsole.desktop", "ctrl+shift+s")
+    one(vm, "kate", f"org.kde.kate.desktop '{HOME}/Documents/Exhibition.md'", "ctrl+o", [("settings", "ctrl+shift+comma")])
+    one(vm, "gwenview", f"org.kde.gwenview.desktop {HOME}/Pictures/Harbour.png", "ctrl+o")
+    one(vm, "haruna", f"org.kde.haruna.desktop {HOME}/Videos/Trip.mp4", "ctrl+o")
+    one(vm, "okular", f"org.kde.okular.desktop {HOME}/Documents/Ticket.pdf", "ctrl+o")
+    one(vm, "ark", f"org.kde.ark.desktop {HOME}/Downloads/Photos.zip", "ctrl+o", [("extracts", "ctrl+e")])
+    one(vm, "spectacle", "org.kde.spectacle.desktop")
+    one(vm, "kde connect", "org.kde.kdeconnect.app.desktop")
+    one(vm, "alacritty", "Alacritty.desktop")
+    one(vm, "firefox", "firefox.desktop https://cachyos.org", "ctrl+o")
+    one(vm, "vs code", f"code-oss.desktop {HOME}/Documents", "ctrl+o")
+    one(vm, "libreoffice writer", "libreoffice-writer.desktop", "ctrl+o")
+    one(vm, "libreoffice calc", f"libreoffice-calc.desktop {HOME}/Documents/Prices.csv")
+    one(vm, "cachyos hello", "cachyos-hello.desktop")
+    one(vm, "package installer", "cachyos-pi.desktop")
+    one(vm, "arch-update", "arch-update.desktop")
+    one(vm, "kwrite", "org.kde.kwrite.desktop")
+    one(vm, "system settings", "systemsettings.desktop")
+
+    # Open windows in the next theme, and the one after.
+    for command in (f"org.kde.dolphin.desktop {HOME}", "org.kde.konsole.desktop", f"org.kde.kate.desktop '{HOME}/Documents/Exhibition.md'", "libreoffice-writer.desktop"):
+        start(vm, command)
+    for theme in ("catppuccin-latte", "gruvbox", "adaptive"):
+        vm.me(f"nova theme set {theme}", check=False)
+        time.sleep(2)
+        see(vm, f"four apps in {theme}")
+    close_all(vm)
+
+    # A file and a link, as KDE's own apps open them.
+    for what, target in (("a picture", f"{HOME}/Pictures/Harbour.png"), ("a text", f"{HOME}/Documents/Exhibition.md"), ("a link", "https://cachyos.org")):
+        start(vm, f"kde-open '{target}'")
+        see(vm, f"{what} opened from a KDE app")
+        close_all(vm)
+
+    vm.key("super+b", 0.6)
+    see(vm, "the bar and its tray")
+    vm.key("escape")
+    vm.text("tray.txt", vm.me("busctl --user list --no-legend | grep -i -e statusnotifier -e tray; ps -eo args | grep -i -e tray -e indicator | grep -v grep", check=False))
+    vm.text("apps.log", vm.run("cat /tmp/apps.log", check=False))
+    vm.well("after the apps")
+
+
+def flathub(vm):
+    ready(vm, "steam flatpak xdg-desktop-portal-gtk")
+    vm.run("/usr/lib/nova/nova-apps-apply setup", 180, check=False)
+    vm.run("flatpak install -y --noninteractive --system flathub com.google.Chrome com.discordapp.Discord com.spotify.Client com.visualstudio.code", 900)
+    vm.text("flatpak.txt", vm.run("flatpak list; df -h /", check=False))
+
+    vm.me("nova default browser firefox", check=False)
+    vm.text("browser before.txt", vm.me("nova default browser; nova default browser --installed", check=False))
+    start(vm, "com.google.Chrome.desktop")
+    see(vm, "chrome asks to be the default")
+    vm.key("enter", 6)
+    see(vm, "chrome for the first time")
+    said = vm.me("nova default browser; nova default browser --installed; cat ~/.config/mimeapps.list; echo; find ~/.var/app/com.google.Chrome/config -maxdepth 1 -type f | xargs tail -n +1", check=False)
+    vm.text("browser after.txt", said)
+    vm.check("Chrome, asked to be the default browser, is it", "" if vm.me("nova-cmd-default-browser", check=False).strip() == "com.google.Chrome.desktop" else said)
+    asks_for_a_file(vm, "chrome")
+    close_all(vm)
+    vm.me("nova-settings apps")
+    time.sleep(2)
+    see(vm, "default apps in settings")
+    close_all(vm)
+    one(vm, "chrome again", "com.google.Chrome.desktop https://cachyos.org")
+    start(vm, "com.discordapp.Discord.desktop", 120)
+    time.sleep(25)
+    see(vm, "discord")
+    close_all(vm)
+    start(vm, "com.spotify.Client.desktop", 120)
+    time.sleep(10)
+    see(vm, "spotify")
+    close_all(vm)
+    one(vm, "vs code", f"com.visualstudio.code.desktop {HOME}/Documents", "ctrl+o")
+    start(vm, "steam.desktop", 120)
+    for moment in range(6):
+        time.sleep(15)
+        see(vm, f"steam {moment}")
+    close_all(vm)
+    see(vm, "the bar and its tray")
+    vm.text("apps.log", vm.run("cat /tmp/apps.log", check=False))
+    vm.well("after the apps")

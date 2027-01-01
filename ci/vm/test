@@ -9,6 +9,8 @@
   plasma     beside KDE Plasma, which must not notice, then removed
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
+  apps       beside KDE: the apps CachyOS brings, and more from its repositories (apps.py)
+  flathub    beside KDE: the apps people get from Flathub, and Steam
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -16,6 +18,7 @@ Out come index.html, shots/ and texts/. Ends with 1 where something does not hol
 import sys
 import time
 
+import apps
 import computer
 import login
 import scenes
@@ -305,7 +308,8 @@ def pictures(vm):
 BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "update": (BARE, update), "login": (BARE, login.login), "pictures": (BARE, pictures)}
+         "update": (BARE, update), "login": (BARE, login.login), "pictures": (BARE, pictures),
+         "apps": ("kde", apps.apps), "flathub": ("kde", apps.flathub)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:
