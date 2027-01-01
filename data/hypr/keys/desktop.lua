@@ -21,7 +21,7 @@ nova.bind("SUPER + SHIFT + SPACE", "Show or hide the bar", "nova-toggle-bar", { 
 nova.bind("SUPER + comma", "Dismiss last notification", shell("notification-dismiss"), { id = "dismiss-notification" })
 nova.bind("SUPER + SHIFT + comma", "Dismiss all notifications", shell("notification-dismiss-all"), { id = "dismiss-all-notifications" })
 nova.bind("SUPER + ALT + comma", "Open last notification", shell("notification-open"), { id = "open-notification" })
-nova.bind("SUPER + SHIFT + ALT + comma", "Notification history", shell("notification-history"), { id = "notification-history" })
+nova.bind("SUPER + SHIFT + ALT + comma", "Notifications", shell("notification-history"), { id = "notification-history" })
 nova.bind("SUPER + CTRL + comma", "Do Not Disturb on or off", "nova-toggle-notification-silencing", { id = "do-not-disturb" })
 
 nova.bind("SUPER + CTRL + A", "Sound panel", shell("panel-audio"), { id = "sound-panel" })

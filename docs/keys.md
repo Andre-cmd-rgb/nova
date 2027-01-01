@@ -141,7 +141,7 @@ The rest of this page is made from Nova's own list of keys.
 | Super+, | Dismiss last notification |
 | Super+Shift+, | Dismiss all notifications |
 | Super+Alt+, | Open last notification |
-| Super+Shift+Alt+, | Notification history |
+| Super+Shift+Alt+, | Notifications |
 | Super+Ctrl+, | Do Not Disturb on or off |
 | Super+Ctrl+A | Sound panel |
 | Super+Ctrl+B | Bluetooth panel |
