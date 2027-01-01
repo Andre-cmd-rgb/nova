@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -25,7 +26,10 @@ jobs:
   area:
     if: startsWith(github.ref_name, 'n2/')
     runs-on: ubuntu-latest
-    container: { image: 'ghcr.io/andre-cmd-rgb/nova-ci:latest', options: --init --cap-add=SYS_NICE }
+    container:
+      image: ghcr.io/andre-cmd-rgb/nova-ci:latest
+      options: --init --cap-add=SYS_NICE
+      credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,7 +48,10 @@ jobs:
   build:
     if: ${{ !startsWith(github.ref_name, 'n2/') }}
     runs-on: ubuntu-latest
-    container: { image: 'ghcr.io/andre-cmd-rgb/nova-ci:latest', options: --init }
+    container:
+      image: ghcr.io/andre-cmd-rgb/nova-ci:latest
+      options: --init
+      credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,7 +61,10 @@ jobs:
   test:
     needs: build
     runs-on: ubuntu-latest
-    container: { image: 'ghcr.io/andre-cmd-rgb/nova-ci:latest', options: --init --cap-add=SYS_NICE }
+    container:
+      image: ghcr.io/andre-cmd-rgb/nova-ci:latest
+      options: --init --cap-add=SYS_NICE
+      credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
     timeout-minutes: 20
     strategy:
       fail-fast: false
