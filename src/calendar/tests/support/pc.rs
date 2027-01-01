@@ -235,7 +235,7 @@ impl Pc {
             &["add"],
             Some(&request(&[
                 ("type", "caldav"),
-                ("url", &server.url()),
+                ("url", &server.fake.url()),
                 ("user", &server.user),
                 ("password", &server.password),
             ])),

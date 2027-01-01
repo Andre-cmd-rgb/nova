@@ -940,9 +940,8 @@ fn google_oauth_for_an_installed_app_a_token_renewed_one_taken_back() {
 
 #[test]
 fn a_change_made_on_the_phone_as_the_sync_writes_is_not_written_over() {
-    // What If-Match is for. The phone
-    // saves its change after the sync has listed the server and before its
-    // PUT arrives, so the PUT meets an ETag that has moved.
+    // What If-Match is for: the phone saves its change after the sync has
+    // listed the server and before its PUT arrives.
     let pc = Pc::new("race");
     let server = Server::new();
     server.fake.add_calendar("home", "Home", &["VEVENT", "VTODO"], "#FF2968FF");
