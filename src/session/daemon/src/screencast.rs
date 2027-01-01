@@ -178,7 +178,10 @@ fn pass_on(answer: Deferred, said: Answer) {
 }
 
 fn succeeded(said: &Answer) -> bool {
-    let code = said.as_ref().ok().and_then(|values| values.first()?.as_u64());
+    let code = said
+        .as_ref()
+        .ok()
+        .and_then(|values| values.first()?.as_u64());
     code == Some(SUCCESS.into())
 }
 
@@ -204,7 +207,9 @@ fn nodes(results: &Value) -> Vec<u64> {
 /// from the data it gives for the next time. <windows> gives the addresses of
 /// a class's.
 fn restored(results: &Value, windows: &dyn Fn(&str) -> Vec<String>) -> String {
-    let data = results.get("restore_data").and_then(|d| d.as_list()?.get(2));
+    let data = results
+        .get("restore_data")
+        .and_then(|d| d.as_list()?.get(2));
     let said = |key: &str| data?.get(key)?.as_str().filter(|s| !s.is_empty());
     if let Some(class) = said("windowClass") {
         return match &windows(class)[..] {
@@ -252,9 +257,12 @@ impl Front {
             }
         };
         let forever = Some(FOREVER);
-        let sent = self.bus.call_async(XDPH, PATH, CAST, member, args, forever, heard);
-        if let (Err(e), Some(then)) = (sent, then.take()) {
-            self.events.borrow_mut().push_back(then(Err(e)));
+        let sent = self
+            .bus
+            .call_async(XDPH, PATH, CAST, member, args, forever, heard);
+        if let Err(e) = sent {
+            let event = then.take().map(|then| then(Err(e)));
+            self.events.borrow_mut().extend(event);
         }
     }
 
@@ -652,7 +660,10 @@ impl Front {
                 entry: of("entry").to_owned(),
                 caller: caller.to_owned(),
                 what: of("what").to_owned(),
-                nodes: nodes.iter().filter_map(|n| Some(n.as_f64()? as u64)).collect(),
+                nodes: nodes
+                    .iter()
+                    .filter_map(|n| Some(n.as_f64()? as u64))
+                    .collect(),
                 _session: self.session(session, caller).ok(),
             };
             self.shares.insert(session.to_owned(), share);
@@ -673,7 +684,9 @@ impl Share {
     }
 
     fn kind(&self) -> &str {
-        self.what.split_once(':').map_or("picture", |(kind, _)| kind)
+        self.what
+            .split_once(':')
+            .map_or("picture", |(kind, _)| kind)
     }
 }
 
@@ -1008,7 +1021,10 @@ mod tests {
         // No app asks: the card is for nobody Nova knows.
         assert!(recorder.ours("Asking", &[Value::Uint32(0)]).is_err());
 
-        let wishes = vec![("types", Value::Uint32(2)), ("persist_mode", Value::Uint32(2))];
+        let wishes = vec![
+            ("types", Value::Uint32(2)),
+            ("persist_mode", Value::Uint32(2)),
+        ];
         recorder.wants("one", wishes);
         xdph.was_told("SelectSources one");
         meeting.wants("two", vec![("types", Value::Uint32(1))]);
@@ -1023,7 +1039,11 @@ mod tests {
         let asking = || recorder.ours("Asking", &[Value::Uint32(0)]).unwrap();
         assert_eq!(asking(), told("Recorder", 2, true, false));
         // The second waits until the first has its answer.
-        assert!(!xdph.said.lock().unwrap().contains(&"SelectSources two".into()));
+        assert!(!xdph
+            .said
+            .lock()
+            .unwrap()
+            .contains(&"SelectSources two".into()));
         xdph.answers(0);
         recorder.hears("SelectSources one 0");
         xdph.was_told("SelectSources two");
@@ -1179,7 +1199,9 @@ mod tests {
         let file = setup.ctx.runtime.join(LISTING);
         fs::write(&file, format!("[{}]", left.join(","))).unwrap();
         setup.portal();
-        wait_until("the app that left to go", || !setup.listing().contains("gone"));
+        wait_until("the app that left to go", || {
+            !setup.listing().contains("gone")
+        });
         setup.lists("DP-1");
         recorder.close("session", "one");
         xdph.was_told("Close one");

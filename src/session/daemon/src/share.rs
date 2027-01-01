@@ -336,7 +336,11 @@ fn choose(
             return Said::No;
         };
         let again = values.get("again").is_some_and(|v| v == "true");
-        let Some(choice) = ask.choices.iter().find(|c| values.get("choice") == Some(&c.id)) else {
+        let Some(choice) = ask
+            .choices
+            .iter()
+            .find(|c| values.get("choice") == Some(&c.id))
+        else {
             return Said::Nothing;
         };
         if choice.id != "region" {
