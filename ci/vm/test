@@ -12,7 +12,7 @@
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
   apps       beside KDE: the apps CachyOS brings, and more from its repositories (apps.py)
-  flathub    beside KDE: the apps people get from Flathub, and Steam
+  flathub    the apps people get from Flathub, and Steam (apps.py)
   accidents  on a computer in use: the plug pulled in the middle of the installer and
              of an update, a full disk, a shell that cannot start, and back to a snapshot
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
@@ -556,7 +556,7 @@ BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
          "gnome": (BARE, gnome), "both": ("kde", in_turn.both), "apps": ("kde", apps.apps),
-         "flathub": ("kde", apps.flathub), "update": (BARE, update), "login": (BARE, login.login),
+         "flathub": (BARE, apps.flathub), "update": (BARE, update), "login": (BARE, login.login),
          "accidents": (BARE, accidents), "pictures": (BARE, pictures)}
 
 if __name__ == "__main__":

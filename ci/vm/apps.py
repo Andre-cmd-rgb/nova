@@ -1,7 +1,7 @@
-"""Other people's apps in Nova, beside KDE: the ones CachyOS brings with it, and
-the ones most people get next. Each is opened as the menu opens it, pictured,
-and asked for a file; what every kind of file and link opens in; an open app in
-the next theme; what an app says of itself in the bar."""
+"""Other people's apps in Nova: beside KDE the ones CachyOS brings with it, and on
+a computer with Nova alone the ones most people get next. Each is opened as the
+menu opens it, pictured, and asked for a file; what every kind of file and link
+opens in; an open app in the next theme; what an app says of itself in the bar."""
 import json
 import shlex
 import time
@@ -131,7 +131,9 @@ def one(vm, name, command, keys=None, then=(), welcome=False):
     close_all(vm)
 
 
-def ready(vm, packages, in_plasma=lambda vm: None):
+def ready(vm, packages, in_plasma=None):
+    """In Nova, with the packages and the files: beside KDE with something to do
+    in that first, else on a computer that had no desktop."""
     vm.run("pacman -Syu --noconfirm --needed " + packages, 900)
     vm.install(picture=False)
     vm.run("timedatectl set-ntp false; date -s 10:24")
@@ -142,13 +144,14 @@ def ready(vm, packages, in_plasma=lambda vm: None):
     vm.run(FILES, 120)
     vm.reboot()
     vm.run(scenes.BATTERY + "; date -s 10:24", check=False)
-    # KDE once, as on any such computer; its login screen has no choice to remember before.
-    vm.log_in("plasma")
-    time.sleep(5)
-    vm.still(20)
-    in_plasma(vm)
-    vm.choose("nova")
-    vm.log_out("busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout")
+    if in_plasma:
+        # KDE once, as on any such computer; its login screen has no choice to remember before.
+        vm.log_in("plasma")
+        time.sleep(5)
+        vm.still(20)
+        in_plasma(vm)
+        vm.choose("nova")
+        vm.log_out("busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout")
     vm.log_in()
     time.sleep(3)
     see(vm, "first login")
@@ -224,7 +227,8 @@ def apps(vm):
 
 
 def flathub(vm):
-    ready(vm, "steam flatpak xdg-desktop-portal-gtk")
+    ready(vm, "firefox steam lib32-vulkan-virtio flatpak cachy-update cachyos-hello")
+    vm.check("nothing of CachyOS's starts that Nova does itself", "\n".join(sorted(theirs(vm)[0])))
     vm.run("/usr/lib/nova/nova-apps-apply setup", 180, check=False)
     vm.run("flatpak install -y --noninteractive --system flathub com.google.Chrome com.discordapp.Discord com.spotify.Client com.visualstudio.code", 900)
     vm.text("flatpak.txt", vm.run("flatpak list; df -h /", check=False))
