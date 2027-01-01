@@ -5,7 +5,9 @@
 # system's own entry of the same kernel. Run through pkexec
 # (org.nova.leave-snapshot), without arguments.
 set -euo pipefail
-export PATH=/usr/bin LC_ALL=C
+export PATH=/usr/bin
+export LC_ALL=C
+umask 022
 
 if (($# != 0)); then
   echo "Usage: nova-leave-snapshot" >&2
