@@ -7,11 +7,11 @@ import "plugins/panels/clock/Model.js" as Clock
 import "plugins/file-picker/FilePickerModel.js" as Files
 import "plugins/settings"
 
-// The clock's hours and date, as Settings → Date & Time sets them: the bar
+// The clock's hours and date, as Settings → Date & time sets them: the bar
 // clock's format (ClockFormat.js) on 24 or 12 hours, with or without the
 // date, the hours kept for a format without any, and the bar clock's label
 // (its Model.label) in what the page's switch wrote. The right click's walk
-// keeps to the hours; the calendar, Night Light's and Do Not Disturb's
+// keeps to the hours; the calendar, Night light's and Do Not Disturb's
 // hours, Battery's and Screen Time's charts and the file picker take theirs
 // from the same clock. clock-panel-test has the widget itself follow it.
 ShellRoot {
@@ -111,7 +111,7 @@ ShellRoot {
     // properties would make its lists something else than arrays.
     const lights = nightLight.createObject(stage)
     lights.shell = { shellConfig: hidden, serviceFor: () => null }
-    check("and Night Light's hours with it", [lights.twentyFour, all(lights, item => item.times !== undefined && item.twentyFour !== undefined)[0].twentyFour],
+    check("and Night light's hours with it", [lights.twentyFour, all(lights, item => item.times !== undefined && item.twentyFour !== undefined)[0].twentyFour],
       [false, false])
 
     check("a time of day and an hour alone, on each clock",
@@ -141,7 +141,7 @@ ShellRoot {
     check("and on 24 hours to 24, the ISO format among them",
       walk("dddd HH:mm", 24, 5), [["HH:mm", true], ["ddd d MMM HH:mm", true], ["d MMMM 'W'ww yyyy", true], ["yyyy-MM-dd HH:mm", true], ["dddd HH:mm", true]])
 
-    // Night Light's and Do Not Disturb's hours, and the file picker's times.
+    // Night light's and Do Not Disturb's hours, and the file picker's times.
     const line = hoursLine.createObject(stage, { from: "22:00", to: "07:00", twentyFour: false })
     const options = line.times("22:00")
     check("the hours to pick from show on the clock's hours, and are sent as a command takes them",

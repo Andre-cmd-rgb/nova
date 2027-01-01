@@ -93,7 +93,7 @@ ShellRoot {
       if (++step < steps.length) return Qt.callLater(write)
       const button = copies[0].children.find(child => child.click !== undefined)
       button.click(Qt.LeftButton)
-      same([button.tip, button.Accessible.name, fakeBar.ran], ["2 updates", "2 updates", "nova-settings updates"], "a click opens Settings' Software Update")
+      same([button.tip, button.Accessible.name, fakeBar.ran], ["2 updates", "2 updates", "nova-settings updates"], "a click opens Settings' Software update")
       service.read("{ half an ans")
       same(service.count, 0, "a file that is no answer counts none")
       finish()
