@@ -248,6 +248,15 @@ ShellRoot {
     check("sound: the switch at the top mutes everything", [speakers.audio.muted, microphone.audio.muted], [true, true])
     keys.activated(Qt.Key_Return)
     check("sound: and brings it all back", [speakers.audio.muted, microphone.audio.muted], [false, false])
+    microphone.audio.muted = true
+    keys.activated(Qt.Key_Return)
+    keys.activated(Qt.Key_Return)
+    check("sound: but not a microphone that was muted before", [speakers.audio.muted, microphone.audio.muted], [false, true])
+    microphone.audio.muted = false
+    speakers.audio.muted = true
+    check("sound: the switch is off once the output is muted, whatever the microphone", panel.audible, false)
+    keys.activated(Qt.Key_Return)
+    check("sound: and one press brings the sound back, the microphone as it was", [speakers.audio.muted, microphone.audio.muted], [false, false])
     panel.wheeled(120)
     check("sound: the wheel on the bar turns it up, and the screen says so", [Math.round(speakers.audio.volume * 100), JSON.parse(bar.summoned[0]).value], [55, 55])
   }
