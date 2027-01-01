@@ -124,10 +124,11 @@ check_portals() {
 }
 
 # Each of the two refuses to start, or warns, when a library it was built with
-# was replaced by another version.
+# was replaced by another version. Quickshell warns of CachyOS's newest Qt too,
+# which is no fault of this computer's: only one that an update mends is told.
 check_builds() {
   local said
-  if command -v quickshell >/dev/null && ! said=$(timeout 1 quickshell --private-check-compat 2>&1); then
+  if pacman -Qu quickshell &>/dev/null && ! said=$(timeout 1 quickshell --private-check-compat 2>&1); then
     said=$(sed -E 's/\x1b\[[0-9;]*m//g; s/^COMPATIBILITY WARNING: //; s/ without rebuilding.*/./' <<<"$said" | sed -n 1p)
     problem quickshell "The bar and the menus may crash" "$said An update brings the two together again." nova update run
   fi

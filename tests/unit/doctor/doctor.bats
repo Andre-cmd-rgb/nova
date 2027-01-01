@@ -170,6 +170,9 @@ expect() { # the line `only` should print
 
 @test "Quickshell or Hyprland built for another version of a library" {
   stub quickshell $'printf "\\e[33mCOMPATIBILITY WARNING: Quickshell was built against Qt 6.10.0 but the system has updated to Qt 6.11.0 without rebuilding the package.\\n"; exit 1'
+  stub pacman '[[ $* != "-Qu quickshell" ]]'
+  [ "$(only)" = "[]" ]
+  stub pacman ''
   expect "quickshell | The bar and the menus may crash | nova update run"
   doctor --json | jq -e '.problems[0].detail == "Quickshell was built against Qt 6.10.0 but the system has updated to Qt 6.11.0. An update brings the two together again."'
   stub quickshell ''
