@@ -94,6 +94,8 @@ def attempt(desk, group, scenario, seed):
     except Exception:
         trial.wrong.append("the test itself failed:\n" + traceback.format_exc())
     took = time.monotonic() - began
+    trial.notes += desk.late
+    desk.late = []
     known = [what for where, what in nova.KNOWN.items() if any(re.search(where, words, re.S) for words in trial.wrong)]
     if known:
         excused = [words for words in trial.wrong if re.search("|".join([*nova.KNOWN, nova.FOLLOWS]), words, re.S)]
@@ -101,7 +103,7 @@ def attempt(desk, group, scenario, seed):
         trial.wrong = [words for words in trial.wrong if words not in excused]
     print(f"{'FAIL' if trial.wrong else 'KNOWN' if known else 'ok  '} {about['name']} ({took:.0f} s{'; ' + numbers if numbers else ''})", flush=True)
     for words in trial.notes:
-        print("       " + words)
+        print("       " + words.replace("\n", "\n       "))
     for words in trial.wrong:
         print("     ✗ " + words.replace("\n", "\n       "), flush=True)
     if trial.wrong:

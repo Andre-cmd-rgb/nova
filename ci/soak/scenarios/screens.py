@@ -4,7 +4,7 @@ import time
 
 from desktop import heap, pss, wait
 
-from . import ONLY, SCALES, SIZES, cable_back, check_screens, close_all, magenta, one_screen, panels, plug, scenario, stripes, there, unplug, unplug_all
+from . import ONLY, SCALES, SIZES, cable_back, check_screens, close_all, in_time, magenta, one_screen, panels, plug, scenario, stripes, there, unplug, unplug_all
 
 # Quickshell's words for a screen gone before it had asked about it, and for
 # what a window says of its screen until it has the next one.
@@ -26,10 +26,7 @@ def plugging(desk, trial):
             check_screens(desk, trial)
             trial.picture(desk, f"after-{turn}")
             unplug(desk, "SOAK-LEFT")
-    # One slow answer may be the runner's, which draws four screens without a GPU.
-    slow = sorted(took, reverse=True)[:3]
-    trial.note(f"the slowest to open a panel as a screen came: {', '.join(f'{one:.1f}' for one in slow)} s")
-    trial.check(slow[1] < 2 and slow[0] < 5, f"the shell took {slow[0]:.1f} and {slow[1]:.1f} s to open a panel as a screen came")
+    in_time(trial, took, "to open a panel as a screen came")
     close_all(desk)
     check_screens(desk, trial)
 

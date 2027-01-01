@@ -12,6 +12,7 @@ import socket
 import stat
 import struct
 import subprocess
+import threading
 import time
 
 NAME = "ada"
@@ -129,13 +130,17 @@ def heap(pid, give_back=False):
     return {name: int(size) / 2**20 for name, size in re.findall(r"^soak (\w+) (\d+)", said, re.M)}
 
 
+def frames(said):
+    """A stack as gdb tells it, without what nobody reads."""
+    return [re.sub(r"0x[0-9a-f]{8,} in | \(\)", "", line)[:150] for line in said.splitlines() if re.match(r"#|Thread|Core was|Program term", line)]
+
+
 def crash(core):
     """Where a program was as it crashed, as far as its libraries say."""
     # A core has the first 15 letters of a name alone.
     found = [path for folder in ("/usr/bin", "/usr/lib/nova/bin", "/usr/lib/nova", "/usr/lib") for path in glob.glob(f"{folder}/{core.rpartition('.')[0]}*")]
     said = gdb("-ex", "bt 24", found[0] if found else "/usr/bin/quickshell", f"{CORES}/{core}")
-    frames = [re.sub(r"0x[0-9a-f]{8,} in | \(\)", "", line)[:150] for line in said.splitlines() if re.match(r"#|Core was|Program term", line)]
-    return "\n  ".join([f"crashed: {core}", *frames])
+    return "\n  ".join([f"crashed: {core}", *(line for line in frames(said) if not line.startswith("Thread"))])
 
 
 def made_of(pid):
@@ -194,6 +199,7 @@ class Desktop:
         self.signature = ""
         self.keyboard = Keyboard()
         self.stand_ins = []  # services.py's
+        self.late = []  # where the shell was as an answer was late
 
     # ------------------------------------------------------------ the login
 
@@ -313,9 +319,25 @@ class Desktop:
     def ipc(self, *args, timeout=10):
         """The shell's answer, and in .took how long it took; None for none."""
         began = time.monotonic()
+        late = threading.Timer(1.7, self.look_why, args)
+        late.start()
         done = self.person("nova-shell", *args, timeout=timeout, env={"NOVA_SHELL_IPC_TIMEOUT": f"{timeout}s"})
         self.took = time.monotonic() - began
+        late.cancel()
+        late.join()
         return done.stdout.strip() if done.returncode == 0 else None
+
+    def look_why(self, *args):
+        """Where the shell and the compositor are while an answer is late, and
+        how starved the computer is, in .late."""
+        if len(self.late) > 3 or not self.shell():
+            return
+        pressure = "; ".join(f"{name} {read(f'/proc/pressure/{name}').partition(' total')[0]}" for name in ("cpu", "io"))
+        shell = gdb("-p", self.shell(), "-ex", "thread apply all bt 24")
+        # The thread that answers, and those that draw.
+        threads = [thread for thread in re.split(r"\n(?=Thread )", shell) if re.match(r"Thread (1 |.*QSG)", thread)]
+        self.late.append("\n  ".join([f"late: {' '.join(args)[:80]}, with {pressure}; the shell was in", *frames("\n".join(threads)),
+                                      "and Hyprland in", *frames(gdb("-p", self.hyprland, "-ex", "bt 16"))]))
 
     def hypr(self, request):
         """What the compositor answers on its socket."""

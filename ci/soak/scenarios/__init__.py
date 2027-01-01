@@ -157,6 +157,14 @@ def open_each(desk, trial=None):
         desk.ipc("shell", "hide", plugin)
 
 
+def in_time(trial, took, what):
+    """One answer of over 2 s, seen four times in some twenty thousand, may be
+    the runner's: where the shell was meanwhile is in the notes (Desktop.ipc)."""
+    slow = sorted(took, reverse=True)[:3]
+    trial.note(f"the slowest {what}: {', '.join(f'{one:.1f}' for one in slow)} s")
+    trial.check(slow[1] < 2 and slow[0] < 5, f"the shell took {slow[0]:.1f} and {slow[1]:.1f} s {what}")
+
+
 def close_all(desk):
     for plugin in sorted({plugin for plugin, _ in panels()}):
         desk.ipc("shell", "hide", plugin)
