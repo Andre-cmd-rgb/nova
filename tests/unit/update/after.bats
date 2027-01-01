@@ -152,3 +152,7 @@ ended() { # phase back
   after
   [ "$(calls 'Log out to finish the update')" -eq 1 ]
 }
+
+@test "a session that ends while it runs is no failure of it" {
+  grep -qx 'SuccessExitStatus=SIGTERM' "$REPO_ROOT/src/update/units/nova-update-after.service"
+}
