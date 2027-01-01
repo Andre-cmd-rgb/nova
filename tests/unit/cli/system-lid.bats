@@ -87,6 +87,12 @@ nova-system-sleep" ]
   fails grep -qx nova-system-sleep "$CALLS"
 }
 
+@test "another desktop's hold on the keys and the lid, KDE's in the background, keeps no shut laptop awake" {
+  echo '{"data":[[["handle-lid-switch","Nova","","block",1000,1],["handle-power-key:handle-suspend-key:handle-hibernate-key:handle-lid-switch","PowerDevil","KDE handles power events","block",1000,2]]]}' >"$SCRATCH/inhibitors"
+  nova-system-lid shut
+  [ "$(tail -n 1 "$CALLS")" = nova-system-sleep ]
+}
+
 @test "a sleep that is refused leaves the panel dark, not lit in a bag" {
   stub nova-system-sleep 'exit 1'
   nova-system-lid shut
