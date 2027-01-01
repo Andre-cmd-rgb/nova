@@ -2,7 +2,8 @@
 # qml-smoke: open each of Nova's windows, go through its pages, and fail on
 # any QML warning or error, which qmllint cannot see: a property that shadows
 # one of Item's, a singleton of the wrong type, a binding to undefined. And on
-# what keys alone cannot use (tests/qml/lib/KeysWalk.qml) or not leave.
+# what keys alone cannot use (tests/qml/lib/KeysWalk.qml) or not leave, and on
+# words that do not read on what is behind them (tests/qml/lib/Contrast.qml).
 #
 #   tools/qml-smoke --root <dir> [--shots <dir>] [--look <look>]... [<window>...]
 #
@@ -79,6 +80,7 @@ ShellRoot {
   // The rows that the arrows go through; the calculator's keys, which are
   // typed; and a month's day numbers: D, W and the arrows do as much.
   KeysWalk { id: keys; others: ["SidebarRow", "AppTile", "AppRow", "Key", "DayNumber"] }
+  Contrast { id: contrast }
 
   function names() {
     var all = (window.pages || []).map(p => typeof p === "string" ? p : p.id)
@@ -113,7 +115,7 @@ ShellRoot {
       }
       target.grabToImage(function (result) {
         result.saveToFile(Quickshell.env("SMOKE_OUT") + "-" + (harness.pages[harness.index] || "window") + ".png")
-        keys.walk(target).forEach(said => console.warn("qml-smoke: " + (harness.pages[harness.index] || "the window") + ": " + said))
+        contrast.faint(target, surface.color).concat(keys.walk(target)).forEach(said => console.warn("qml-smoke: " + (harness.pages[harness.index] || "the window") + ": " + said))
         harness.index++
         if (harness.index < harness.pages.length) {
           var next = harness.pages[harness.index]
