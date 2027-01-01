@@ -28,6 +28,8 @@ BarWidget {
     hasContent: widget.title !== ""
     tip: words.truncated ? widget.title : ""
 
+    Accessible.name: widget.title
+
     onClicked: which => {
       if (which === Qt.LeftButton) widget.window?.activate()
       else if (which === Qt.MiddleButton) widget.window?.close()

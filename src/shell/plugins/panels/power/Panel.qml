@@ -139,6 +139,7 @@ Panel {
     glyph: power.percentShown ? power.percent + " " + power.glyph : power.glyph
     slot: Style.bar.iconSlot * (power.percentShown ? 2 : 1)
     onClicked: which => which === Qt.RightButton ? power.togglePercentage() : power.toggle()
+    Accessible.name: "Battery, " + power.percent
   }
 
   // ---------------------------------------------------------------- the menu

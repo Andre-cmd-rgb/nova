@@ -53,6 +53,7 @@ BarWidget {
     Accessible.role: Accessible.CheckBox
     Accessible.name: name
     Accessible.checked: on
+    Accessible.onToggleAction: click(Qt.LeftButton)
 
     Behavior on x {
       NumberAnimation { duration: Style.motion.quick; easing.type: Easing.OutCubic }
