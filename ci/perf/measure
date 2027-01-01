@@ -29,55 +29,22 @@ import traceback
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import report  # noqa: E402
-from computer import Computer  # noqa: E402
+from computer import WINDOWS, Computer  # noqa: E402
 from tracing import Trace  # noqa: E402
 
 OPENINGS = 200
-
-# What a person opens: how, and what Hyprland says once its first frame is there.
-PANEL = "^openlayer>>nova-keyboard-panel$"
-WINDOWS = {
-    "menu": ("super+space", "^openlayer>>nova-menu$"),
-    "apps": ("super+alt+space", "^openlayer>>nova-menu$"),
-    "system menu": ("super+escape", "^openlayer>>nova-menu$"),
-    "emoji": ("super+ctrl+e", "^openlayer>>nova-emojis$"),
-    "sound": ("super+ctrl+a", PANEL),
-    "bluetooth": ("super+ctrl+b", PANEL),
-    "network": ("super+ctrl+w", PANEL),
-    "power": ("super+ctrl+p", PANEL),
-    "display": ("super+ctrl+d", PANEL),
-    "weather": ("super+ctrl+alt+w", PANEL),
-    "calendar card": ("super+ctrl+alt+d", PANEL),
-    "settings": ("nova-settings", "^openwindow>>.*,Settings$"),
-}
-
-
-def opened(computer, name):
-    """Opens a window and closes it again; gives the milliseconds from the key to its first frame."""
-    how, event = WINDOWS[name]
-    if "+" in how:
-        since = computer.keyboard.press(how)
-    else:
-        since = computer.run(how)
-    took = computer.wait(event, since) - since
-    time.sleep(0.25)
-    closing = computer.keyboard.press("escape" if name != "settings" else "super+w")
-    computer.wait("^closewindow>>" if name == "settings" else event.replace("open", "close"), closing)
-    time.sleep(0.05)
-    return took * 1000
-
 
 def hands(computer, found, _):
     computer.settle()
     found["memory"] = {"start": computer.memory()}
     first, again = {}, collections.defaultdict(list)
     for name in WINDOWS:
-        first[name] = opened(computer, name)
+        first[name] = computer.open(name)
     time.sleep(3)
     found["memory"]["opened"] = computer.memory()
     for number in range(OPENINGS - len(WINDOWS)):
         name = list(WINDOWS)[number % len(WINDOWS)]
-        again[name].append(opened(computer, name))
+        again[name].append(computer.open(name))
     time.sleep(3)
     found["memory"]["after"] = computer.memory()
     found["open"] = {name: {"first": first[name], "again": statistics.median(again[name])} for name in WINDOWS}
@@ -96,6 +63,7 @@ def hands(computer, found, _):
 def still(computer, found, seconds):
     """What a computer does by itself for <seconds>."""
     spent = computer.processor_time()
+    who = computer.names()
     trace = Trace(computer)
     trace.start()
     buses = [computer.bus(bus) for bus in ("user", "system")]
@@ -103,7 +71,7 @@ def still(computer, found, seconds):
     trace.stop()
     messages = [message for bus in buses for message in bus()]
     now = computer.processor_time()
-    who = computer.names()
+    who |= computer.names()
     wakes = collections.defaultdict(list)
     for wake in trace.wakes:
         wakes[who.get(wake.thread, ("gone", False)), wake.name, wake.by].append(wake.at)
