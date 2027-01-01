@@ -78,14 +78,15 @@ function setHidden(config, id, hidden) {
   return true
 }
 
-// Fills in what the verbs count on: the layout's three lists, and a list of
-// plugins.
+// Fills in what the verbs count on: the layout's three lists, a list of
+// plugins, and one of those switched off or none.
 function shape(config) {
   if (!isObject(config.bar)) config.bar = {}
   if (!isObject(config.bar.layout)) config.bar.layout = {}
   for (const section of SECTIONS)
     if (!Array.isArray(config.bar.layout[section])) config.bar.layout[section] = []
   if (!Array.isArray(config.plugins)) config.plugins = []
+  if (!Array.isArray(config.disabledPlugins)) delete config.disabledPlugins
 }
 
 // A section's place by number, { section, index } or { error }.
