@@ -368,6 +368,8 @@ ShellRoot {
     keys.stepped(0, 1)
     keys.activated(Qt.Key_Return)
     check("music: Return on another player takes it", mediaService.activePlayer.identity, "Mozilla Firefox")
+    mediaService.activePlayer = null
+    check("music: the menu stays where it is as the player goes", [panel.visible, panel.implicitWidth > 0], [true, true])
     mediaService.activePlayer = mediaService.first
   }
 

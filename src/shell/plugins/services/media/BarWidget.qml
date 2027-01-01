@@ -22,8 +22,9 @@ Panel {
   readonly property bool playing: !!player && player.isPlaying
   readonly property string title: Media.line(player?.trackTitle)
   readonly property string artist: Media.line(player?.trackArtist)
-  // Shown for a track with a title or an artist.
-  readonly property bool shown: title !== "" || artist !== ""
+  // Shown for a track with a title or an artist, and while its menu is open:
+  // a player that goes, or is between two tracks, does not take it along.
+  readonly property bool shown: title !== "" || artist !== "" || opened
   // The bar shows a tooltip only while its widget says the pointer is on it.
   readonly property bool pointedAt: visible && pointer.containsMouse
   // Its screen shows a window fullscreen, with the bar faded away under it. A
@@ -137,7 +138,7 @@ Panel {
     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
     cursorShape: widget.player ? Qt.PointingHandCursor : Qt.ArrowCursor
 
-    onEntered: if (widget.bar) widget.bar.tip.ask(widget, widget.shown ? widget.title + (widget.artist ? " — " + widget.artist : "") : "")
+    onEntered: if (widget.bar) widget.bar.tip.ask(widget, [widget.title, widget.artist].filter(Boolean).join(" — "))
     onExited: if (widget.bar) widget.bar.tip.withdraw(widget)
     onClicked: function(mouse) {
       if (widget.bar) widget.bar.tip.withdraw(widget)
@@ -269,7 +270,8 @@ Panel {
   // The track's cover, or a note where it has none, shown from a copy of what
   // the player names (Commons/Pictures.qml), which may be a pipe, or an https
   // address (Spotify's). A player may write each cover to one file, so the
-  // copies go by track.
+  // copies go by track. Asked for only while the menu shows it: nobody fetches
+  // a cover a track for a menu that is closed.
   component Cover: BorderSurface {
     width: Style.space(64)
     height: width
@@ -282,7 +284,7 @@ Panel {
       anchors.fill: parent
       anchors.margins: Style.space(2)
       visible: status === Image.Ready
-      source: Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId,
+      source: !card.visible ? "" : Pictures.safe(widget.player?.trackArtUrl, widget.player?.uniqueId,
         { web: true, room: Math.max(width, height) * Screen.devicePixelRatio })
       sourceSize: Qt.size(width, height)
       fillMode: Image.PreserveAspectCrop
