@@ -104,8 +104,8 @@ function format(r) {
 }
 
 // What a command is told of <r>, or null off every screen: its size in
-// pixels, those of the finest screen it is on; the screen it is on and where,
-// in <logical> pixels, "" for the whole of it; and its <parts>, one a screen,
+// pixels, those of the finest screen it is on; the screen most of it is on and
+// where, in <logical> pixels, "" for the whole of it; and its <parts>, one a screen,
 // each its still, where it is in that, how much wider and higher it is made,
 // and where in the picture it goes.
 function target(r, screens) {
@@ -124,12 +124,13 @@ function target(r, screens) {
     const p = pixels(r, s), to = placed(clip(r, s))
     return [s.still, p.x, p.y, p.w, p.h, to.w / p.w, to.h / p.h, to.x - all.x, to.y - all.y]
   }).filter(part => part[5] > 0 && part[6] > 0)
-  const one = pixels(r, on[0]), whole = pixels(on[0], on[0])
+  const seen = s => clip(r, s).w * clip(r, s).h
+  const most = on.reduce((a, b) => seen(b) > seen(a) ? b : a)
   return {
     w: all.w,
     h: all.h,
-    screen: on[0].name,
-    logical: same(one, whole) ? "" : format(clip(r, on[0])),
+    screen: most.name,
+    logical: same(pixels(r, most), pixels(most, most)) ? "" : format(clip(r, most)),
     parts: parts
   }
 }

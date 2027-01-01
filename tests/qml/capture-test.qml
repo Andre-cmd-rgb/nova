@@ -122,7 +122,7 @@ ShellRoot {
 
   // The parts of a region over two screens fill the picture, with no pixel
   // between them, whatever the two scales and wherever it is drawn.
-  function seams() {
+  function twoScreens() {
     const wrong = []
     for (const [left, right] of [[1.25, 1.6], [1.6, 1.25], [1, 1.5], [2, 1.3333333]]) {
       const screens = [{ name: "a", x: 0, y: 0, w: 1600, h: 900, ratio: left, still: 0 }, { name: "b", x: 1600, y: 0, w: 1600, h: 900, ratio: right, still: 1 }]
@@ -134,10 +134,13 @@ ShellRoot {
       }
     }
     same(wrong, [], "a region over two screens has no seam, at any two scales")
+    const two = [{ name: "a", x: 0, y: 0, w: 800, h: 600, ratio: 1, still: 0 }, { name: "b", x: 800, y: 0, w: 800, h: 600, ratio: 1, still: 1 }]
+    const window = Pick.target({ x: 780, y: 50, w: 400, h: 300 }, two)
+    same([window.screen, window.logical], ["b", "800,50 380x300"], "a window over two screens is recorded on the one most of it is on")
   }
 
   function begin() {
-    seams()
+    twoScreens()
     // Nova's commands as they are installed; the shell's own answers, the
     // clipboard and the other commands write down what they are given.
     run(`bin=\${PATH%%:*}; real=\$(cd "${Quickshell.env("TEST_PLUGINS")}/../../../../lib/nova/bin" && pwd)
