@@ -41,6 +41,29 @@ def close_all(vm):
         vm.wait(f"test \"$(/run/vm/as 'hyprctl -j clients | jq \"map(select(.mapped)) | length\"')\" -lt {before}", 10, "a window to close")
 
 
+def pastes(vm):
+    """What the clipboard and the emoji picker give the terminal they were opened over."""
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.still()
+    vm.type("cat >~/pasted\n")
+    vm.me("{ printf 'what was copied' | wl-copy; printf 'what was selected' | wl-copy --primary; } >/dev/null 2>&1")
+    vm.press("Clipboard history", 0.5)
+    vm.shot("clipboard history over a terminal")
+    vm.key("enter", 1)
+    vm.press("Emoji", 0.5)
+    vm.type("grinning cat")
+    vm.shot("emoji over a terminal")
+    vm.key("enter", 2)
+    vm.shot("pasted into a terminal")
+    vm.key("enter"); vm.key("ctrl+d", 0.5)
+    got = vm.run(f"cat /home/{USER}/pasted; rm /home/{USER}/pasted")
+    vm.check("the clipboard and the emoji picker paste into a terminal", "" if got.strip() == "what was copied😺" else f"it was given {got!r}")
+    kept = vm.me("wl-paste -n", check=False)
+    vm.check("an emoji leaves the clipboard as it was", "" if kept == "what was copied" else f"it holds {kept!r}")
+    close_all(vm)
+
+
 def tour(vm):
     vm.install()
     vm.reboot()
@@ -84,6 +107,7 @@ def tour(vm):
     vm.press("Search keyboard shortcuts", 0.5)
     vm.shows("keyboard shortcuts", empty)
     vm.key("escape")
+    pastes(vm)
 
     pages = vm.run("cd /usr/share/nova/shell/plugins/settings; jq -r '(.pages? // .)[].id' pages.json 2>/dev/null || sed -n 's/^PAGES=\"\\(.*\\)\"/\\1/p' /usr/lib/nova/bin/nova-settings")
     for page in pages.split():

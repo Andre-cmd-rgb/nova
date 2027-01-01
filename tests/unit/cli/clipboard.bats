@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
-# What the clipboard picker does with an entry: it is pasted, copied or opened.
-# wl-copy, the editor and the browser are stubs that write down what they are
-# given.
+# What the clipboard picker does with an entry: it is pasted, copied or opened;
+# and the emoji picker, which pastes. wl-copy, Hyprland, the editor and the
+# browser are stubs that write down what they are given.
 
 load ../test_helper
 
@@ -11,7 +11,8 @@ setup() {
   export HOME=$SCRATCH/home CALLS=$SCRATCH/calls
   mkdir -p "$SCRATCH/bin" "$HOME"
   stub wl-copy 'printf "wl-copy %s<%s>\n" "$*" "$(cat; echo .)" >>"$CALLS"'
-  stub wtype 'printf "wtype %s\n" "$*" >>"$CALLS"'
+  stub hyprctl '[[ $1 == activewindow ]] && exec cat "${CALLS%/*}/window"; until [[ -s $CALLS ]]; do sleep 0.01; done; sed -E "s/.*mods = \"(.*)\", key = \"(.*)\", state = \"(.*)\".*/\1+\2 \3/" <<<"$2" >>"$CALLS"'
+  active 0xa
   stub nova-launch-editor 'printf "editor <%s>\n" "$(cat "$1")" >>"$CALLS"'
   stub nova-launch-browser 'printf "browser %s\n" "$@" >>"$CALLS"'
   export PATH="$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH"
@@ -25,6 +26,11 @@ stub() { # name body
   chmod +x "$SCRATCH/bin/$1"
 }
 
+# The window Hyprland says is active.
+active() { # address [tag]
+  printf '{"address": "%s", "tags": ["%s"]}' "$1" "${2:-}" >"$SCRATCH/window"
+}
+
 # The editor is not waited for.
 edited() { # times
   for ((i = 0; i < 100; i++)); do
@@ -36,7 +42,26 @@ edited() { # times
 
 @test "paste: the text is copied as it is, last newline and all, then pasted" {
   nova-clipboard-paste < <(printf 'two\n lines\n')
-  [ "$(<"$CALLS")" = $'wl-copy <two\n lines\n.>\nwtype -M shift -k Insert -m shift' ]
+  [ "$(<"$CALLS")" = $'wl-copy <two\n lines\n.>\nCTRL+V down\nCTRL+V up' ]
+}
+
+@test "paste: a terminal is given its own keys, which paste the clipboard and not what is selected" {
+  for tag in terminal 'terminal*'; do
+    active 0xa "$tag"
+    nova-clipboard-paste <<<"text"
+    [ "$(sed 1,2d "$CALLS")" = $'CTRL SHIFT+V down\nCTRL SHIFT+V up' ]
+    rm "$CALLS"
+  done
+}
+
+@test "paste: no key is pressed but in the window the picker was opened over" {
+  nova-clipboard-paste --into a <<<"text"
+  [ "$(sed 1,2d "$CALLS")" = $'CTRL+V down\nCTRL+V up' ]
+  rm "$CALLS"
+  nova-clipboard-paste --into b <<<"text"
+  echo '{}' >"$SCRATCH/window"
+  nova-clipboard-paste <<<"text"
+  [ "$(<"$CALLS")" = $'wl-copy <text\n.>\nwl-copy <text\n.>' ]
 }
 
 @test "paste: a picture or files are copied as their type, and --copy-only pastes nothing" {
@@ -48,10 +73,11 @@ edited() { # times
   [ "$status" -eq 2 ]
 }
 
-@test "paste: pasting into nothing is no error" {
-  stub wtype 'exit 1'
+@test "paste: with no Hyprland to paste with it is copied, and no error" {
+  stub hyprctl 'exit 1'
   run nova-clipboard-paste <<<"text"
   [ "$status" -eq 0 ]
+  [ "$(<"$CALLS")" = $'wl-copy <text\n.>' ]
 }
 
 @test "open: a line with a web address, or that is one, goes to the browser" {
@@ -101,13 +127,13 @@ holds() { # type...
   printf '%s\n' "$@" >"$SCRATCH/types"
   stub wl-paste 'if [[ $* == *--list-types* ]]; then cat "${CALLS%/*}/types"; else echo "asked $*" >>"$CALLS.asked"; printf "kept %s" "${@: -1}"; fi'
   stub wl-copy 'printf "wl-copy %s<%s>\n" "$*" "$(cat; echo .)" >>"$CALLS"; if [[ $* == *--foreground* ]]; then exec sleep 60; fi'
-  stub wtype 'until [[ -s $CALLS ]]; do sleep 0.01; done; printf "wtype %s\n" "$*" >>"$CALLS"'
 }
 
 @test "emoji: it is pasted, and what was on the clipboard is there again" {
-  emoji=$'wl-copy --type text/plain --sensitive --foreground<😺.>\nwtype -M shift -k Insert -m shift'
+  emoji=$'wl-copy --type text/plain --sensitive --foreground<😺.>\nCTRL SHIFT+V down\nCTRL SHIFT+V up'
+  active 0xa 'terminal*'
   holds text/html text/plain UTF8_STRING
-  nova-menu-emoji-insert 😺
+  nova-menu-emoji-insert 😺 a
   [ "$(<"$CALLS")" = "$emoji"$'\nwl-copy --type text/plain<kept text/plain.>' ]
   rm "$CALLS"
   holds text/plain 'text/plain;charset=utf-8' text/uri-list
@@ -118,6 +144,12 @@ holds() { # type...
   nova-menu-emoji-insert 😺
   [ "$(<"$CALLS")" = "$emoji"$'\nwl-copy --type image/png<kept image/png.>' ]
   [ -z "$(ls "$XDG_RUNTIME_DIR")" ]
+}
+
+@test "emoji: no key is pressed but in the window the picker was opened over" {
+  holds text/plain
+  nova-menu-emoji-insert 😺 b
+  [ "$(grep -c '^CTRL' "$CALLS")" -eq 0 ]
 }
 
 @test "emoji: a password on the clipboard is neither read nor put back" {

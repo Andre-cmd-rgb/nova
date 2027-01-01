@@ -45,11 +45,18 @@ ShellRoot {
     check(all.length > 1800 && wrong.length === 0, "Nova's list finds an emoji by its name (" + wrong.map(pair => pair[0] + " → " + first(pair[0])).join("; ") + ")")
 
     picker.all = all
+    surface(picker).hyprland = { activeToplevel: { address: "a1" } }
     picker.open()
     waiter.when(() => grid() && grid().width > 0 && grid().count > 1000, "the picker opens", window)
   }
 
   Emojis.Emojis { id: picker }
+
+  // The window the picker is drawn in.
+  function surface(picker) {
+    for (let i = 0; i < picker.data.length; i++) if (picker.data[i] && picker.data[i].surfaceName !== undefined) return picker.data[i]
+    return null
+  }
 
   function grid() {
     const walk = object => {
@@ -89,8 +96,8 @@ ShellRoot {
     check(picker.cursor === 0, "and stop at the top")
     picker.search("cat")
     press(Qt.Key_Return)
-    waiter.when(() => calls() !== "", "Return puts it into the window", () => {
-      check(calls() === "nova-menu-emoji-insert 😺" && !picker.opened, "and the picker closes (" + calls() + ")")
+    waiter.when(() => calls() !== "", "Return puts it into the window it was opened over", () => {
+      check(calls() === "nova-menu-emoji-insert 😺 a1" && !picker.opened, "and the picker closes (" + calls() + ")")
       picker.open()
       check(picker.found[0] === "😺" && picker.found.length === picker.all.length, "the next time it is the first")
       console.log("DONE")

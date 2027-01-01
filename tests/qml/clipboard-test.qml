@@ -181,7 +181,22 @@ ShellRoot {
           paste(3, Qt.NoModifier, "nova-clipboard-paste image/png " + state + "clipboard-images/p.png", "Return pastes a picture", () =>
             paste(3, Qt.AltModifier, "nova-clipboard-open image " + state + "clipboard-images/p.png", "Alt+Return opens a picture", () =>
               paste(4, Qt.AltModifier, "nova-launch -- xdg-open " + home + "/photo.png", "Alt+Return opens a file", () =>
-                paste(4, Qt.NoModifier, "nova-clipboard-paste text/uri-list", "Return pastes it as a file", removes)))))))
+                paste(4, Qt.NoModifier, "nova-clipboard-paste text/uri-list", "Return pastes it as a file", over)))))))
+  }
+
+  // Another window comes up while the picker is open.
+  function over() {
+    const window = parts(object => object.surfaceName === "nova-clipboard")[0]
+    const before = calls().length
+    window.hyprland = { activeToplevel: { address: "a1" } }
+    clipboard.open()
+    window.hyprland = { activeToplevel: { address: "b2" } }
+    press(Qt.Key_Return, Qt.NoModifier)
+    waiter.when(() => calls().length > before, "a paste", () => {
+      check(calls()[before] === "nova-clipboard-paste --into a1", "a paste is for the window the picker was opened over (" + calls()[before] + ")")
+      window.hyprland = null
+      removes()
+    })
   }
 
   Process {

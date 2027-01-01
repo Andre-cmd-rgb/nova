@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # nova:summary=Type an emoji into the focused window
-# nova:args=<emoji>
+# nova:args=<emoji> [<window address>]
 # nova:hidden=true
 
 set -euo pipefail
@@ -23,14 +23,12 @@ if [[ -n $type ]]; then
   timeout 1 wl-paste --no-newline --type "$type" >"$was/copy" 2>/dev/null || type=''
 fi
 
-# wtype cannot type most emoji, so this pastes one. wl-copy holds it on the
-# clipboard while SHIFT + Insert pastes it, then lets go: in the foreground,
-# so that it can be stopped, and marked sensitive, so that clipboard history
-# leaves it out.
+# No key types an emoji, so it is pasted. wl-copy holds it on the clipboard
+# meanwhile, then lets go: in the foreground, so that it can be stopped, and
+# marked sensitive, so that clipboard history leaves it out.
 printf '%s' "$1" | wl-copy --type text/plain --sensitive --foreground &
 holder=$!
-sleep 0.15
-wtype -M shift -k Insert -m shift 2>/dev/null || true
+nova-clipboard-press "${2:-}" || true
 # A slow window has to have read it before the other is back.
 sleep 0.5
 kill "$holder" 2>/dev/null || true

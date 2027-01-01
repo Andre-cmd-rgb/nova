@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Ui
@@ -23,6 +24,11 @@ PanelWindow {
   property bool empty: false
   property string emptyGlyph: ""
   property string emptyText: ""
+  // The window it was opened over, by Hyprland's address, which what is picked
+  // goes to; "" where that is not known.
+  property string under: ""
+  property var hyprland: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
+  onOpenedChanged: if (opened) under = hyprland?.activeToplevel?.address ?? ""
   // A dialog over the card: while it asks, every key is its own.
   property Item dialog: null
 
