@@ -27,16 +27,16 @@ Column {
   property var zones: []
   property bool zonesRead: false
 
-  readonly property var clock: sections.clock || ({})
-  readonly property var barShown: (sections.bar || {}).shown || []
-  readonly property bool weatherShown: barShown.indexOf("nova.weather") >= 0
-  readonly property bool clockShown: barShown.indexOf("nova.clock") >= 0
-  readonly property bool hasClock: clock.format !== undefined
-  readonly property string format: clock.format || ClockFormat.DEFAULT
-  readonly property bool twentyFour: ClockFormat.twentyFourHour(format, clock.hours)
+  readonly property var barClock: sections.clock || ({})
+  readonly property var widgets: (sections.bar || {}).shown || []
+  readonly property bool weatherShown: widgets.indexOf("nova.weather") >= 0
+  readonly property bool clockShown: widgets.indexOf("nova.clock") >= 0
+  readonly property bool hasClock: barClock.format !== undefined
+  readonly property string format: barClock.format || ClockFormat.DEFAULT
+  readonly property bool twentyFour: ClockFormat.twentyFourHour(format, barClock.hours)
 
   function showClock(on) {
-    const shown = barShown.filter(id => id !== "nova.clock")
+    const shown = widgets.filter(id => id !== "nova.clock")
     run(["nova-bar", on ? "put" : "remove", "nova.clock"], { "/bar.shown": on ? shown.concat(["nova.clock"]) : shown })
   }
 
@@ -49,7 +49,7 @@ Column {
     setClock("hours", ClockFormat.keptHours(twentyFour))
     const next = ClockFormat.withTwentyFourHour(format, twentyFour)
     if (next !== format) setClock("format", next)
-    const other = clock.formatAlt || ""
+    const other = barClock.formatAlt || ""
     if (ClockFormat.hours(other) !== 0) setClock("formatAlt", ClockFormat.withTwentyFourHour(other, twentyFour))
   }
 
@@ -151,7 +151,7 @@ Column {
       visible: root.hasClock
       label: "Show the date"
       checked: ClockFormat.showsDate(root.format)
-      onClicked: root.setClock("format", ClockFormat.withDate(root.format, !checked, root.clock.hours))
+      onClicked: root.setClock("format", ClockFormat.withDate(root.format, !checked, root.barClock.hours))
     }
   }
 
