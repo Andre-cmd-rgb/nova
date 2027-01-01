@@ -149,6 +149,8 @@ fn kept_path(paths: &Paths, image: &Path) -> Result<PathBuf> {
 pub fn set(paths: &Paths, image: &Path) -> Result<()> {
     let theme = current_theme(paths)?;
     let image = kept_path(paths, image)?;
+    // One that cannot be read would leave the desktop with no picture.
+    thumbnails::sample(paths, &image)?;
     let one = fsutil::lock(&paths.runtime, "theme")?;
     let picks = by_theme(paths);
     fs::create_dir_all(&picks).context(picks.display())?;
@@ -190,13 +192,15 @@ fn position(paths: &Paths, images: &[PathBuf]) -> Option<usize> {
         .position(|i| fs::canonicalize(i).is_ok_and(|i| i == current))
 }
 
+/// The next one that can be read.
 pub fn next(paths: &Paths) -> Result<()> {
     let images = list(paths)?;
-    if images.is_empty() {
-        bail!("no backgrounds to switch between");
+    let after = position(paths, &images).map_or(0, |i| i + 1);
+    let mut next = images.iter().cycle().skip(after).take(images.len());
+    match next.find(|image| thumbnails::sample(paths, image).is_ok()) {
+        Some(image) => set(paths, image),
+        None => bail!("no backgrounds to switch between"),
     }
-    let next = position(paths, &images).map_or(0, |i| (i + 1) % images.len());
-    set(paths, &images[next])
 }
 
 /// Opens the background picker and applies the choice.

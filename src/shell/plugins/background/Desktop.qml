@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // One screen's background. A new picture fades in over the last.
@@ -106,7 +107,7 @@ PanelWindow {
     window: desktop
     shown: !remap.remapping
     ready: false
-    content: [desktop.shown, desktop.pixels]
+    content: [desktop.shown, desktop.pixels, ground.color]
     busy: desktop.fading
   }
 
@@ -116,6 +117,13 @@ PanelWindow {
   onPicturedChanged: pictured ? Qt.callLater(tell) : tell()
   function tell() {
     drawing.ready = pictured
+  }
+
+  // With no picture to be had, or under one seen through.
+  Rectangle {
+    id: ground
+    anchors.fill: parent
+    color: Commons.Color.background
   }
 
   component Picture: Image {

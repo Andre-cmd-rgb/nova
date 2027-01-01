@@ -202,7 +202,12 @@ ShellRoot {
       settled("the others' again", { "*": "c" }, () => {
         background.setOwn(screen, path("a"))
         ipc.set(path("b"))
-        settled("one chosen for all", { "*": "b" }, unplug)
+        settled("one chosen for all", { "*": "b" }, () => {
+          const before = String(background.picture)
+          ipc.set(path("b"))
+          check(String(background.picture) !== before, "the same file chosen again is read again: it may hold another picture")
+          settled("the same file", { "*": "b" }, unplug)
+        })
       })
     })
   }

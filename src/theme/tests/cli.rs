@@ -29,12 +29,14 @@ const STUBS: [(&str, &str); 8] = [
     ),
     // Writes to the --path it is given, without the options in brackets. The
     // tests' photos are PPMs behind a PNG's signature (`ppm`), handed on
-    // without it; an SVG is a flat grey; anything else goes as it is.
+    // without it; an SVG is a flat grey; a JPEG of theirs holds no picture;
+    // anything else goes as it is.
     (
         "vipsthumbnail",
         "image=$1\nwhile [ $# -gt 1 ]; do shift; done\nout=${1%%\\[*}\n\
          case $(head -c 8 \"$image\" | od -An -tx1 | tr -d ' \\n') in\n\
          89504e470d0a1a0a) tail -c +9 \"$image\" >\"$out\" ;;\n\
+         ffd8ff*) exit 1 ;;\n\
          *) if grep -q '<svg' \"$image\"; then\n\
          { printf 'P6\\n64 36\\n255\\n'; head -c 6912 /dev/zero | tr '\\0' '\\120'; } >\"$out\"\n\
          else cp \"$image\" \"$out\"; fi ;;\nesac",
@@ -126,6 +128,14 @@ impl Sandbox {
     fn set_background(&self, image: &Path) {
         self.ok(&["bg", "set", text(image)]);
         assert_eq!(self.background(), image);
+    }
+
+    /// Every file holds a picture from now on, whatever is in it.
+    fn all_pictures(&self) {
+        self.stub(
+            "vipsthumbnail",
+            "while [ $# -gt 1 ]; do shift; done\nprintf 'P6\\n1 1\\n255\\nabc' >\"${1%%\\[*}\"",
+        );
     }
 
     fn log(&self, stub: &str) -> String {
@@ -455,7 +465,10 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     let s = Sandbox::new();
     let [aurora, wave, nord, other] =
         ["nord+aurora", "nord+wave", "nord", "white"].map(|name| s.nova_wallpaper(name));
-    let (a, b) = (s.photo("a.jpg", jpeg("a")), s.photo("b.png", jpeg("b")));
+    let a = s.photo("a.jpg", ppm(PAPER, DEEP_BLUE));
+    // One that cannot be read is offered, as its name, and never shown.
+    let broken = s.photo("aa.jpg", jpeg("no picture"));
+    let b = s.photo("b.png", ppm(DUSK_PINK, DEEP_BLUE));
     s.photo("notes.txt", "no picture");
     // A file whose path would break the lines of the list.
     let odd = s.file("home/odd\tfolder/c.jpg", jpeg("c"));
@@ -464,7 +477,7 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
     symlink(&a, a.with_file_name("z.jpg")).unwrap();
     s.ok(&["set", "nord"]);
     let wordmark = s.theme("backgrounds/nova.svg");
-    let all = [&nord, &aurora, &wave, &wordmark, &other, &a, &b];
+    let all = [&nord, &aurora, &wave, &wordmark, &other, &a, &broken, &b];
     let listed = s.ok(&["bg", "list"]);
     assert_eq!(listed, all.map(|p| format!("{}\n", p.display())).concat());
 
@@ -475,7 +488,7 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
         .collect();
     assert_eq!(
         whose,
-        ["nova", "nova", "nova", "nova", "nova", "user", "user"]
+        ["nova", "nova", "nova", "nova", "nova", "user", "user", "user"]
     );
 
     for next in [&aurora, &wave, &wordmark, &other, &a, &b, &nord] {
@@ -492,6 +505,9 @@ fn the_themes_own_backgrounds_are_offered_first_and_the_users_last() {
         1,
         "not a picture Nova can show",
     );
+    // Every login would come up with no picture.
+    s.refuses(&["bg", "set", text(&broken)], 1, "cannot be read");
+    assert_eq!(s.background(), nord);
 }
 
 #[test]
@@ -740,13 +756,16 @@ fn by_daylight_the_adaptive_theme_is_light_by_day_and_dark_by_night() {
 #[test]
 fn the_adaptive_theme_keeps_its_own_colors_without_a_photo_it_can_read() {
     let s = Sandbox::new();
-    let broken = s.photo("broken.jpg", jpeg("no picture"));
+    let photo = s.photo("photo.png", ppm(DUSK_PINK, DEEP_BLUE));
     s.ok(&["set", "adaptive"]);
-    let out = s.run(&["bg", "set", text(&broken)]);
+    s.set_background(&photo);
+    assert_ne!(s.color("background"), ADAPTIVE_OWN);
+    fs::write(&photo, jpeg("no picture")).unwrap();
+    let out = s.run(&["set", "adaptive"]);
     assert!(out.status.success());
     assert!(said(&out).contains("keeps the colors it came with"));
     assert_eq!(s.color("background"), ADAPTIVE_OWN);
-    assert_eq!(s.background(), broken);
+    assert_eq!(s.background(), photo);
 
     // Its wordmark is drawn in its colors, so it is not read for them.
     let wordmark = s.theme("backgrounds/nova.svg");
@@ -825,7 +844,8 @@ fn the_lock_backdrop_follows_the_background_and_the_login_screen_takes_it() {
 
     // A picture that cannot be read takes the old one away with it, rather
     // than leave the lock showing another picture.
-    s.set_background(&s.photo("broken.jpg", jpeg("no picture")));
+    fs::write(&dusk, jpeg("no picture")).unwrap();
+    s.ok(&["refresh"]);
     assert!(!backdrop.exists());
     assert_eq!(greeter(), 5);
 }
@@ -835,6 +855,7 @@ fn the_lock_backdrop_follows_the_background_and_the_login_screen_takes_it() {
 #[test]
 fn adding_copies_pictures_into_the_wallpapers_folder_and_overwrites_nothing() {
     let s = Sandbox::new();
+    s.all_pictures();
     s.ok(&["set", "white"]);
     let folder = s.root.join("home/Pictures/Wallpapers");
     let sea = s.file("home/Downloads/sea.jpg", jpeg("the sea"));
@@ -863,6 +884,7 @@ fn adding_copies_pictures_into_the_wallpapers_folder_and_overwrites_nothing() {
 #[test]
 fn adding_takes_the_picture_open_on_the_standard_input() {
     let s = Sandbox::new();
+    s.all_pictures();
     s.ok(&["set", "white"]);
     let scan = s.file("home/Documents/scan.jpg", jpeg("a scan"));
     let folder = s.root.join("home/Pictures/Wallpapers");

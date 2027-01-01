@@ -61,6 +61,7 @@ Item {
     const named = String(next || "").trim()
     if (!named) return
     quiet = !!options.quiet
+    if (!quiet) unread = []
     last = options.from ? Util.fileUrl(options.from) : ""
     serial++
     path = named
@@ -73,12 +74,12 @@ Item {
 
   // A picture that cannot be read, on <desktop>: a screen's own gives way to
   // the others'; the others' to what the link names, or the first that
-  // nova-theme offers, looked for once.
-  property string lostFor: ""
+  // nova-theme offers, but for those found unreadable since one was chosen.
+  property var unread: []
   function lost(desktop) {
     if (own[keyOf(desktop.modelData)]) return setOwn(desktop.modelData, "")
-    if (finder.running || lostFor === path) return
-    lostFor = path
+    if (finder.running || unread.includes(path) || unread.length >= 20) return
+    unread = unread.concat(path, file)
     finder.running = true
   }
 
@@ -108,7 +109,8 @@ Item {
 
   Process {
     id: finder
-    command: ["sh", "-c", "readlink -e -- \"$1\" || nova-theme bg list | head -n 1", "sh", background.link]
+    command: ["sh", "-c", "{ readlink -e -- \"$1\"; nova-theme bg list; } | grep -vxFe \"$2\" | head -n 1", "sh", background.link,
+      background.unread.join("\n")]
     stdout: StdioCollector {
       onStreamFinished: background.bring(text, { quiet: true })
     }
@@ -128,7 +130,8 @@ Item {
     // Chosen for every screen.
     function set(path: string): void {
       if (Object.keys(background.own).length > 0) background.keep({})
-      if (path !== background.file) background.bring(path, {})
+      // The same one too: the file may hold another picture by now.
+      background.bring(path, {})
     }
 
     // A theme's colours at once, as the windows take them, and its picture.
