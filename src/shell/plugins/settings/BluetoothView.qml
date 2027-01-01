@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
+import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -18,6 +19,7 @@ Column {
   // that there is one to turn on.
   readonly property bool available: !!adapter || Object.keys(Rfkill.blocked(Rfkill.bluetooth)).length > 0
   readonly property bool powered: !!adapter && adapter.enabled
+  readonly property bool blocked: Object.values(Rfkill.switches).some(one => one.type === Rfkill.bluetooth && one.hard)
   readonly property var deviceObjects: bluez.devices ? bluez.devices.values : []
 
   // Plain values by address, never the devices themselves: BlueZ drops one
@@ -27,8 +29,10 @@ Column {
   property var rows: ({})
   property var mine: []
   property var nearby: []
-  // address -> "connecting", "disconnecting" or "forgetting"
+  // address -> "connect", "pair", "disconnect" or "forget", while it runs;
+  // and the last one that did not go: { address, text }
   property var pending: ({})
+  property var failure: ({})
 
   // Settings ends the scan once the page is gone.
   signal discoveryStarted()
@@ -60,15 +64,6 @@ Column {
     const sorted = Object.keys(now).sort((a, b) => now[b].connected - now[a].connected || now[a].name.localeCompare(now[b].name))
     mine = inOrder(mine, sorted.filter(one => now[one].connected || now[one].paired))
     nearby = inOrder(nearby, sorted.filter(one => !now[one].connected && !now[one].paired))
-
-    const left = {}
-    for (const address in pending) {
-      const row = now[address]
-      const done = pending[address] === "connecting" ? row && row.connected
-        : pending[address] === "forgetting" ? !row || !row.paired : !row || !row.connected
-      if (!done) left[address] = pending[address]
-    }
-    if (Object.keys(left).length !== Object.keys(pending).length) pending = left
   }
 
   function inOrder(before, now) {
@@ -77,11 +72,37 @@ Column {
   }
   HoverHandler { id: pointer }
 
-  function act(action, address, state) {
+  function act(action, address) {
     if (pending[address]) return
-    pending = Object.assign({}, pending, { [address]: state })
-    Quickshell.execDetached(["nova-bluetooth-device", action, address])
-    giveUp.restart()
+    failure = ({})
+    pending = Object.assign({}, pending, { [address]: action })
+    jobs.createObject(root, { action: action, address: address }).running = true
+  }
+
+  // <said>: what went wrong, and what to do; nothing for a pairing turned
+  // down by hand.
+  function ended(address, said) {
+    const left = Object.assign({}, pending)
+    delete left[address]
+    pending = left
+    if (said.length > 1) failure = { address: address, text: said[0].replace(/ (with|to) .*/, ". ") + said[1] }
+    sync()
+  }
+
+  Component {
+    id: jobs
+    Process {
+      id: job
+      property string action: ""
+      property string address: ""
+      property var said: []
+      // Only the sh ends with the page: a pairing cut off would leave the
+      // computer open to others.
+      command: ["sh", "-c", '"$@"; exit $?', "sh", "nova-bluetooth-device", "--quiet", action, address]
+      stderr: SplitParser { onRead: line => job.said = job.said.concat([line]) }
+      onExited: code => root.ended(address, code === 0 ? [] : said)
+      onRunningChanged: if (!running) destroy()
+    }
   }
 
   // A device's name, battery and connection change without a word.
@@ -90,11 +111,6 @@ Column {
     repeat: true
     running: true
     onTriggered: root.sync()
-  }
-  Timer {
-    id: giveUp
-    interval: 30000
-    onTriggered: root.pending = ({})
   }
   // A scan ends by itself after a while.
   Timer {
@@ -114,10 +130,9 @@ Column {
     readonly property var row: root.rows[modelData] || ({})
     readonly property string busy: root.pending[modelData] || ""
     label: row.name || ""
-    detail: busy === "connecting" ? (row.paired ? "Connecting…" : "Pairing…")
-      : busy === "disconnecting" ? "Disconnecting…"
-      : busy === "forgetting" ? "Forgetting…"
-      : row.connected ? "Connected" + (row.battery >= 0 ? ", battery " + row.battery + " %" : "") : ""
+    detail: ({ connect: "Connecting…", pair: "Pairing…", disconnect: "Disconnecting…", forget: "Forgetting…" })[busy]
+      || (row.connected ? "Connected" + (row.battery >= 0 ? ", battery " + row.battery + " %" : "")
+        : root.failure.address === modelData ? root.failure.text : "")
     Row {
       spacing: Style.space(8)
       opacity: entry.busy === "" ? 1 : 0.5
@@ -126,16 +141,13 @@ Column {
         text: "Forget"
         bordered: true
         tabStop: true
-        onClicked: root.act("forget", entry.modelData, "forgetting")
+        onClicked: root.act("forget", entry.modelData)
       }
       Button {
         text: entry.row.connected ? "Disconnect" : entry.row.paired ? "Connect" : "Pair"
         bordered: true
         tabStop: true
-        onClicked: {
-          if (entry.row.connected) root.act("disconnect", entry.modelData, "disconnecting")
-          else root.act(entry.row.paired ? "connect" : "pair", entry.modelData, "connecting")
-        }
+        onClicked: root.act(entry.row.connected ? "disconnect" : entry.row.paired ? "connect" : "pair", entry.modelData)
       }
     }
   }
@@ -145,9 +157,11 @@ Column {
       width: parent.width
       label: "Bluetooth"
       detail: BluetoothPower.turning === "on" ? "Turning on…" : BluetoothPower.turning === "off" ? "Turning off…"
-        : !root.available ? "The radio does not answer" : ""
+        : !root.available ? "The radio does not answer"
+        : root.blocked ? "Bluetooth is turned off by a switch or a key on this computer." : ""
+      enabled: root.available && !root.blocked
       checked: BluetoothPower.on
-      onClicked: if (root.available) BluetoothPower.toggle()
+      onClicked: BluetoothPower.toggle()
     }
   }
 
@@ -155,7 +169,7 @@ Column {
     title: "MY DEVICES"
     visible: root.powered && root.mine.length > 0
     Repeater {
-      model: root.mine
+      model: ScriptModel { values: root.mine }
       Device {}
     }
   }
@@ -164,7 +178,7 @@ Column {
     title: "NEARBY DEVICES"
     visible: root.powered
     Repeater {
-      model: root.nearby
+      model: ScriptModel { values: root.nearby }
       Device {}
     }
     Line {
