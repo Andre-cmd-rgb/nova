@@ -160,7 +160,9 @@ Item {
           anchors.centerIn: parent
           textFormat: Text.PlainText
           text: cell.modelData
-          font.family: picker.look.font
+          // By name: with many fonts there Qt draws a box for an emoji newer
+          // than itself. Fontconfig's, so a person's own goes first.
+          font.family: "emoji"
           font.pixelSize: Style.font.display
         }
 
