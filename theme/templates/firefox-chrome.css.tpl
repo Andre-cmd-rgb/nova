@@ -34,6 +34,7 @@
   --tab-background-color-selected: var(--nova-line) !important;
   --tab-background-color-hover: var(--nova-field) !important;
   --tab-box-shadow-selected: none !important;
+  --tabs-navbar-separator-style: none !important;
   --chrome-content-separator-color: var(--nova-line) !important;
   --sidebar-background-color: var(--nova-background) !important;
   --sidebar-text-color: var(--nova-foreground) !important;
@@ -84,7 +85,7 @@
   --tab-min-height: 28px !important;
   --tab-margin-block: 4px !important;
   --urlbar-height: max(28px, 1.4em) !important;
-  --toolbarbutton-padding-inner: var(--toolbarbutton-padding-inner-compact) !important;
+  --toolbarbutton-padding-inner: var(--toolbarbutton-padding-inner-compact, 6px) !important;
 }
 
 /* Room to drag a window by, where the compositor moves windows. */
@@ -92,18 +93,33 @@
 
 /* One row while one tab is open: the tab strip goes, and its New Tab button
    stands before the menu button. Private windows keep the strip, which says
-   that they are; so do windows with buttons of their own in it. */
+   that they are; so do windows with buttons of their own in it, or with one the
+   person put there. All it counts on is asked for by name: a Firefox that is
+   built otherwise has its own two rows, never a window without tabs. */
 @media not (-moz-gtk-csd-close-button) {
   :root:where(:not([customizing], [privatebrowsingmode="temporary"], [popup-window], [taskbartab]))
-    #navigator-toolbox:where(:not([tabs-hidden], :has(
-      .tabbrowser-tab:not([hidden]) ~ .tabbrowser-tab:not([hidden]), tab-group, tab-split-view-wrapper,
-      #pinned-tabs-container > .tabbrowser-tab
-    ))) {
-    --nova-button: calc(16px + 2 * var(--toolbarbutton-padding-inner) + 2 * var(--toolbarbutton-padding-outer));
+    #navigator-toolbox:where(
+      :not([tabs-hidden], :has(
+        #tabbrowser-arrowscrollbox > .tabbrowser-tab:not([hidden]) ~ .tabbrowser-tab:not([hidden]),
+        #tabbrowser-arrowscrollbox > :not(.tabbrowser-tab, #tabbrowser-arrowscrollbox-periphery),
+        #pinned-tabs-container > *,
+        #TabsToolbar-customization-target > :is(toolbarbutton, toolbaritem):not([hidden], #firefox-view-button,
+          #new-tab-button, #alltabs-button, #smartwindow-group-tabs-button, #ai-window-toggle)
+      ))
+    ):where(
+      :has(#TabsToolbar-customization-target > #tabbrowser-tabs #tabbrowser-arrowscrollbox > .tabbrowser-tab:not([hidden]))
+    ):where(
+      :has(> #nav-bar #PanelUI-button)
+    ) {
+    --nova-outer: var(--toolbarbutton-padding-outer, 2px);
+    --nova-button: calc(16px + 2 * var(--toolbarbutton-padding-inner, 6px) + 2 * var(--nova-outer));
+    /* From the window's edge to where the menu button begins. */
+    --nova-menu: calc(var(--nova-button) - var(--nova-outer) + 4px);
 
     flex-flow: row wrap !important;
 
     > :not(#nav-bar, #TabsToolbar) { flex: 0 0 100% !important; order: 2; }
+    > #toolbar-menubar { order: -1; }
     /* More than nothing, or the rows below would fit beside it: the tab strip
        and its margins come to no width. */
     > #nav-bar { flex: 1 1 50% !important; min-width: 0; }
@@ -112,8 +128,10 @@
       z-index: 1;
       max-width: var(--nova-button);
       min-width: var(--nova-button);
-      margin-inline: calc(-2 * var(--nova-button) - 4px) calc(var(--nova-button) + 4px);
+      margin-inline: calc(-1 * var(--nova-button) - var(--nova-menu)) var(--nova-menu);
       background: none !important;
+      /* Not fainter in an unfocused window: the row it is in now is not. */
+      opacity: 1 !important;
 
       #TabsToolbar-customization-target { align-self: stretch; }
       #TabsToolbar-customization-target > :not(#tabbrowser-tabs, #new-tab-button) { display: none !important; }

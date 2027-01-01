@@ -11,21 +11,27 @@ session=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/firefox
 [[ ${XDG_CURRENT_DESKTOP:-} == Nova* ]] || exit 0
 
 pref=toolkit.legacyUserProfileCustomizations.stylesheets
+line="user_pref(\"$pref\", true);"
 
-# One profile, once: what the person takes out again stays out.
+# One profile, once: what the person takes out again stays out. The link is
+# made last and tells that it is done, so one cut off half way is done again.
 dress() { # profile folder
   local chrome=$1/chrome
-  [[ -d $1 && -O $1 && ! -L $chrome/nova && ! -e $chrome/nova ]] || return 0
+  [[ -d $1 && -O $1 && -w $1 && ! -L $chrome && ! -L $chrome/nova && ! -e $chrome/nova ]] || return 0
   ! grep -qxF "added $chrome/nova" <<<"$kept" || return 0
   # Someone with a style of their own, in use or switched off, keeps it.
-  [[ ! -s $chrome/userChrome.css && ! -s $chrome/userContent.css ]] || return 0
+  ! styled "$chrome/userChrome.css" && ! styled "$chrome/userContent.css" || return 0
   ! grep -qs "$pref\".*false" "$1/user.js" || return 0
-  nova-home adopt "$chrome/nova"
-  ln -s -- "$session" "$chrome/nova"
-  nova-home wrote "$chrome/nova"
-  sheet "$chrome/userChrome.css" firefox-chrome.css
-  sheet "$chrome/userContent.css" firefox-content.css
-  { cat -- "$1/user.js" 2>/dev/null || true; printf 'user_pref("%s", true);\n' "$pref"; } | nova-home put "$1/user.js"
+  # Where nova-home refuses, this profile stays as it is, and the next has its turn.
+  sheet "$chrome/userChrome.css" firefox-chrome.css || return 0
+  sheet "$chrome/userContent.css" firefox-content.css || return 0
+  grep -qsxF "$line" "$1/user.js" ||
+    { sed '$a\' -- "$1/user.js" 2>/dev/null || true; printf '%s\n' "$line"; } | nova-home put "$1/user.js" || return 0
+  nova-home adopt "$chrome/nova" && ln -s -- "$session" "$chrome/nova" && nova-home wrote "$chrome/nova" || return 0
+}
+
+styled() { # file: is there a style, and not Nova's?
+  [[ -L $1 || -s $1 ]] && ! grep -qsF '@import url("nova/' "$1"
 }
 
 sheet() { # file stylesheet

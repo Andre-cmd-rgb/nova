@@ -1,5 +1,8 @@
 [Unit]
 Description=Give Nova's look to a browser or editor opened for the first time
+# Never while nova-web.service takes the look out.
+PartOf=nova-session.target
+After=nova-web.service
 ConditionUser=!@system
 # VS Code may write its list more often than systemd starts a unit.
 StartLimitIntervalSec=0
@@ -7,5 +10,7 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 Environment=PATH=/usr/lib/nova/bin:/usr/local/bin:/usr/bin
+# What changes while this runs starts it no more: let the app finish first.
+ExecStartPre=/usr/bin/sleep 2
 ExecStart=/usr/lib/nova/bin/nova-theme-apply firefox vscode
 TimeoutStartSec=60s

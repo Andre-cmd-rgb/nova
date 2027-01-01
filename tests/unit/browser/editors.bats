@@ -76,6 +76,60 @@ vscode_home() {
   [ "$(jq '.contributes.configurationDefaults' "$OURS/package.json")" = null ]
   # Newer, or VS Code would go by the package.json it remembers.
   [ "$(stat -c %Y "$EXT/extensions.json")" -gt "$(date -d '2020-01-02' +%s)" ]
+
+  # Also on one line, after a path; but not where it is switched off.
+  printf '{"files.exclude": {"**/build": true}, "workbench.colorTheme": "Monokai"}' >"$XDG_CONFIG_HOME/Code/User/settings.json"
+  "$APPS/vscode" "$THEME"
+  [ "$(jq '.contributes.configurationDefaults' "$OURS/package.json")" = null ]
+  printf '{\n  // "workbench.colorTheme": "Monokai"\n}\n' >"$XDG_CONFIG_HOME/Code/User/settings.json"
+  "$APPS/vscode" "$THEME"
+  [ "$(jq '.contributes.configurationDefaults' "$OURS/package.json")" != null ]
+}
+
+@test "VS Code's list keeps its mode, and stays a link where it is one" {
+  vscode_home
+  mkdir "$HOME/dotfiles"
+  mv "$EXT/extensions.json" "$HOME/dotfiles/code.json"
+  chmod 640 "$HOME/dotfiles/code.json"
+  ln -s "$HOME/dotfiles/code.json" "$EXT/extensions.json"
+  before=$(cat "$HOME/dotfiles/code.json")
+  "$APPS/vscode" "$THEME"
+  [ "$(jq length "$HOME/dotfiles/code.json")" -eq 2 ]
+  "$APPS/vscode"
+  [ "$(readlink "$EXT/extensions.json")" = "$HOME/dotfiles/code.json" ]
+  [ "$(cat "$HOME/dotfiles/code.json")" = "$before" ]
+  [ "$(stat -c %a "$HOME/dotfiles/code.json")" = 640 ]
+}
+
+@test "uninstalled in VS Code, the theme stays out, until nova-home takes its folder away" {
+  vscode_home
+  list=$(cat "$EXT/extensions.json")
+  "$APPS/vscode" "$THEME"
+  printf '%s\n' "$list" >"$EXT/extensions.json" # as VS Code does it
+  "$APPS/vscode" "$THEME"
+  "$APPS/vscode"
+  use_theme gruvbox
+  "$APPS/vscode" "$THEME"
+  [ "$(cat "$EXT/extensions.json")" = "$list" ]
+  nova-home restore
+  [ ! -e "$OURS" ]
+
+  # The list comes with the person's first extension: that is no refusal.
+  rm "$EXT/extensions.json"
+  "$APPS/vscode" "$THEME"
+  printf '%s\n' "$list" >"$EXT/extensions.json"
+  "$APPS/vscode" "$THEME"
+  [ "$(jq length "$EXT/extensions.json")" -eq 2 ]
+}
+
+@test "extensions that may not be changed do not keep the other editors from the theme" {
+  vscode_home
+  mkdir -p "$HOME/.vscode-oss/extensions"
+  chmod 500 "$EXT"
+  "$APPS/vscode" "$THEME"
+  chmod 700 "$EXT"
+  [ ! -e "$OURS" ]
+  [ -s "$HOME/.vscode-oss/extensions/nova.nova-theme-1.0.0/theme.json" ]
 }
 
 @test "VS Code's list of extensions is left alone where it does not parse, and is as it was after the session" {
@@ -139,32 +193,10 @@ vscode_home() {
   [ -s "$T3/themes/nova.json" ]
 }
 
-@test "T3 Code's text reads on what it is drawn on, in every palette" {
+@test "the editors' text reads on what it is drawn on, in every palette" {
   for palette in "$REPO_ROOT"/theme/palettes/*/; do
     use_theme "$(basename "$palette")"
-    run python3 - "$THEME/t3code.json" <<'PY'
-import json, sys
-colors = json.load(open(sys.argv[1]))["colors"]
-pairs = """text canvas 4.5|text surfaceRaised 4.5|text secondary 4.5|textMuted canvas 4.5|textMuted surfaceRaised 4.5
-toolbarForeground toolbar 4.5|mutedForeground muted 4.5|placeholder surfaceRaised 4.5|iconMuted canvas 3|focus canvas 3
-accentForeground accent 4.5|messageForeground messageSurface 4.5|messageActionForeground messageAction 4.5
-errorForeground errorSurface 4.5|warningForeground warningSurface 4.5|updateForeground updateSurface 4.5
-codeForeground codeBackground 4.5|searchMatchActiveForeground searchMatchActiveBackground 4.5
-sidebarForeground sidebar 4.5|sidebarForeground sidebarRowSelected 4.5|sidebarMutedForeground sidebar 4.5
-terminalForeground terminalBackground 4.5|terminalCursor terminalBackground 3"""
-def light(name):
-    part = [int(colors[name][i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    part = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in part]
-    return 0.2126 * part[0] + 0.7152 * part[1] + 0.0722 * part[2]
-bad = 0
-for pair in pairs.replace("\n", "|").split("|"):
-    text, ground, floor = pair.split()
-    a, b = sorted((light(text), light(ground)))
-    if (b + 0.05) / (a + 0.05) < float(floor) - 0.05:
-        bad = 1
-        print(f"{text} on {ground}: {(b + 0.05) / (a + 0.05):.2f}")
-sys.exit(bad)
-PY
+    run python3 "$BATS_TEST_DIRNAME/contrast.py" "$THEME"
     echo "$palette: $output"
     [ "$status" -eq 0 ]
   done
@@ -174,6 +206,24 @@ PY
   mkdir -p "$HOME/.claude"
   "$APPS/claude" "$THEME"
   cmp "$HOME/.claude/themes/nova.json" "$THEME/claude.json"
+}
+
+@test "a theme of the person's own called nova.json stays theirs, in the session and after it" {
+  for dir in "$XDG_CONFIG_HOME/zed" "$T3" "$HOME/.claude"; do write_file "$dir/themes/nova.json" '{ "mine": true }'; done
+  for app in zed t3code claude; do "$APPS/$app" "$THEME"; "$APPS/$app"; done
+  for dir in "$XDG_CONFIG_HOME/zed" "$T3" "$HOME/.claude"; do [ "$(cat "$dir/themes/nova.json")" = '{ "mine": true }' ]; done
+  [ ! -e "$XDG_CONFIG_HOME/zed/global_settings.json" ]
+}
+
+@test "Zed, T3 Code and Claude Code follow the next theme, wherever their folders are said to be" {
+  export XDG_CONFIG_HOME=$HOME/.config/ T3CODE_HOME=$HOME/.t3/ CLAUDE_CONFIG_DIR=$HOME/.claude/
+  mkdir -p "$HOME/.config/zed" "$T3" "$HOME/.claude"
+  for app in zed t3code claude; do "$APPS/$app" "$THEME"; done
+  use_theme gruvbox
+  for app in zed t3code claude; do "$APPS/$app" "$THEME"; done
+  cmp "$HOME/.config/zed/themes/nova.json" "$THEME/zed.json"
+  cmp "$HOME/.claude/themes/nova.json" "$THEME/claude.json"
+  [ "$(jq -c .colors "$T3/themes/nova.json")" = "$(jq -c .colors "$THEME/t3code.json")" ]
 }
 
 @test "nova-home takes it all out again" {
@@ -186,4 +236,17 @@ PY
   for app in vscode zed t3code claude; do "$APPS/$app"; done
   nova-home restore
   [ "$(tree)" = "$before" ]
+}
+
+@test "nova remove stops what would put the look back, and starts it again where Nova stays" {
+  stub() { printf '#!/bin/bash\n%s\n' "$2" >"$SCRATCH/bin/$1" && chmod +x "$SCRATCH/bin/$1"; }
+  stub systemctl "echo \"\$*\" >>'$SCRATCH/calls'"
+  stub sudo "echo sudo >>'$SCRATCH/calls'; exit 1"
+  stub pacman 'case $1 in -Qi) printf "Name : nova\nURL : https://github.com/Andre-cmd-rgb/nova\nDepends On : None\n" ;; -Rsu) echo nova ;; esac'
+  run "$REPO_ROOT/src/cli/bin/nova-remove" --yes
+  [ "$status" -eq 1 ]
+  [[ $output == *"Nothing was changed"* ]]
+  [ "$(cat "$SCRATCH/calls")" = '--user stop nova-web-new.path nova-web-new.service
+sudo
+--user start nova-web-new.path' ]
 }
