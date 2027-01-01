@@ -135,6 +135,15 @@ ago() { # seconds: the last answer is that old
   jq -e '.error == null' "$OUT"
 }
 
+@test "and without a network too, as it is finished from what was downloaded" {
+  check
+  cut_off
+  rm -r "$COMPUTER"/repos/*
+  check --refresh
+  [ "$(jq -c '[.updates[].name]' "$OUT")" = '["painter","settled"]' ]
+  jq -e '.error == null' "$OUT"
+}
+
 @test "and a package that another program's installation left half there" {
   cut_off
   rm "$NOVA_UPDATE_UNFINISHED"

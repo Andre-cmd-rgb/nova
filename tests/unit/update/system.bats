@@ -157,6 +157,16 @@ says() { # status line...
   [ "$(last .text)" = "Everything is up to date." ]
 }
 
+@test "and it is finished without a network, from what was downloaded" {
+  cut_off
+  rm -r "$COMPUTER"/repos/*
+  update
+  [ "$(last .text)" = "2 packages updated." ]
+  [ -s "$COMPUTER/root/usr/share/painter.bin" ]
+  pacman -Qkq
+  [ ! -e "$NOVA_UPDATE_UNFINISHED" ]
+}
+
 @test "a package cut off by another program stops no update, and is put on again" {
   cut_off
   rm "$NOVA_UPDATE_UNFINISHED"

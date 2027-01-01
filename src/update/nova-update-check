@@ -132,8 +132,9 @@ packages() {
   fi
   if ! $offline; then
     rm -f "$lists/db.lck"
+    # What was cut off is finished without them (nova-update-system).
     timeout 120 fakeroot -- pacman -Sy --disable-sandbox-filesystem --dbpath "$lists" --logfile /dev/null &>sync.log ||
-      echo "The package servers did not answer." >error
+      [[ -s $unfinished ]] || echo "The package servers did not answer." >error
   fi
   # What an update that was cut off began with is installed again.
   if [[ -s $unfinished ]] || ((${#broken[@]})); then

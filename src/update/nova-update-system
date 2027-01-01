@@ -286,9 +286,10 @@ mend() {
 }
 [[ -e $lock ]] || mend
 
+how=-Syu
 upgrade() { # option...
   status=0
-  update_packages pacman -Syu --noconfirm --color never "$@" "${again[@]}" || status=$?
+  update_packages pacman "$how" --noconfirm --color never "$@" "${again[@]}" || status=$?
 }
 
 # Every file in the way is no package's, and one that was cut off brings it: its own.
@@ -303,6 +304,12 @@ own_files() {
 say check 1 "Looking for updates"
 [[ ! -s $unfinished ]] || mapfile -t again < <(pacman -Qq 2>/dev/null | grep -xFf "$unfinished" | grep -xFf <(pacman -Slq 2>/dev/null))
 upgrade
+# The update that was cut off had downloaded all of it, and the kernel that
+# still runs may have lost its modules, the network's too.
+if ((status)) && [[ -s $unfinished && ${errors[*]} == *synchronize* ]]; then
+  how=-Su
+  upgrade
+fi
 if ((status)) && ! $changed; then
   case ${errors[*]} in
     *'conflicting files'*) ! own_files || upgrade --overwrite '*' ;;
