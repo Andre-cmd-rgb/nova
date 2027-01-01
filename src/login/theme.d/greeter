@@ -1,10 +1,10 @@
 #!/bin/bash
 
 # The login screen's copy of this person's look: their theme's colours, their
-# clock, their wallpaper as the lock screen shows it, and their picture. The login screen
-# runs as a user of its own, who cannot look into a home, and reads them from
-# the person's folder in /var/lib/nova/login/people, which `nova login on` and
-# nova-login.service make; without one there is nothing to do.
+# clock, their wallpaper as the lock screen shows it, and their picture. The
+# login screen runs as a user of its own, who cannot look into a home, and reads
+# them from the person's folder in /var/lib/nova/login/people, which
+# `nova login on` and nova-login.service make; without one there is nothing to do.
 #
 #   greeter <theme folder>      (nova-theme-apply)
 
