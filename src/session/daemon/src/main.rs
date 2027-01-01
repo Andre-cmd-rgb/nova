@@ -61,7 +61,7 @@ static MEMORY: common::Emptied = common::Emptied;
 
 type Duty = fn(&Context) -> Result<(), String>;
 
-const DUTIES: [(&str, Duty); 13] = [
+const DUTIES: [(&str, Duty); 14] = [
     (idle::DUTY, idle::run),
     (sleep::DUTY, sleep::run),
     (clock::DUTY, clock::run),
