@@ -888,6 +888,10 @@ TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": (
          "console": ("bare", console.console), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
          "more": ("bare", odd.more), "pictures": ("bare", pictures)}
 
+import flush
+for version in ("before", "mend", "soon"):
+    TESTS["gap-" + version] = ("bare", flush.measure(version, sys.modules[__name__]))
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:
         print(TESTS[sys.argv[2]][0])

@@ -426,10 +426,11 @@ boot_written() {
 # A plain sync would wait for every stick and network drive too.
 settled() {
   local i
-  for ((i = 0; i < 60; i++)); do
+  for ((i = 0; i < 600; i++)); do
     pgrep -f '/limine-snapper-syn[c]' >/dev/null || break
-    sleep 1 || true
+    sleep 0.1 || true
   done
+  boot_written # first: it is quick, and everything else is not
   sync -f / /var || true
   boot_written
 }
