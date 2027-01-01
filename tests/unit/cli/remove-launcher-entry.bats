@@ -52,9 +52,9 @@ stub() {
 }
 
 @test "another app needing a package refuses removal and explains why" {
-  DEPENDENCY_ERROR="removing editor breaks dependency required by another-app" run "$remove" editor
+  DEPENDENCY_ERROR="removing editor breaks dependency 'editor<3' required by another-app" run "$remove" editor
   [ "$status" -eq 1 ]
-  [[ $(cat "$CALLS") == *'Could not remove editor removing editor breaks dependency required by another-app'* ]]
+  [[ $(cat "$CALLS") == *"Could not remove editor removing editor breaks dependency 'editor&lt;3' required by another-app"* ]]
   fails grep -qE '^pkexec ' "$CALLS"
 }
 
@@ -85,6 +85,18 @@ stub() {
   [ "$status" -eq 1 ]
   [ -f "$XDG_DATA_DIRS/applications/editor.desktop" ]
   [[ $(cat "$CALLS") == *'No package owns'* ]]
+}
+
+@test "an entry in a folder, as Wine's are, is removed" {
+  local entry="$XDG_DATA_HOME/applications/wine/Programs/My-App/My App.desktop"
+  write_file "$entry" '[Desktop Entry]'
+  run "$remove" 'wine-Programs-My-App-My App'
+  [ "$status" -eq 0 ]
+  [ ! -e "$entry" ]
+  write_file "$SCRATCH/out/x.desktop" '[Desktop Entry]'
+  run "$remove" '..-..-out-x'
+  [ "$status" -eq 1 ]
+  [ -e "$SCRATCH/out/x.desktop" ]
 }
 
 @test "launcher IDs cannot traverse directories and names stay literal" {

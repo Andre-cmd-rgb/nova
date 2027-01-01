@@ -18,20 +18,34 @@ name=${2:-$id}
 file_name=${id%.desktop}.desktop
 
 failed() {
-  nova-notification-send "Could not remove $name" "$1"
+  local why=${1//&/\&amp;}
+  nova-notification-send "Could not remove $name" "${why//</\&lt;}"
   exit 1
 }
 removed() { nova-notification-send "Removed $name"; }
+
+# Finds entry <id> under <folder>: it has a - for each / of its path there, as
+# Wine's (wine/Programs/App.desktop) do.
+find_in() { # folder id
+  local rest=$2 folder=''
+  if [[ -f $1/$2 ]]; then
+    desktop_file=$1/$2
+    return
+  fi
+  while [[ $rest == *-* ]]; do
+    folder+=${rest%%-*} rest=${rest#*-}
+    if [[ -n $folder && $folder != . && $folder != .. && -d $1/$folder ]] && find_in "$1/$folder" "$rest"; then return; fi
+    folder+=-
+  done
+  return 1
+}
 
 user_dir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 IFS=: read -ra data_dirs <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
 desktop_file=
 for dir in "$user_dir" "${data_dirs[@]/%//applications}"; do
-  if [[ -f $dir/$file_name ]]; then
-    desktop_file=$dir/$file_name
-    break
-  fi
+  ! find_in "$dir" "$file_name" || break
 done
 [[ -n $desktop_file ]] || failed "The launcher entry no longer exists."
 
