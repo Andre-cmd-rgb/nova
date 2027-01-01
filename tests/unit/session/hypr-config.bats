@@ -673,6 +673,14 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
   [ "$(grep 'no_shadow' <<<"$rules")" = 'window_rule {match={float=false},no_shadow=true}' ]
 }
 
+@test "the shadow on a light theme's desktop is a lighter one" {
+  theme
+  sed -i 's/"121212" == /"light" == /' "$THEME"
+  look | grep -qxF 'decoration.shadow.color=rgba(0000002e)'
+  sed -i 's/"light" == /"dark" == /' "$THEME"
+  look | grep -qxF 'decoration.shadow.color=rgba(00000066)'
+}
+
 # -------------------------------------------------------------------- motion
 
 # Windows move on a spring damped enough not to pass their place: an edge that
