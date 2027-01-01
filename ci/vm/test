@@ -10,6 +10,8 @@
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
   first-hour  a CachyOS with no desktop, and what anybody does first with a new computer (first_hour.py)
+  morning, evening          a student's day at a CachyOS that had no desktop (day.py)
+  morning-kde, evening-kde  the same beside KDE Plasma
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -18,6 +20,7 @@ import sys
 import time
 
 import computer
+import day
 import first_hour
 import login
 import scenes
@@ -309,6 +312,8 @@ BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
          "update": (BARE, update), "login": (BARE, login.login), "first-hour": (BARE, first_hour.first_hour),
+         "morning": (BARE, day.day(day.MORNING)), "evening": (BARE, day.day(day.EVENING)),
+         "morning-kde": ("kde", day.day(day.MORNING)), "evening-kde": ("kde", day.day(day.EVENING)),
          "pictures": (BARE, pictures)}
 
 if __name__ == "__main__":
