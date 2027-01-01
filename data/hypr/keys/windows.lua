@@ -32,17 +32,25 @@ function nova.actions.window_tiled_fullscreen_toggle()
 end
 
 -- The window floats in the middle, on top and on every workspace; or, one that
--- does already, goes back into the tiling.
+-- does already, goes back into the tiling. Out of full screen first, where
+-- Hyprland neither sizes nor pins a window.
 function nova.actions.window_pop()
   local window = focused()
   if not window then return end
+  if window.fullscreen > 0 then
+    hl.dispatch(dsp.window.fullscreen_state({ window = window, internal = 0, client = 0 }))
+  end
   if window.pinned then
     hl.dispatch(dsp.window.pin({ window = window }))
     hl.dispatch(dsp.window.float({ window = window, action = "disable" }))
     return
   end
+  -- 1300x900, or nine tenths of a display too small for that.
+  local display = window.monitor
+  local w, h = display.width / display.scale, display.height / display.scale
+  if display.transform % 2 == 1 then w, h = h, w end
   hl.dispatch(dsp.window.float({ window = window, action = "enable" }))
-  hl.dispatch(dsp.window.resize({ window = window, x = 1300, y = 900 }))
+  hl.dispatch(dsp.window.resize({ window = window, x = math.min(1300, w * 9 // 10), y = math.min(900, h * 9 // 10) }))
   hl.dispatch(dsp.window.center({ window = window }))
   hl.dispatch(dsp.window.pin({ window = window }))
   hl.dispatch(dsp.window.alter_zorder({ window = window, mode = "top" }))

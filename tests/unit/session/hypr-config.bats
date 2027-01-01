@@ -254,6 +254,43 @@ look() {
   [ "$output" = "$plain"$'\n'"$plain"$'\n'"$terminal"$'\n'"$terminal"$'\nnova-shell shell toggle nova.clipboard' ]
 }
 
+@test "SUPER + O: the window pops out whole on any display, out of full screen too, and goes back" {
+  run hypr '
+    local keys, steps, window = {}, {}, nil
+    local any = setmetatable({}, { __index = function(t) return t end, __call = function() return "something else" end })
+    setmetatable(hl.dsp, { __index = function() return any end })
+    hl.dsp.window = setmetatable({}, { __index = function(_, name)
+      return function(t)
+        t = t or {}
+        local how = t.action or t.internal or (t.x and string.format("%gx%g", t.x, t.y))
+        return how and name .. " " .. how or name
+      end
+    end })
+    hl.dispatch = function(what) steps[#steps + 1] = what end
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.get_active_window = function() return window end
+    require("default.hypr.keys.windows")
+    local function pop(width, height, scale, transform, more)
+      window = { mapped = true, fullscreen = 0, pinned = false,
+        monitor = { width = width, height = height, scale = scale, transform = transform } }
+      for key, value in pairs(more or {}) do window[key] = value end
+      steps = {}
+      keys["SUPER + O"]()
+      print(table.concat(steps, ", "))
+    end
+    pop(3840, 2400, 2, 0)
+    pop(2560, 1600, 2, 0)
+    pop(1920, 1080, 1, 1)
+    pop(3840, 2400, 2, 0, { fullscreen = 2 })
+    pop(3840, 2400, 2, 0, { fullscreen = 2, pinned = true })'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ "$output" = 'float enable, resize 1300x900, center, pin, alter_zorder
+float enable, resize 1152x720, center, pin, alter_zorder
+float enable, resize 972x900, center, pin, alter_zorder
+fullscreen_state 0, float enable, resize 1300x900, center, pin, alter_zorder
+fullscreen_state 0, pin, float disable' ] || { echo "$output"; false; }
+}
+
 # PRINT goes to the shell's screen picker, which freezes the screen as the key
 # goes down; without the shell's backgrounds on screen (it is restarting, or
 # stopped), to the command, which picks with slurp.
