@@ -2,14 +2,12 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "MenuModel.js" as MenuModel
 
 // The menu's window, a layer over every other with the keys to itself: the
-// screen shaded, and on it a card with what is shown at its head (the
-// search, the menu's title or the chooser's prompt) over its rows. A click
-// on the shade closes the menu.
+// screen shaded, and on it a card with the search over its rows. A click on
+// the shade closes the menu.
 PanelWindow {
   id: window
 
@@ -27,19 +25,22 @@ PanelWindow {
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
   exclusionMode: ExclusionMode.Ignore
 
-  // The card opens centred. The first key typed, or a menu walked into,
-  // pins its top where it is: from then on it grows and shrinks downward
-  // instead of jumping to a new centre each time, and the rows' height then
-  // is the most they grow to. Hidden, or a menu or a chooser opened anew,
-  // it is free again.
+  readonly property size area: look.sizeOf(window)
+
+  // The card opens centred. The first key typed, or a menu walked into, pins
+  // its top where it is: from then on it grows and shrinks downward, to no
+  // more than the height it opened with, or the usual one where that is more.
   property int pinnedTop: -1
   property int rowsCap: -1
-  readonly property int top: pinnedTop >= 0 ? pinnedTop : Math.max(Style.gapsOut, Math.round((height - cardHeight) / 2))
+  readonly property int top: pinnedTop >= 0 ? pinnedTop : Math.max(Style.gapsOut, Math.round((area.height - cardHeight) / 2))
+  // Eight rows, as the menu at its top has.
+  readonly property int usual: look.rowHeight * 8 + look.rowGap * 7
 
   function pin() {
     if (!visible || pinnedTop >= 0) return
-    pinnedTop = top
-    rowsCap = rowsHeight
+    const most = Math.max(rowsHeight, menu.choosing ? 0 : usual)
+    pinnedTop = Math.min(top, Math.max(Style.gapsOut, area.height - Style.gapsOut - around - most))
+    rowsCap = most
   }
 
   function unpin() {
@@ -47,78 +48,54 @@ PanelWindow {
     rowsCap = -1
   }
 
-  onVisibleChanged: if (!visible) unpin()
-
-  // Screen Recording's and Font's rows are long, and get a wider card.
-  readonly property var wideMenus: ["capture.screenrecord", "style.font"]
-  readonly property int cardWidth: Math.min(Style.space(menu.choosing ? menu.chooser.width : wideMenus.includes(menu.here) ? 520 : 300), width - Style.gapsOut * 2)
+  readonly property int cardWidth: Math.min(menu.choosing && menu.chooser.width > 0 ? Style.space(menu.chooser.width) : look.width, area.width - Style.gapsOut * 2)
+  // What the card has besides its rows.
+  readonly property int around: look.padding * 2 + look.headerHeight + look.headerGap
   readonly property int rowsHeight: MenuModel.listHeight(menu.rows, roomForRows(), look.rows)
-  readonly property int cardHeight: Math.min(look.padding * 2 + look.headerHeight + look.headerGap + rowsHeight, height - Style.gapsOut * 2)
+  readonly property int cardHeight: around + rowsHeight
 
-  // The room the rows have before the card runs off the screen, from its
-  // pinned top when it has one. Not from <top>: the centred top comes from
-  // the card's height, which this decides. The menu the card opened on sets
-  // the most it grows to, as a longer menu walked into scrolls instead; a
-  // card past 70% of the screen reads as a page, not a menu; and a chooser
-  // may ask for less.
+  // The room the rows have before the card runs off the screen or past 70% of
+  // it, where it reads as a page; a chooser may ask for less. Not from <top>:
+  // the centred top comes from the card's height, which this decides.
   function roomForRows() {
-    let room = height - (pinnedTop >= 0 ? pinnedTop : Style.gapsOut) - Style.gapsOut - look.padding * 2 - look.headerHeight - look.headerGap
+    let room = Math.min(area.height - (pinnedTop >= 0 ? pinnedTop : Style.gapsOut) - Style.gapsOut - around, Math.round(area.height * 0.7))
     if (rowsCap >= 0) room = Math.min(room, rowsCap)
-    room = Math.min(room, Math.round(height * 0.7))
     if (menu.choosing && menu.chooser.maxHeight > 0) room = Math.min(room, Style.space(menu.chooser.maxHeight))
     return room
   }
 
-  // The list takes <rows> from its top. It is changed, not made again: a
-  // row listed before, the same row by MenuModel.rowIds, keeps its delegate
-  // (its icon read, nothing made anew), moved to its place and its text
-  // changed where that changed; a row gone is taken out, a new one put in.
-  // Each key typed into a search was a whole new list, every row made
-  // again. Rows put back into a list still scrolled are laid out from where
-  // it was scrolled to, and its origin would move that far on with each new
-  // list.
+  // The list takes <rows> from its top. It is changed, not made again: a row
+  // listed before, by its key, keeps its delegate, moved to its place and its
+  // text changed where that changed. The model alone is never reset, as rows
+  // put back into a scrolled list are laid out from where it was scrolled to.
   function show(rows) {
-    const ids = MenuModel.rowIds(rows)
-    const listed = new Set(ids)
+    const wanted = new Set(rows.map(row => row.key))
     for (let i = shown.count - 1; i >= 0; i--) {
-      if (listed.has(shownIds[i])) continue
+      if (wanted.has(shownKeys[i])) continue
       shown.remove(i)
-      shownIds.splice(i, 1)
+      shownKeys.splice(i, 1)
     }
-    for (let i = 0; i < rows.length; i++) {
-      if (shownIds[i] === ids[i]) {
-        const row = shown.get(i)
-        for (const role in rows[i]) if (row[role] !== rows[i][role]) shown.setProperty(i, role, rows[i][role])
-        continue
-      }
-      const from = shownIds.indexOf(ids[i], i + 1)
+    rows.forEach((row, at) => {
+      const from = shownKeys.indexOf(row.key, at)
       if (from < 0) {
-        shown.insert(i, rows[i])
-        shownIds.splice(i, 0, ids[i])
-      } else {
-        shown.move(from, i, 1)
-        shownIds.splice(i, 0, shownIds.splice(from, 1)[0])
-        i -= 1
+        const roles = {}
+        for (const role of MenuModel.ROLES) roles[role] = row[role]
+        shown.insert(at, roles)
+        shownKeys.splice(at, 0, row.key)
+        return
       }
-    }
+      if (from !== at) {
+        shown.move(from, at, 1)
+        shownKeys.splice(at, 0, shownKeys.splice(from, 1)[0])
+      }
+      const old = shown.get(at)
+      for (const role of MenuModel.ROLES) if (old[role] !== row[role]) shown.setProperty(at, role, row[role])
+    })
     list.contentY = list.originY
   }
 
-  // Scrolls the cursor's row into view with the next row's peek past it,
-  // the way it moves: a row flush with the edge would hide the one beyond,
-  // and the fold that says there is more.
   function reveal() {
-    const at = menu.cursor
-    if (shown.count === 0) return
-    list.positionViewAtIndex(at, ListView.Contain)
-    const lit = list.itemAtIndex(at)
-    if (!lit) return
-    const margin = look.peek + look.rowGap
-    const lowest = Math.max(list.originY, list.originY + list.contentHeight - list.height)
-    const pastBottom = lit.y + lit.height + margin - (list.contentY + list.height)
-    if (at < shown.count - 1 && pastBottom > 0) list.contentY = Math.min(list.contentY + pastBottom, lowest)
-    const pastTop = list.contentY - (lit.y - margin)
-    if (at > 0 && pastTop > 0) list.contentY = Math.max(list.contentY - pastTop, list.originY)
+    look.reveal(list, menu.cursor)
   }
 
   function takeKeys() {
@@ -126,8 +103,8 @@ PanelWindow {
   }
 
   ListModel { id: shown }
-  // The rows' ids (MenuModel.rowIds), as <shown> has them.
-  property var shownIds: []
+  // The rows' keys, as <shown> has them.
+  property var shownKeys: []
 
   Rectangle {
     anchors.fill: parent
@@ -136,51 +113,40 @@ PanelWindow {
 
   MouseArea {
     anchors.fill: parent
-    onClicked: window.menu.dismiss()
+    onClicked: window.menu.close()
   }
 
   BorderSurface {
     id: card
     width: window.cardWidth
-    height: Math.min(window.cardHeight, window.height - Style.gapsOut - window.top)
+    height: window.cardHeight
     radius: window.look.radius
     anchors.horizontalCenter: parent.horizontalCenter
     y: window.top
     color: window.look.paper
     frame: window.look.frame
-    padding: window.look.padding
     focus: true
-    Keys.onPressed: function(event) {
-      if (window.menu.press(event)) event.accepted = true
-    }
+    Keys.onPressed: event => { if (window.menu.press(event)) event.accepted = true }
+
+    Accessible.role: Accessible.EditableText
+    Accessible.name: window.menu.title
+    Accessible.description: window.menu.typed
 
     // A click on the card is not one on the shade.
-    MouseArea { anchors.fill: parent; onClicked: {} }
+    MouseArea { anchors.fill: parent }
 
     Column {
       anchors.fill: parent
-      anchors.topMargin: card.inset.top
-      anchors.rightMargin: card.inset.right
-      anchors.bottomMargin: card.inset.bottom
-      anchors.leftMargin: card.inset.left
+      anchors.margins: window.look.padding
       spacing: window.look.headerGap
 
-      // What is typed, or the chooser's prompt or the menu's title.
-      Item {
+      SearchHeader {
         width: parent.width
-        height: window.look.headerHeight
-
-        Text {
-          width: parent.width
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: window.menu.typed || (window.menu.choosing ? window.menu.chooser.prompt : window.menu.title) + "…"
-          color: window.look.ink
-          opacity: window.menu.typed ? 1 : 0.58
-          font.family: window.look.font
-          font.pixelSize: Style.font.heading
-          elide: Text.ElideRight
-        }
+        look: window.look
+        title: window.menu.title
+        typed: window.menu.typed
+        inMenu: window.menu.here !== "root"
+        onBack: window.menu.back()
       }
 
       Item {
@@ -189,16 +155,15 @@ PanelWindow {
 
         ListView {
           id: list
-          // How far the rows go on past each edge.
-          readonly property real pastTop: contentHeight > height ? contentY - originY : 0
-          readonly property real pastBottom: contentHeight > height ? originY + contentHeight - height - contentY : 0
           anchors.fill: parent
           model: shown
           clip: true
           spacing: window.look.rowGap
           boundsBehavior: Flickable.StopAtBounds
+          Accessible.role: Accessible.List
+          Accessible.name: window.menu.title
 
-          // A search's rows deeper than the menu, under a line.
+          // The files of a search, under a line.
           section.property: "section"
           section.criteria: ViewSection.FullString
           section.delegate: Item {
@@ -208,11 +173,11 @@ PanelWindow {
             visible: section !== ""
 
             Rectangle {
-              x: Style.space(4)
-              y: (parent.height - height) / 2
+              x: window.look.inset
+              anchors.verticalCenter: parent.verticalCenter
               width: parent.width - x * 2
               height: Style.spacing.hairline
-              color: Util.alpha(window.look.ink, 0.2)
+              color: Util.alpha(window.look.ink, 0.15)
             }
           }
 
@@ -228,69 +193,33 @@ PanelWindow {
           flickable: list
         }
 
-        // At rest the row cut short marks the fold; these follow the scroll,
-        // so a jump from the last row to the first lands faded already.
-        EdgeFade { paper: window.look.paper; past: list.pastTop; atTop: true }
-        EdgeFade { paper: window.look.paper; past: list.pastBottom; atTop: false }
+        EdgeFade { flickable: list; paper: window.look.paper; atTop: true }
+        EdgeFade { flickable: list; paper: window.look.paper }
 
-        Column {
-          anchors.centerIn: parent
-          width: Style.space(320)
-          spacing: Style.space(8)
-          // Not while a sum's answer is coming, a moment later.
-          visible: shown.count === 0 && !window.menu.calculating
-
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: "󰈉"
-            color: Commons.Color.quieter(window.look.cursorInk, window.look.cursorPaper, 0.8)
-            font.family: window.look.font
-            font.pixelSize: Style.font.displayLarge
-            horizontalAlignment: Text.AlignHCenter
-          }
-
-          Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
-            color: Commons.Color.quieter(window.look.ink, window.look.paper, 0.7)
-            font.family: window.look.font
-            font.pixelSize: Style.font.title
-            horizontalAlignment: Text.AlignHCenter
-          }
+        Text {
+          anchors.fill: parent
+          visible: shown.count === 0 && !window.menu.waiting
+          textFormat: Text.PlainText
+          text: window.menu.typed ? "No matches for “" + window.menu.typed + "”" : "Nothing here yet"
+          color: window.look.quiet
+          font.family: window.look.font
+          font.pixelSize: Style.font.title
+          horizontalAlignment: Text.AlignHCenter
+          verticalAlignment: Text.AlignVCenter
+          elide: Text.ElideRight
         }
       }
     }
-
-    // Delete on an app asks this; while it is up it has the keys.
-    ConfirmDialog {
-      id: question
-      anchors.fill: parent
-      asking: window.menu.asking !== null
-      question: "Do you want to uninstall " + (window.menu.asking ? window.menu.asking.label : "") + "?"
-      yes: "Uninstall"
-      onKept: window.menu.keep()
-      onConfirmed: window.menu.uninstall()
-    }
   }
 
-  // A fade at an edge the list has rows hidden past, as strong as how far
-  // they go on, up to its own height.
-  component EdgeFade: Rectangle {
-    id: fade
-    required property color paper
-    required property real past
-    required property bool atTop
-    readonly property color clear: Util.alpha(paper, 0)
-    width: parent.width
-    height: Math.min(Style.space(28), parent.height / 2)
-    y: atTop ? 0 : parent.height - height
-    opacity: Math.max(0, Math.min(1, past / height))
-    visible: opacity > 0
-    gradient: Gradient {
-      GradientStop { position: 0; color: fade.atTop ? fade.paper : fade.clear }
-      GradientStop { position: 1; color: fade.atTop ? fade.clear : fade.paper }
-    }
+  // Delete on an app asks this; while it is up it has the keys.
+  ConfirmDialog {
+    id: question
+    anchors.fill: parent
+    asking: window.menu.asking !== null
+    question: "Uninstall " + (window.menu.asking ? window.menu.asking.label : "") + "?"
+    yes: "Uninstall"
+    onKept: window.menu.keep()
+    onConfirmed: window.menu.uninstall()
   }
 }

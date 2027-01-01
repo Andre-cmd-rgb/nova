@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# nova:summary=Open, close or refresh the Nova menu
-# nova:args=[toggle|summon|close|refresh|ping] [route]
+# nova:summary=Open or close the Nova menu
+# nova:args=[toggle|summon|close] [route]
 
 set -euo pipefail
 
@@ -24,22 +24,17 @@ case $verb in
   close)
     exec nova-shell shell hide nova.menu
     ;;
-  refresh | ping)
-    exec nova-shell shell call nova.menu "$verb" "{}"
-    ;;
   -h | --help | help)
     cat <<'USAGE'
-Usage: nova menu [toggle|summon|close|refresh|ping] [route]
+Usage: nova menu [toggle|summon|close] [route]
 
   toggle [route]  Open the menu at the route, or close it when it is open.
                   What nova menu does with no verb.
   summon [route]  Open the menu at the route, even when it is open already.
   close           Close the menu.
-  refresh         Read the menu's files again.
-  ping            Answer "ok" when the menu is up.
 
-A route is an item's id (setup.power) or its alias (power); without one the
-menu opens at its top, root.
+A route is an entry's id (capture.screenrecord) or one of its aliases; without
+one the menu opens at its top.
 USAGE
     ;;
   *)

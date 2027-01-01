@@ -1,54 +1,52 @@
 // The emoji picker's search. emojis.json is a list of { e: an emoji, k: the
-// words a search matches }; what is typed is looked for anywhere in "k".
+// words that find it }.
 
-// Words as the search compares them: lower-cased, with "_", and "-" between
-// letters, read as spaces. GitHub's names for emoji join words with "_"
-// (heart_eyes) where Unicode's join them with "-" (heart-eyes) or a space, so
-// either way of typing finds the emoji.
+// Words as the search compares them. GitHub's names join words with "_"
+// (heart_eyes) where Unicode's use "-" or a space: each finds the emoji.
 function words(text) {
-  return String(text || "").toLowerCase().replace(/(\w)-(?=\w)/g, "$1 ").replace(/_/g, " ")
+  return text.toLowerCase().replace(/(\w)-(?=\w)/g, "$1 ").replace(/_/g, " ")
 }
 
-// The list, ready to search: "k" made words once, not at every key. A file
-// that does not parse is an empty list.
+// The list, its words made ready once rather than at every key.
 function parse(text) {
-  var list
-  try {
-    list = JSON.parse(String(text || ""))
-  } catch (e) {
-    return []
-  }
-  if (!Array.isArray(list)) return []
-  var emojis = []
-  for (var i = 0; i < list.length; i++) {
-    var item = list[i]
-    if (item && item.e) emojis.push({ e: item.e, k: words(item.k) })
-  }
-  return emojis
+  return JSON.parse(text).map(item => ({ e: item.e, k: words(item.k) }))
 }
 
-// Whether <needle> begins a word somewhere in <k>: "cat" does in "grinning
-// cat" and "cat face", not in "intoxicated" or "complicated".
+// Whether <needle> begins a word of <k>: "cat" does in "grinning cat", not in
+// "intoxicated".
 function startsWord(k, needle) {
-  for (var at = k.indexOf(needle); at !== -1; at = k.indexOf(needle, at + 1)) {
-    var before = k.charAt(at - 1)
-    if (at === 0 || (before.toLowerCase() === before.toUpperCase() && !/[0-9]/.test(before))) return true
+  for (let at = k.indexOf(needle); at !== -1; at = k.indexOf(needle, at + 1)) {
+    if (at === 0 || !/[a-z0-9\u00c0-\uffff]/.test(k.charAt(at - 1))) return true
   }
   return false
 }
 
-// The emoji that match <query>, at most <limit>: first those with a word that
-// begins with it, then those with it inside a word, each in the list's order,
-// so "cat" shows the cats before the woozy face (intoxicated). All of them, up
-// to the limit, for an empty query.
-function search(emojis, query, limit) {
-  var needle = words(String(query || "").trim())
-  var starts = []
-  var inside = []
-  for (var i = 0; i < emojis.length && starts.length < limit; i++) {
-    var k = emojis[i].k
-    if (!needle || startsWord(k, needle)) starts.push(emojis[i].e)
-    else if (k.indexOf(needle) !== -1) inside.push(emojis[i].e)
+// The emoji that match <query>: those used last first, then those with a word
+// it begins, then those with it inside one, each in the list's order.
+function search(emojis, query, used) {
+  const needle = words(query.trim())
+  const starts = []
+  const inside = []
+  for (const emoji of emojis) {
+    if (startsWord(emoji.k, needle)) starts.push(emoji.e)
+    else if (emoji.k.includes(needle)) inside.push(emoji.e)
   }
-  return starts.concat(inside).slice(0, limit)
+  const found = starts.concat(inside)
+  const matching = new Set(found)
+  const first = used.filter(emoji => matching.has(emoji))
+  return first.concat(found.filter(emoji => !first.includes(emoji)))
+}
+
+// The emoji used last, newest first, in the file's <text>: 18, two rows.
+function parseUsed(text) {
+  try {
+    const list = JSON.parse(text)
+    return Array.isArray(list) ? list.filter(emoji => typeof emoji === "string").slice(0, 18) : []
+  } catch (unreadable) {
+    return []
+  }
+}
+
+function usedNow(used, emoji) {
+  return [emoji].concat(used.filter(old => old !== emoji)).slice(0, 18)
 }

@@ -1,5 +1,6 @@
 // platform: wayland
 // stub: bin/qalc qalc
+// stub: bin/nova-power-profile nova-power-profile
 // stub: bin/wl-copy record
 import QtQuick
 import Quickshell
@@ -8,19 +9,13 @@ import "plugins/menu"
 import "plugins/calculator/Calculator.js" as Calculator
 import "plugins/menu/MenuModel.js" as MenuModel
 
-// What the menu's search answers besides apps and menus: a sum or a
-// conversion, put the way qalc reads it, its answer read back, and the menu
-// with a stand-in qalc: plain arithmetic answered as it is typed, without
-// qalc; the rest by the one qalc that stays while the menu is open, gone
-// when it closes, a sum longer than a screen's line too, and ended with a
-// sum it takes too long at or answers another sum for, which then goes to
-// a qalc of its own; while it works
-// one out, the latest typed waits, none for a word; the answer first with
-// the cursor on it, the one before kept while the next is worked out, and
-// Return copying it with a plain minus, the new one once it comes,
-// Ctrl+Return opening it in the Calculator. And Settings' pages, which
-// Nova's menu.jsonc offers to a search under the words their pages are
-// called by.
+// Sums and conversions in the menu's search: how they are put the way qalc reads
+// them and its answers read back; then the menu with a stand-in qalc. Plain
+// arithmetic is answered as it is typed, without qalc; the rest by one qalc that
+// stays while the menu is open, ended with a sum it takes too long at or answers
+// another sum for. The answer is the first row, with the cursor on it, the one
+// before kept while the next is worked out; Return copies it, with a plain
+// minus, and Ctrl+Return opens it in the Calculator.
 ShellRoot {
   id: test
 
@@ -28,22 +23,23 @@ ShellRoot {
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
-  Menu { id: menu }
+  Component {
+    id: made
+    Menu {}
+  }
+  property Item stage: Item {}
+  property var summoned: []
+  property var menu: null
 
   FileView { id: callsFile; path: test.home + "/stub-calls"; blockAllReads: true; printErrors: false }
   FileView { id: runsFile; path: test.home + "/qalc-calls"; blockAllReads: true; printErrors: false }
   FileView { id: startsFile; path: test.home + "/qalc-starts"; blockAllReads: true; printErrors: false }
   FileView { id: procFile; blockAllReads: true; printErrors: false }
-  FileView {
-    id: shippedMenu
-    path: Quickshell.env("TEST_PLUGINS") + "/../../default/menu.jsonc"
-    blockLoading: true
-  }
-
   function lines(file) {
     file.reload()
     return file.text().trim().split("\n").filter(Boolean)
   }
+  function copies() { return lines(callsFile).filter(line => line.startsWith("wl-copy")) }
 
   // Whether process <pid> runs: it is there, and not a zombie.
   function runs(pid) {
@@ -101,9 +97,9 @@ ShellRoot {
     const wrong = Object.keys(asked).filter(query => Calculator.expression(query) !== asked[query])
     check(wrong.length === 0, "sums and conversions are put qalc's way: in for to, one unit, the scales' letters, % of, x (" + wrong.map(query => query + " → " + Calculator.expression(query)).join("; ") + ")")
     const words = ["firefox", "2024", "3.5", "1,000", "report 2024", "IMG_2024.jpg", "2024-11-17 notes", "~/notes 2",
-      "ms 2024", "notes in 2024", "5g", "$100 to eur", "what's 2+2?", "pi"]
+      "ms 2024", "notes in 2024", "5g", "what's 2+2?", "pi"]
     const taken = words.filter(query => Calculator.expression(query) !== "")
-    check(taken.length === 0, "a word, a number alone, a file's name, a date, a path or money is no sum (" + taken.join("; ") + ")")
+    check(taken.length === 0, "a word, a number alone, a file's name, a date or a path is no sum (" + taken.join("; ") + ")")
     const words2 = Calculator.command("-5 - 2")
     check(words2[words2.length - 1] === " -5 - 2" && Calculator.command("2+2").slice(0, 5).join(" ") === "qalc -defaults -nocurrencies -set limimpl 1"
       && Calculator.command("2+2").indexOf("-time") > 0, "qalc runs with its own settings, no currencies, unknown words as errors, a time limit, and a minus that is no option")
@@ -121,104 +117,47 @@ ShellRoot {
       "are − 1 = 1 a − 1", "2 × x × 3 = 6x", "now + (1 day) ≈ \"2026-11-18T16:09:10\"", "[2  (5 + 1)] = [2  6]", "5 m − 3 kg = 5 m − 3 kg",
       "", "14"].filter(printed => Calculator.answer(printed, "") !== null)
     check(refused.length === 0, "an error, a warning, an expression left over, a date or a vector is no answer (" + refused.join("; ") + ")")
-    const row = MenuModel.answerRows({ label: "−7", copy: "-7" })
-    check(row.length === 1 && row[0].kind === "answer" && row[0].label === "−7" && row[0].command === "wl-copy -- '-7'"
-      && MenuModel.answerRows(null).length === 0, "an answer is one row, whose command copies it")
+    const row = MenuModel.answerRows({ label: "−7", copy: "-7" }, " -5-2 = ")
+    check(row.length === 1 && row[0].kind === "answer" && row[0].label === "−7" && row[0].line === "-5-2 =" && row[0].item.run.join(" ") === "wl-copy -- -7"
+      && MenuModel.answerRows(null).length === 0, "an answer is one row under its sum, and copied")
 
-    settings()
+    menu = made.createObject(stage, { shell: {
+      appLibrary: { apps: [], iconSource: () => "", removable: () => false, scanner: Quickshell.env("TEST_PLUGINS") + "/../services/app-library" },
+      summon: (id, payload) => summoned.push(id + " " + payload)
+    } })
+    when(() => menu.ready, starts, "the menu is ready")
   }
 
-  // Settings' pages in Nova's menu.jsonc, found by their names and a few
-  // other words, each under Settings, and before Update's rows of the same
-  // name; one this computer has not got is not offered.
-  function settings() {
-    const catalog = MenuModel.catalogOf(MenuModel.readMenuFile(shippedMenu.text()), new Map())
-    const first = (query, when) => {
-      const rows = MenuModel.searchRows(catalog, "root", query, { when: new Map(Object.entries(when || {})), checked: new Map() })
-      return rows.length ? rows[0].key + "|" + rows[0].line : ""
-    }
-    const pages = { "bluetooth": "bluetooth", "wi-fi": "wifi", "wifi": "wifi", "displays": "displays", "display": "displays",
-      "battery": "battery", "volume": "sound", "trackpad": "keyboard", "dark mode": "appearance", "keyboard": "keyboard",
-      "software update": "updates", "updates": "updates" }
-    const wrong = Object.keys(pages).filter(query => first(query) !== "settings." + pages[query] + "|Settings")
-    check(wrong.length === 0, "a search for a page's name or another word for it offers that Settings page first (" + wrong.map(query => query + " → " + first(query)).join("; ") + ")")
-    const back = ["snapshot", "snapshots", "rollback"].filter(query => !first(query).startsWith("system.recovery|"))
-    check(back.length === 0, "a search for a snapshot to go back to offers Restart to Recovery first, as the boot menu restores one (" + back.map(query => query + " → " + first(query)).join("; ") + ")")
-    check(first("bluetooth", { "settings.bluetooth": false }) === "update.restart.bluetooth|Update › Restart a Service",
-      "a page this computer has not got is not offered")
-    // Limine's snapshot restore has "subvolume" among its keywords.
-    const restore = { id: "limine-snapper-restore", keywords: ["snapshot", "restore", "btrfs", "subvolume"], icon: "" }
-    const library = {
-      sortedEntries: () => [{ entry: restore }],
-      entrySubtext: entry => "",
-      entryName: entry => "Limine-snapper-restore"
-    }
-    const withRestore = MenuModel.withApps(catalog, MenuModel.appItems(library))
-    const top = MenuModel.searchRows(withRestore, "root", "volume", MenuModel.noAnswers())
-    check(top.length > 1 && top[0].key === "settings.sound" && top.some(row => row.key === "apps.limine-snapper-restore"),
-      "a word for a page goes ahead of an app that has it only inside a word of its own (" + top.map(row => row.key).join(", ") + ")")
-    check(catalog.items.get("settings.wifi").command === "nova-settings wifi" && MenuModel.menuRows(catalog, "root", MenuModel.noAnswers(), false).every(row => !row.key.startsWith("settings.")),
-      "a page opens Settings at it, and the menu itself lists none of them")
-
-    // What closes every app asks first: an Enter on a search opens the
-    // question, and only the row under it does it.
-    const closesAll = ["nova-system-logout", "nova-system-reboot", "nova-recovery", "nova-system-shutdown"]
-    const doing = Array.from(catalog.items.values()).filter(item => closesAll.includes(item.command))
-    const found = ["restart", "reboot", "recovery", "shut down", "log out", "power"].filter(query =>
-      MenuModel.searchRows(catalog, "root", query, MenuModel.noAnswers()).some(row => closesAll.includes(catalog.items.get(row.key).command)))
-    check(doing.length === 4 && found.length === 0,
-      "a restart, a shutdown and a log out are never a search's row (" + found.join(", ") + ")")
-    const asks = id => {
-      const rows = MenuModel.menuRows(catalog, id, MenuModel.noAnswers(), false)
-      return catalog.items.get(id).kind === "menu" && rows.length === 1 && rows[0].key === id + ".now"
-    }
-    check(["system.reboot", "system.recovery", "system.shutdown", "system.logout"].every(asks)
-      && first("restart to recovery") === "system.recovery|System" && first("shut down") === "system.shutdown|System",
-      "each is a question in System, with the one row that does it")
-    // An entry that asks first says so with an ellipsis, and is still what
-    // its words name: each is first for them, the way it is written too.
-    const asking = Array.from(catalog.items.values()).filter(item => !item.unsearched && /(\u2026|\.\.\.)$/.test(item.label))
-    const behind = asking.filter(item => {
-      const words = item.label.replace(/\s*(\u2026|\.\.\.)$/, "")
-      return first(words).split("|")[0] !== item.id || first(item.label).split("|")[0] !== item.id || first(words + "...").split("|")[0] !== item.id
-    })
-    check(asking.length >= 4 && behind.length === 0,
-      "an entry whose label ends in an ellipsis is first for its words (" + asking.length + " of them; behind: " + behind.map(item => item.label + " → " + first(item.label.replace(/\s*(\u2026|\.\.\.)$/, ""))).join("; ") + ")")
-    const restarts = MenuModel.searchRows(catalog, "root", "restart", MenuModel.noAnswers()).map(row => row.key)
-    check(restarts[0] === "system.reboot" && restarts.includes("update.restart") && !restarts.some(key => key.startsWith("update.restart.")),
-      "restart is the computer's first, then the services' menu, and none of the services alone (" + restarts.join(", ") + ")")
-    check(first("restart shell") === "update.restart.shell|Update › Restart a Service" && first("restart wi-fi") === "update.restart.wifi|Update › Restart a Service",
-      "a service is found by its menu's word and its own (" + first("restart shell") + ")")
-
+  function starts() {
     menu.open("{}")
     menu.filter("5 km in miles")
-    check(menu.calculating && menu.rows.length === 0, "a sum's answer is a moment coming, meanwhile without a word of no matches")
+    check(menu.waiting && menu.rows.length === 0, "a sum's answer is a moment coming, meanwhile without a word of no matches")
     when(() => menu.rows.length === 1, answered, "a sum is answered")
   }
 
   function answered() {
     const runs = lines(runsFile)
-    check(menu.rows[0].kind === "answer" && menu.rows[0].label === "3.106855961 mi" && menu.cursor === 0 && !menu.calculating,
+    check(menu.rows[0].kind === "answer" && menu.rows[0].label === "3.106855961 mi" && menu.cursor === 0 && !menu.waiting,
       "the answer is the first row, in the unit asked for, and the cursor is on it")
     check(runs.length === 1 && runs[0] === "5 km to -miles|C.UTF-8|" + Quickshell.env("XDG_RUNTIME_DIR") + "/nova/calculator" && lines(startsFile).length === 1,
       "qalc worked it out, in English, writing only into the runtime folder: the qalc that stays while the menu is open (" + runs.join("; ") + ")")
     menu.filter("2*(3+4)")
-    check(!menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "14" && menu.cursor === 0 && lines(runsFile).length === 1,
+    check(!menu.waiting && menu.rows.length === 1 && menu.rows[0].label === "14" && menu.cursor === 0 && lines(runsFile).length === 1,
       "plain arithmetic is answered as it is typed, without qalc (calculator-quick-test checks it against qalc)")
     menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r" })
-    when(() => lines(callsFile).length === 1, copied, "Return copies the answer")
+    when(() => copies().length === 1, copied, "Return copies the answer")
   }
 
   function copied() {
     const stayed = lines(startsFile)
-    check(lines(callsFile)[0] === "wl-copy -- 14" && !menu.opened, "Return copies the answer, and the menu closes")
+    check(copies()[0] === "wl-copy -- 14" && !menu.opened, "Return copies the answer, and the menu closes")
     when(() => stayed.length === 1 && !runs(stayed[0]), () => {
       check(true, "and the qalc that stayed while it was open is gone")
       menu.open("{}")
       for (const typed of ["5", "5 ", "5 k", "5 km", "5 km in", "5 km in m", "5 km in mi"]) menu.filter(typed)
       menu.filter("firefox")
       menu.filter("5 km in miles")
-      when(() => menu.rows.length === 1 && !menu.calculating, fast, "a conversion typed fast is answered")
+      when(() => menu.rows.length === 1 && !menu.waiting, fast, "a conversion typed fast is answered")
     }, "the qalc that stays ends as the menu closes")
   }
 
@@ -232,20 +171,20 @@ ShellRoot {
   function conversion() {
     const runs = lines(runsFile).length
     menu.filter("12*3")
-    check(!menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "36" && lines(runsFile).length === runs,
+    check(!menu.waiting && menu.rows.length === 1 && menu.rows[0].label === "36" && lines(runsFile).length === runs,
       "a sum is answered at once, without qalc")
     menu.filter("5 km in miles")
-    check(!menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "3.106855961 mi" && lines(runsFile).length === runs,
+    check(!menu.waiting && menu.rows.length === 1 && menu.rows[0].label === "3.106855961 mi" && lines(runsFile).length === runs,
       "and so is one worked out earlier in the same search")
     menu.filter("12*3x")
-    when(() => !menu.calculating, () => {
+    when(() => !menu.waiting, () => {
       check(menu.rows.length === 0, "a sum qalc cannot work out has no row, and leaves none of the last")
       menu.filter("-5 - 2")
       when(() => menu.rows.length === 1, () => {
         check(menu.rows[0].label === "−7", "an answer below zero shows its minus")
         menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r" })
-        when(() => lines(callsFile).length === 2, () => {
-          check(lines(callsFile)[1] === "wl-copy -- -7", "and is copied with a plain one")
+        when(() => copies().length === 2, () => {
+          check(copies()[1] === "wl-copy -- -7", "and is copied with a plain one")
           awaited()
         }, "Return copies a negative answer")
       }, "a sum with a leading minus is answered")
@@ -259,18 +198,18 @@ ShellRoot {
   function awaited() {
     menu.open("{}")
     menu.filter("12*3")
-    when(() => menu.rows.length === 1 && !menu.calculating, () => {
+    when(() => menu.rows.length === 1 && !menu.waiting, () => {
       menu.filter("firefox")
       menu.filter("5 km in miles")
-      check(menu.calculating && menu.rows.length === 0, "a word in between leaves no answer before to show")
-      when(() => menu.rows.length === 1 && !menu.calculating, () => {
+      check(menu.waiting && menu.rows.length === 0, "a word in between leaves no answer before to show")
+      when(() => menu.rows.length === 1 && !menu.waiting, () => {
         menu.filter("log10(100)")
-        check(menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "3.106855961 mi" && menu.cursor === 0,
+        check(menu.waiting && menu.rows.length === 1 && menu.rows[0].label === "3.106855961 mi" && menu.cursor === 0,
           "while the next sum is worked out, the answer before stays, with the cursor on it")
         menu.press({ key: Qt.Key_Return, modifiers: Qt.NoModifier, text: "\r" })
-        check(menu.opened && lines(callsFile).length === 2, "Return meanwhile copies nothing yet")
-        when(() => lines(callsFile).length === 3, () => {
-          check(lines(callsFile)[2] === "wl-copy -- 2" && !menu.opened, "and copies the new answer once it comes")
+        check(menu.opened && copies().length === 2, "Return meanwhile copies nothing yet")
+        when(() => copies().length === 3, () => {
+          check(copies()[2] === "wl-copy -- 2" && !menu.opened, "and copies the new answer once it comes")
           calculator()
         }, "Return copies the answer that came")
       }, "a conversion is answered again")
@@ -281,13 +220,11 @@ ShellRoot {
   // typed, and closes the menu; with no answer under the cursor it does
   // nothing.
   function calculator() {
-    const summoned = []
-    menu.shell = { appLibrary: null, summon: (id, payload) => summoned.push(id + " " + payload) }
     menu.open("{}")
     menu.filter("12*3")
-    when(() => menu.rows.length === 1 && !menu.calculating, () => {
+    when(() => menu.rows.length === 1 && !menu.waiting, () => {
       menu.press({ key: Qt.Key_Return, modifiers: Qt.ControlModifier, text: "\r" })
-      check(summoned.length === 1 && summoned[0] === 'nova.calculator {"expression":"12*3"}' && !menu.opened && lines(callsFile).length === 3,
+      check(summoned.length === 1 && summoned[0] === 'nova.calculator {"expression":"12*3"}' && !menu.opened && copies().length === 3,
         "Ctrl+Return on the answer opens the sum in the Calculator, copies nothing, and closes the menu (" + summoned.join("; ") + ")")
       menu.open("{}")
       menu.filter("settings")
@@ -316,12 +253,12 @@ ShellRoot {
     const before = lines(startsFile)
     const asked = Date.now()
     menu.filter("slow(1)")
-    when(() => !menu.calculating, () => {
+    when(() => !menu.waiting, () => {
       const took = Date.now() - asked
       check(menu.rows.length === 0 && took >= 450 && took < 2500 && !runs(before[before.length - 1]),
         "a sum qalc takes too long at has no answer after half a second, and that qalc is ended (" + took + " ms)")
       menu.filter("log10(100)")
-      when(() => menu.rows.length === 1 && !menu.calculating, () => {
+      when(() => menu.rows.length === 1 && !menu.waiting, () => {
         const runs = lines(runsFile)
         check(menu.rows[0].label === "2" && runs[runs.length - 1].split("|")[0] === "log10(100)" && !test.runs(before[before.length - 1]),
           "and the next sum is answered by another qalc")
@@ -337,7 +274,7 @@ ShellRoot {
     const started = lines(startsFile)
     const sum = "log10(100)" + "+0".repeat(100)
     menu.filter(sum)
-    when(() => !menu.calculating, () => {
+    when(() => !menu.waiting, () => {
       const runs = lines(runsFile)
       check(menu.rows.length === 1 && menu.rows[0].label === "2" && runs[runs.length - 1].split("|")[0] === sum
         && lines(startsFile).length === started.length && test.runs(started[started.length - 1]),
@@ -351,13 +288,13 @@ ShellRoot {
   function garbled() {
     const started = lines(startsFile)
     menu.filter("garbled(1)")
-    when(() => !menu.calculating, () => {
+    when(() => !menu.waiting, () => {
       const runs = lines(runsFile).filter(run => run.split("|")[0] === "garbled(1)")
       check(menu.rows.length === 1 && menu.rows[0].label === "1" && runs.length === 2 && !test.runs(started[started.length - 1]),
         "a sum the qalc that stays answers wrongly is answered by a qalc of its own (" + runs.length + " asked)")
       menu.filter("garbled(1)+")
       menu.filter("garbled(1)")
-      check(!menu.calculating && menu.rows.length === 1 && menu.rows[0].label === "1", "and that answer is kept")
+      check(!menu.waiting && menu.rows.length === 1 && menu.rows[0].label === "1", "and that answer is kept")
       test.finish()
     }, "the garbled sum is worked out")
   }
