@@ -7,7 +7,6 @@
     "service"
   ],
   "keepLoaded": true,
-  "first": true,
   "entryPoints": {
     "service": "Service.qml"
   }

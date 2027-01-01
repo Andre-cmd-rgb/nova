@@ -7,7 +7,6 @@
     "bar-widget"
   ],
   "keepLoaded": true,
-  "first": true,
   "entryPoints": {
     "service": "Service.qml",
     "barWidget": "Bell.qml"

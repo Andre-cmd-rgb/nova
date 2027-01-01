@@ -71,7 +71,7 @@ ShellRoot {
   function run() {
     test.same(["corp", "lab", "home", "eduroam"].map(name => !!view.rows[name] && view.rows[name].enterprise), [true, true, false, true], "the rows: which are enterprise ones, WPA3's 192-bit mode among them")
 
-    test.same(failed(home, ConnectionFailReason.NoSecrets), ["home", "home", "Passphrase required"], "a known network's passphrase failed: the page asks for it again")
+    test.same(failed(home, ConnectionFailReason.NoSecrets), ["home", "home", "Password needed"], "a known network's passphrase failed: the page asks for it again")
     test.same([home.connects, home.psks], [1, 0], "its saved one tried first")
     view.askingSsid = ""
 

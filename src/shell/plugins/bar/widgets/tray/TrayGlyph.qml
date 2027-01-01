@@ -20,7 +20,11 @@ Item {
   // Decoded at the screen's pixels, sharp at any scale.
   readonly property int pixels: Math.round(Math.min(width, height) * Screen.devicePixelRatio)
 
-  readonly property bool missing: picture.status === Image.Error || probe.implicitWidth > 1
+  // A size whose pixels are an odd number on this screen: a real icon has
+  // them, the placeholder below one more.
+  readonly property int odd: [1, 2, 3].find(n => Math.round(n * Screen.devicePixelRatio) % 2) ?? 0
+  readonly property bool missing: picture.status === Image.Error
+    || (odd > 0 && Math.round(probe.implicitWidth * Screen.devicePixelRatio) > Math.round(odd * Screen.devicePixelRatio))
     || (picture.status === Image.Null && !Pictures.waiting(url, "", { room: pixels }))
 
   Image {
@@ -37,12 +41,13 @@ Item {
   }
 
   // For an icon with no pixels at all Quickshell draws a placeholder, purple
-  // and black, which is two pixels a side where one was asked for.
+  // and black, of an even number of pixels a side, also where an odd one was
+  // asked for.
   Image {
     id: probe
     visible: false
     source: glyph.url.startsWith("image://qspixmap/") ? picture.source : ""
-    sourceSize: Qt.size(1, 1)
+    sourceSize: Qt.size(glyph.odd, glyph.odd)
     asynchronous: Util.loadsAsync(source)
   }
 

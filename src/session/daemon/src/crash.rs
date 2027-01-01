@@ -195,7 +195,7 @@ pub fn notice(class: &str, folders: &[PathBuf]) -> Vec<String> {
     words
 }
 
-/// What opens an entry again, as the menu opens it (AppSearch.launchWords).
+/// What opens an entry again, as the menu opens it.
 pub fn launch_words(id: &str) -> Vec<String> {
     let plain = id
         .chars()

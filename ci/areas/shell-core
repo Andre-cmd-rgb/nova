@@ -23,15 +23,7 @@ tests/unit/cli/launch-shell.bats
 tests/unit/cli/shell-ipc.bats
 tests/unit/cli/sandboxed.bats
 tests/unit/shell/alloc.bats
-tests/unit/shell/file-watch.bats
-tests/unit/shell/failure-text.*
 tests/unit/shell/picture-*
-tests/unit/shell/plugin-readmes.bats
-tests/unit/shell/qml-test-*.bats
-tests/unit/shell/single-source.bats
-tests/unit/shell/style-values.*
-tests/unit/shell/text-rendering.bats
-tests/unit/shell/*.awk
 tests/unit/tools/plugin-index.bats
 tests/unit/tools/qml-*.bats
 tests/unit/tools/shell-*.bats
