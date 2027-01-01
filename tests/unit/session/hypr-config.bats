@@ -220,11 +220,12 @@ look() {
 }
 
 @test "gaps, borders and corners are on the 4 px grid, and no gaps takes all three away" {
-  shown() { grep -E '^general\.(border_size|gaps_in|gaps_out)=|^decoration\.rounding=' <<<"$(look)" | paste -sd' '; }
-  # A gap between two windows is twice gaps_in: as wide as the screen's edge.
-  [ "$(shown)" = "decoration.rounding=8 general.border_size=2 general.gaps_in=4 general.gaps_out=8" ]
+  shown() { grep -E '^general\.(border_size|gaps_in|gaps_out)=|rounding=' <<<"$(look)" | paste -sd' '; }
+  # A gap between two windows is twice gaps_in: as wide as the screen's edge. A
+  # group's tabs have the corners of the windows under them.
+  [ "$(shown)" = "decoration.rounding=8 general.border_size=2 general.gaps_in=4 general.gaps_out=8 group.groupbar.gradient_rounding=8" ]
   toggle window-no-gaps
-  [ "$(shown)" = "decoration.rounding=0 general.border_size=0 general.gaps_in=0 general.gaps_out=0" ]
+  [ "$(shown)" = "decoration.rounding=0 general.border_size=0 general.gaps_in=0 general.gaps_out=0 group.groupbar.gradient_rounding=0" ]
 }
 
 @test "reduced motion: every animation is off, a theme's or yours too" {
@@ -750,6 +751,14 @@ window_rule {match={class=org\.quickshell,title=Welcome to Nova},pin=true}' ]
   [ "$(grep -o '{match={[^}]*},no_blur=[a-z]*}' <<<"$rules")" = '{match={class=.*},no_blur=true}
 {match={tag=terminal},no_blur=false}' ]
   [ "$(grep 'no_shadow' <<<"$rules")" = 'window_rule {match={float=false},no_shadow=true}' ]
+}
+
+@test "the shadow on a light theme's desktop is a lighter one" {
+  theme
+  sed -i 's/"121212" == /"light" == /' "$THEME"
+  look | grep -qxF 'decoration.shadow.color=rgba(0000002e)'
+  sed -i 's/"light" == /"dark" == /' "$THEME"
+  look | grep -qxF 'decoration.shadow.color=rgba(00000066)'
 }
 
 # -------------------------------------------------------------------- motion

@@ -6,9 +6,10 @@ import qs.Commons
 // An icon an app sends, as Quickshell hands it over: an image:// URL of
 // pixels it holds, a name to look up in the theme or in the app's own folder,
 // or a file, which is shown from a copy (Commons/Pictures.qml). One named
-// "...-symbolic" is drawn in <tint>, as its own colour may vanish on the bar.
-// Where there is no picture to show, the initial of <name> stands in: an
-// empty place would still take clicks.
+// "...-symbolic" is drawn in <tint>, and so is one in a single grey that would
+// vanish here: a white one on a light bar, a black one on a dark bar. Where
+// there is no picture to show, the initial of <name> stands in: an empty place
+// would still take clicks.
 Item {
   id: glyph
 
@@ -18,6 +19,11 @@ Item {
 
   readonly property string url: String(source || "")
   readonly property bool symbolic: url.split("?")[0].endsWith("-symbolic")
+  // The one grey it is in, or null.
+  property var grey: null
+  // What a dark ink is for is light, and the other way round.
+  readonly property color paper: Util.contrast(tint, "white") > Util.contrast(tint, "black") ? "white" : "black"
+  readonly property bool inked: symbolic || (grey !== null && Util.contrast(grey, paper) < 3)
   // Decoded at the screen's own pixels and laid on whole ones (settle),
   // sharp at any scale. Qt's Screen takes 1.5 for 2; the window has it right.
   readonly property real ratio: QsWindow.window?.devicePixelRatio || Screen.devicePixelRatio
@@ -63,9 +69,41 @@ Item {
     // One that has as many pixels as its place is drawn pixel by pixel.
     smooth: Math.round(Math.max(implicitWidth, implicitHeight)) !== glyph.asked
     asynchronous: Util.loadsAsync(source)
-    // A symbolic one shows through the effect, which reads it as a layer.
-    visible: !glyph.symbolic && !glyph.missing
-    layer.enabled: glyph.symbolic
+    // One in the tint shows through the effect, which reads it as a layer.
+    visible: !glyph.inked && !glyph.missing
+    layer.enabled: glyph.inked
+  }
+
+  // Reads the picture's pixels, drawn small: of one it has not loaded itself it
+  // draws nothing. It asks for twice as many each way, as on a sharp screen it
+  // has more; those it has not are clear.
+  Canvas {
+    id: reader
+    readonly property string from: picture.status === Image.Ready ? String(picture.source) : ""
+    visible: false
+    width: 16
+    height: 16
+    onFromChanged: {
+      if (from !== "") loadImage(from)
+      requestPaint()
+    }
+    onImageLoaded: requestPaint()
+    onPaint: {
+      if (from === "" || !isImageLoaded(from)) return
+      const pen = getContext("2d")
+      pen.clearRect(0, 0, width, height)
+      pen.drawImage(from, 0, 0, width, height)
+      unloadImage(from)
+      const bytes = pen.getImageData(0, 0, 2 * width, 2 * height).data
+      let low = 255, high = 0
+      for (let at = 0; at < bytes.length; at += 4) {
+        if (bytes[at + 3] < 128) continue
+        low = Math.min(low, bytes[at], bytes[at + 1], bytes[at + 2])
+        high = Math.max(high, bytes[at], bytes[at + 1], bytes[at + 2])
+      }
+      const shade = (low + high) / 510
+      glyph.grey = high >= low && high - low < 48 ? Qt.rgba(shade, shade, shade, 1) : null
+    }
   }
 
   // For an icon with no pixels at all Quickshell draws a placeholder, purple
@@ -96,7 +134,10 @@ Item {
   MultiEffect {
     anchors.fill: picture
     source: picture
-    visible: glyph.symbolic
+    visible: glyph.inked
+    // It colours each pixel as far as that is light: all are made white first.
+    contrast: -1
+    brightness: 0.5
     colorization: 1.0
     colorizationColor: glyph.tint
   }

@@ -10,7 +10,7 @@ import qs.Ui
 // the page is open, the ones nearby that could be.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // BlueZ, or a test's stand-in.
   property var bluez: Bluetooth
@@ -136,7 +136,7 @@ Column {
         : root.failure.address === modelData ? root.failure.text : "")
     Row {
       spacing: Style.space(8)
-      opacity: entry.busy === "" ? 1 : 0.5
+      opacity: entry.busy === "" ? 1 : Style.disabledOpacity
       Button {
         visible: entry.row.paired === true
         text: "Forget"

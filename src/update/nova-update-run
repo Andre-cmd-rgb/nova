@@ -51,6 +51,7 @@ fi
 
 if ! running; then
   ! $attach || exit 3
+  # shellcheck disable=SC1111 # the quotes are for the eye
   ! nova-in-snapshot ||
     end failed "This is a snapshot, and an update would not last in it. Restore it first, with “Restore now” or limine-snapper-restore, and update then."
   battery=$(cat "${NOVA_SYS:-/sys}"/class/power_supply/BAT*/capacity 2>/dev/null | sort -n | sed -n 1p) || true

@@ -179,6 +179,7 @@ Scope {
 
     PanelWindow {
       required property ShellScreen modelData
+      contentItem { x: Style.nudge; y: Style.nudge }
 
       screen: modelData
       anchors { left: true; right: true; top: true; bottom: true }

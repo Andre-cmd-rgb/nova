@@ -8,7 +8,7 @@ import "Model.js" as Model
 // typed as 2026-10-29 or 29/10/2026, times as 9:30, 930 or 9:30 pm; a new
 // start takes the end with it. Only what was changed is saved, and what a
 // read-only calendar has is shown, not edited.
-Card {
+Sheet {
   id: editor
 
   required property var calendar
@@ -46,8 +46,8 @@ Card {
   }
 
   title: isNew ? (isEvent ? "New event" : "New task") : isEvent ? "Event" : "Task"
-  cardWidth: Style.space(460)
   onCanceled: opened = false
+  onAccepted: save()
 
   function dateText(time) {
     return Qt.formatDate(new Date(time), "yyyy-MM-dd")
@@ -233,18 +233,28 @@ Card {
     editor.calendar.saveItem(occ, kind, v)
   }
 
-  function entered(event) {
-    event.accepted = !notes.activeFocus || readOnly
-    if (event.accepted) save()
-  }
-  Keys.onReturnPressed: function (event) { entered(event) }
-  Keys.onEnterPressed: function (event) { entered(event) }
-
   component Input: TextField {
-    height: Style.space(32)
     readOnly: editor.readOnly
     // In a Field, its label; on its own, what it asks for.
     Accessible.name: (parent && parent.parent && parent.parent.label) || placeholderText
+  }
+  // Its track, not the ring round it, is in line with the fields.
+  component OnOff: Field {
+    id: onOff
+    property bool checked: false
+    signal toggled()
+    Item {
+      width: knob.width - knob.ringGap
+      height: Style.spacing.controlHeight
+      ToggleSwitch {
+        id: knob
+        x: -ringGap
+        anchors.verticalCenter: parent.verticalCenter
+        name: onOff.label
+        checked: onOff.checked
+        onToggled: onOff.toggled()
+      }
+    }
   }
   component Day: Input {
     width: Style.space(112)
@@ -257,7 +267,7 @@ Card {
   component Weekday: Words {
     property string date: ""
     readonly property real day: Model.parseDate(date)
-    height: Style.space(32)
+    height: Style.spacing.controlHeight
     verticalAlignment: Text.AlignVCenter
     text: isNaN(day) ? "" : editor.calendar.weekdayName(day, true)
     quiet: true
@@ -265,7 +275,6 @@ Card {
   }
   component Choice: Dropdown {
     width: Math.min(Style.space(240), parent ? parent.width : 0)
-    rowHeight: Style.space(32)
     enabled: !editor.readOnly
   }
 
@@ -289,7 +298,7 @@ Card {
     Rectangle {
       id: dot
       width: Style.space(4)
-      height: Style.space(32)
+      height: Style.spacing.controlHeight
       radius: width / 2
       color: editor.store ? editor.store.colorOf(editor.calendarId) : Commons.Color.accent
     }
@@ -302,7 +311,7 @@ Card {
     }
     Words {
       visible: editor.readOnly
-      height: Style.space(32)
+      height: Style.spacing.controlHeight
       verticalAlignment: Text.AlignVCenter
       text: editor.calendar.calendarName(editor.calendarId)
     }
@@ -310,12 +319,11 @@ Card {
 
   // ---- an event
 
-  Toggle {
+  OnOff {
     visible: editor.isEvent && !editor.readOnly
-    width: parent.width
     label: "All day"
     checked: editor.allDay
-    onClicked: editor.setAllDay(!editor.allDay)
+    onToggled: editor.setAllDay(!editor.allDay)
   }
   Field {
     visible: editor.isEvent
@@ -374,13 +382,12 @@ Card {
     Clock { id: dueClock; visible: true; placeholderText: "Any time" }
     Weekday { date: dueDate.text }
   }
-  Toggle {
+  OnOff {
     visible: !editor.isEvent && !editor.isNew
-    width: parent.width
     enabled: !editor.readOnly
     label: "Done"
     checked: editor.done
-    onClicked: editor.done = !editor.done
+    onToggled: editor.done = !editor.done
   }
 
   NotesField {
@@ -400,45 +407,39 @@ Card {
     wrapMode: Text.Wrap
   }
 
-  buttons: [
+  aside: Button {
+    visible: !editor.isNew && !editor.readOnly
+    tabStop: true
+    text: "Delete"
+    danger: true
+    bordered: true
+    onClicked: {
+      editor.opened = false
+      editor.calendar.deleteItem(editor.occ)
+    }
+  }
+  actions: [
     Button {
-      visible: !editor.isNew && !editor.readOnly
+      visible: !editor.readOnly
       tabStop: true
-      text: "Delete"
-      foreground: Commons.Color.urgent
+      text: "Cancel"
       bordered: true
-      onClicked: {
-        editor.opened = false
-        editor.calendar.deleteItem(editor.occ)
-      }
+      onClicked: editor.opened = false
     },
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button {
-        visible: !editor.readOnly
-        tabStop: true
-        text: "Cancel"
-        bordered: true
-        onClicked: editor.opened = false
-      }
-      Button {
-        visible: !editor.readOnly
-        tabStop: true
-        text: "Save"
-        bordered: true
-        selected: true
-        onClicked: editor.save()
-      }
-      Button {
-        id: closeButton
-        visible: editor.readOnly
-        tabStop: true
-        text: "Close"
-        bordered: true
-        selected: true
-        onClicked: editor.opened = false
-      }
+    Button {
+      visible: !editor.readOnly
+      tabStop: true
+      text: "Save"
+      primary: true
+      onClicked: editor.save()
+    },
+    Button {
+      id: closeButton
+      visible: editor.readOnly
+      tabStop: true
+      text: "Close"
+      bordered: true
+      onClicked: editor.opened = false
     }
   ]
 }

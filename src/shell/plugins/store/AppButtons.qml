@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 import "StoreModel.js" as Model
 
@@ -59,7 +58,7 @@ Flow {
     visible: buttons.confirming
     tabStop: true
     bordered: true
-    foreground: Commons.Color.urgent
+    danger: true
     text: "Remove"
     onClicked: {
       buttons.confirming = false

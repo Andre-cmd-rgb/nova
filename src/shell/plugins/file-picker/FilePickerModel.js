@@ -395,7 +395,8 @@ var GLYPHS = {
   pdf: 0xF0226, document: 0xF0219, code: 0xF0169, file: 0xF0214, link: 0xF005C,
   home: 0xF02DC, desktop: 0xF0379, documents: 0xF0219, downloads: 0xF01DA, music: 0xF0388,
   pictures: 0xF02E9, videos: 0xF0567, bookmark: 0xF00C0, drive: 0xF02CA, computer: 0xF0322, recent: 0xF02DA,
-  back: 0xF004D, forward: 0xF0054, up: 0xF0143, down: 0xF0140, plus: 0xF0415, shown: 0xF0208, hidden: 0xF0209
+  back: 0xF004D, forward: 0xF0054, up: 0xF0143, down: 0xF0140, plus: 0xF0415, shown: 0xF0208, hidden: 0xF0209,
+  find: 0xF0349, lock: 0xF033E, "cloud-off": 0xF0164
 }
 
 // A glyph of Nova's icon font: a place's, a kind of file's, a button's.

@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 
 // A pane at a side of the window: beside the calendar where that leaves it
 // room enough, and over it otherwise, sliding in from its side.
@@ -32,8 +33,8 @@ Item {
     anchors.fill: parent
     color: Qt.tint(Commons.Color.background, Qt.alpha(Commons.Color.foreground, 0.03))
   }
-  Rule {
+  PanelSeparator {
+    upright: true
     x: pane.atRight ? 0 : parent.width - width
-    height: parent.height
   }
 }

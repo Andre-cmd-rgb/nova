@@ -204,7 +204,7 @@ ShellRoot {
   // Nothing on its way in or out.
   function settled(item) {
     return !find(item, i => i.visible && ((i.open !== undefined && i.taken !== undefined && i.open > 0 && i.open < 1)
-      || (i.opened !== undefined && i.cardWidth !== undefined && i.opacity < 1)))
+      || (i.opened !== undefined && i.cardWidth !== undefined && find(i, part => part.parent === i && part.opacity < 1))))
   }
 
   Rectangle {

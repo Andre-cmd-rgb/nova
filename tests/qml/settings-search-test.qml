@@ -66,12 +66,12 @@ Column {
   Line { label: "Label: " + count; Button { text: "Clear History" } }
   Line { label: "Keep these settings?" }
   Line { label: "No cameras" }
-  SettingsSheet { Line { label: "A sheet's row" } }
+  Sheet { Line { label: "A sheet's row" } }
   AskSheet {}
   PrivacyView {}
   component Kind: Section { Line { label: "Ask first" } }
 }`,
-      AskSheet: `SettingsSheet { Line { label: "Another sheet's row" } }`
+      AskSheet: `Sheet { Line { label: "Another sheet's row" } }`
     }
     const pages = [{ id: "privacy", label: "Privacy", icon: "P", views: ["PrivacyView"], words: ["tracking"] },
       { id: "sound", label: "Sound", icon: "S", views: [], words: [] }]
@@ -127,7 +127,7 @@ Column {
       ["resolution", "displays: Resolution"], ["beamer", "displays: Displays"], ["hertz", "displays: Refresh rate"], ["mirror", "displays: Use as"], ["zoom", "displays: Scale"], ["blue light", "displays: Night light"],
       ["volume", "sound: Volume"], ["headset", "sound: Output"], ["microphone", "sound: Input"], ["mute", "sound: Sound"], ["do not disturb", "notifications: Do Not Disturb"],
       ["mouse speed", "keyboard: Speed"], ["scroll direction", "keyboard: Natural scrolling"], ["keyboard language", "keyboard: Keyboard layouts"], ["printer", "printers: Printers"],
-      ["change password", "lock: Password"], ["screensaver", "lock: Lock when unused for"], ["screen off", "lock: When locked, turn off the screen after"], ["fingerprint", "lock: Fingerprint"],
+      ["change password", "lock: Password"], ["screensaver", "lock: Lock when unused for"], ["screen off", "lock: Turn off the screen after"], ["fingerprint", "lock: Fingerprint"],
       ["default browser", "apps: Web browser"], ["console", "apps: Terminal"], ["country", "language: Region"], ["24h", "date-time: 24-hour time"], ["summer time", "date-time: Time zone"],
       ["bios", "updates: Firmware"], ["ram", "about: Memory"], ["memory", "about: Memory"], ["disk space", "about: Storage"], ["graphic card", "about: Graphics"], ["computer name", "about: Name"], ["energy saving", "battery: Battery"]])
       same(first(query), want, "\"" + query + "\"")

@@ -18,13 +18,15 @@ Column {
   readonly property bool battery: (sections.has || {}).battery === true
   onArgsChanged: if (args.sheet === "password") passwordSheet.open()
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // One of the lock's times to dark: <key> of the state's, <side> for the
   // command that sets it.
   component ScreenOff: ButtonGroup {
     required property string key
     required property string side
+    // Two rows have the same words.
+    name: "Turn off the screen after" + (root.battery ? side === "battery" ? ", on battery" : ", plugged in" : "")
     readonly property int seconds: IdleTimes.seconds(root.info[key], key)
     options: IdleTimes.choices([1, 2, 5, 10], seconds)
     value: IdleTimes.chosen(seconds)
@@ -34,7 +36,6 @@ Column {
   PasswordSheet {
     id: passwordSheet
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
     onChanged: saved.restart()
   }
@@ -59,14 +60,16 @@ Column {
   }
 
   Section {
-    title: "LOCK WHEN UNUSED FOR"
-    ButtonGroup {
-      id: after
-      // No more than the narrowest window has room for, one set by hand with them.
-      readonly property int seconds: IdleTimes.seconds(root.info.seconds, "lock")
-      options: IdleTimes.choices([1, 5, 10, 30], seconds)
-      value: IdleTimes.chosen(seconds)
-      onChanged: value => root.run(["nova-idle-lock", value], { seconds: value === "never" ? 0 : Number(value) * 60 })
+    ListRow {
+      label: "Lock when unused for"
+      ButtonGroup {
+        id: after
+        // No more than the narrowest window has room for, one set by hand with them.
+        readonly property int seconds: IdleTimes.seconds(root.info.seconds, "lock")
+        options: IdleTimes.choices([1, 5, 10, 30], seconds)
+        value: IdleTimes.chosen(seconds)
+        onChanged: value => root.run(["nova-idle-lock", value], { seconds: value === "never" ? 0 : Number(value) * 60 })
+      }
     }
     footer: Caption {
       width: parent.width
@@ -76,20 +79,16 @@ Column {
   }
 
   Section {
-    title: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
-    visible: !root.battery
-    ScreenOff { key: "screenOff"; side: "plugged-in" }
-  }
-
-  Section {
-    title: "WHEN LOCKED, TURN OFF THE SCREEN AFTER"
-    visible: root.battery
+    title: "WHEN LOCKED"
     ListRow {
-      label: "Plugged in"
+      label: "Turn off the screen after"
+      detail: root.battery ? "Plugged in" : ""
       ScreenOff { key: "screenOff"; side: "plugged-in" }
     }
     ListRow {
-      label: "On battery"
+      visible: root.battery
+      label: "Turn off the screen after"
+      detail: "On battery"
       ScreenOff { id: dark; key: "screenOffOnBattery"; side: "battery" }
     }
   }

@@ -9,6 +9,7 @@ import qs.Commons
 // Clicks and keys go past it.
 PanelWindow {
   id: window
+  contentItem { x: Style.nudge; y: Style.nudge }
 
   // The layer's namespace.
   property string name: ""

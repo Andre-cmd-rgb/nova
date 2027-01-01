@@ -286,7 +286,9 @@ class Computer(VM):
         self.check(f"{when}: nothing crashed", self.run(f"coredumpctl list --no-legend --no-pager 2>/dev/null | grep -vE {shlex.quote(besides)}", check=False))
         shell = self.journal("-t nova-shell -p warning")
         self.text(f"shell-{when}.txt".replace(" ", "-"), "\n".join(shell))
-        self.check(f"{when}: no errors from the shell", "\n".join(self.journal("-t nova-shell -p err") + [line for line in shell if CODE.search(line)]))
+        # A runner has no graphics card for the small live pictures of windows.
+        errors = [line for line in self.journal("-t nova-shell -p err") if "Failed to find render device" not in line]
+        self.check(f"{when}: no errors from the shell", "\n".join(errors + [line for line in shell if CODE.search(line)]))
         if self.ok(f"pgrep -u {USER} -x Hyprland"):
             errors = self.me("hyprctl configerrors", check=False).strip()
             self.check(f"{when}: Hyprland takes the whole configuration", "" if errors in ("", "no errors") else errors)

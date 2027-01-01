@@ -1,6 +1,5 @@
 import QtQuick
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 
 // What Settings' search found: each page with something on it, and under it
@@ -35,12 +34,10 @@ ListView {
     onClicked: list.picked(index)
   }
 
-  Caption {
-    x: Style.space(10)
-    y: Style.space(6)
-    width: list.width - 2 * x
+  EmptyState {
+    parent: list
     visible: list.count === 0
-    text: "No results"
-    font.pixelSize: Style.font.body
+    glyph: "\u{F0349}"
+    title: "No results"
   }
 }

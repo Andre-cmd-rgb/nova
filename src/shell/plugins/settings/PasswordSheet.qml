@@ -7,7 +7,7 @@ import qs.Ui
 // Changes the account's password, and the login keyring's with it
 // (src/account). The passwords go to the helper alone, and the fields are
 // emptied as they do.
-SettingsSheet {
+Sheet {
   id: root
 
   property alias currentPassword: current.text
@@ -33,7 +33,6 @@ SettingsSheet {
     error = ""
     note = ""
     opened = true
-    current.forceActiveFocus()
   }
 
   // Not while the change is being made: stopped halfway, nobody could say
@@ -78,7 +77,16 @@ SettingsSheet {
     }
   }
 
+  title: note !== "" ? "Password changed" : "Change password"
+  first: current
   onCanceled: cancel()
+  // Return goes on to what is still to be typed.
+  onAccepted: {
+    const empty = [current, next, repeated].find(field => !field.text)
+    if (note !== "") cancel()
+    else if (empty) empty.forceActiveFocus()
+    else submit()
+  }
   Component.onDestruction: cancel()
 
   Process {
@@ -97,28 +105,17 @@ SettingsSheet {
     onRunningChanged: if (!running) root.finish(-1, "")
   }
 
-  Text {
-    width: parent.width
-    text: root.note !== "" ? "Password changed" : "Change password"
-    textFormat: Text.PlainText
-    color: Commons.Color.foreground
-    font.family: Style.font.family
-    font.pixelSize: Style.font.title
-  }
   Secret {
     id: current
     placeholderText: "Current password"
-    onAccepted: next.forceActiveFocus()
   }
   Secret {
     id: next
     placeholderText: "New password"
-    onAccepted: repeated.forceActiveFocus()
   }
   Secret {
     id: repeated
     placeholderText: "New password again"
-    onAccepted: root.submit()
   }
   Caption {
     width: parent.width
@@ -127,25 +124,24 @@ SettingsSheet {
     color: root.error !== "" ? Commons.Color.urgent : Commons.Color.foreground
     Accessible.role: Accessible.AlertMessage
   }
-  Row {
-    anchors.right: parent.right
-    spacing: Style.space(8)
-    opacity: root.busy ? 0.5 : 1
+  actions: [
     Button {
       text: root.note !== "" ? "Done" : "Cancel"
       bordered: true
+      primary: root.note !== ""
       tabStop: true
+      enabled: !root.busy
       onClicked: root.cancel()
-    }
+    },
     Button {
       visible: root.note === ""
       text: "Change"
-      bordered: true
-      selected: true
+      primary: true
       tabStop: true
+      enabled: !root.busy
       onClicked: root.submit()
     }
-  }
+  ]
 
   // A password's field: dots for what is typed, shut while the change runs.
   component Secret: TextField {

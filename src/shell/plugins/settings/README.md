@@ -38,7 +38,7 @@ read them in `Component.onCompleted`:
 | `property var args: ({})` | what Settings was opened with: `{"page": "printers", "printer": "Office"}` |
 | `property var shell: null` | for `shell.serviceFor(id)` and `shell.appLibrary` |
 | `property bool seen: true` | false while the window is out of sight, on another workspace or behind the lock: nothing is scanned or read again and again then |
-| `property Item overlayParent: null` | the `parent` of a `SettingsSheet`, which goes over the whole window |
+| `property Item overlayParent: null` | the `parent` of a `Sheet`, which goes over the whole window, at `z: 100` |
 | `width` | |
 
 A view that runs a change itself says so with `readonly property bool changing`:
@@ -52,8 +52,8 @@ again; `checking()`, and the page's `FirmwareView` looks for updates too.
 
 It is made of `Section`, with a `title` in capitals, holding `ListRow`, `Toggle`
 and `Block` rows; a note or an adding button is the section's `footer`.
-Details and questions go in a `SettingsSheet`, and why something the view ran
-itself failed in a `Failure`. Sections stand `Style.space(22)` apart.
+Details and questions go in a `Sheet`, and why something the view ran
+itself failed in a `Failure`. Sections stand `Style.spacing.huge` apart.
 
 The search reads titles, labels, details and options written as plain text in
 the QML (`SettingsSearch.js`). A view whose rows come as it runs names a

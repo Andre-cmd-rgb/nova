@@ -88,8 +88,9 @@ journal() { # text
   diff -r "$NOVA_PATH/first-login/hypr" "$config/hypr"
 }
 
-@test "the first login sets Nova's font, and no login after it" {
-  stub nova-font-set 'echo "$1" >>"$SCRATCH/font"'
+@test "the first login sets Nova's font, where Nova's files were there before it too, and no login after it" {
+  stub nova-font-set 'echo "$1" >>"$SCRATCH/font"; mkdir -p "$HOME/.local/state/nova/look"; : >"$HOME/.local/state/nova/look/fonts.conf"'
+  mkdir -p "$config/hypr"
   start
   start
   [ "$(cat "$SCRATCH/font")" = "JetBrainsMono Nerd Font" ]

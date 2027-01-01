@@ -43,7 +43,7 @@ PanelKeys {
   readonly property var weeks: Model.monthGrid(shownAt.year, shownAt.month, clock.weekStart, dayKey)
   readonly property var days: weeks.reduce((all, week) => all.concat(week.days), [])
 
-  // Past midnight the outline goes to the new day, and the day chosen because
+  // Past midnight the accent goes to the new day, and the day chosen because
   // it was today with it.
   readonly property string clockDay: Model.keyOf(clock.now)
   onClockDayChanged: {

@@ -20,6 +20,8 @@ Controls.TextArea {
   topPadding: face.inset.top
   bottomPadding: face.inset.bottom
 
+  cursorDelegate: Caret {}
+
   Accessible.name: placeholderText
   // Tab goes on to the next field, as everywhere.
   Keys.priority: Keys.BeforeItem

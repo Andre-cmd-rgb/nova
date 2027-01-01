@@ -145,7 +145,8 @@ ShellRoot {
       held.failedAt = page.sectionOf(all(page, item => item.label === "CPU")[0])
       held.failure = scene.failure
     }
-    waiter.when(() => page.views.length === 1 && page.views[0] && (scene.page !== "appearance" || pictures().length === 5)
+    // Five backgrounds, and the theme whose own is among them.
+    waiter.when(() => page.views.length === 1 && page.views[0] && (scene.page !== "appearance" || pictures().length === 6)
       && pictures().every(picture => picture.status === Image.Ready), scene.name + " is there", () => {
       look(479, 12, scene.name + " in the narrowest window", () => picture(scene.name + "-narrow",
         () => look(1700, 12, "in the widest",

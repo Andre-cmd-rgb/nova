@@ -113,10 +113,12 @@ ShellRoot {
     row(bar, "Transparent").clicked()
     same(test.ran, ["nova-bar transparent false", { transparent: false }], "the bar solid")
 
-    same(row(lock, "On battery"), null, "Lock screen: one time to dark without a battery")
+    const dark = () => all(lock, item => item.label === "Turn off the screen after" && item.settingsRow === true && item.visible)
+    same(dark().map(one => one.detail), [""], "Lock screen: one time to dark without a battery")
     lock.sections = { has: { battery: true } }
-    const battery = control(lock, "On battery")
-    same(battery.value, "1", "and one on battery with one")
+    same(dark().map(one => one.detail), ["Plugged in", "On battery"], "and two with one")
+    const battery = all(dark()[1], item => item.options !== undefined)[0]
+    same([battery.value, battery.name], ["1", "Turn off the screen after, on battery"], "the one on battery as it is set, and told apart by a screen reader")
     battery.changed("never")
     same(test.ran, ["nova-idle-screen-off battery never", { screenOffOnBattery: 0 }], "which is set apart")
     const sleep = () => all(lock, item => item.options !== undefined && item.visible && String(item.name).toLowerCase() === "when locked on battery, sleep after")[0]

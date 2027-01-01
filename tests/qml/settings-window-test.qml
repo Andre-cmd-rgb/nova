@@ -101,12 +101,31 @@ ShellRoot {
       same([ids.indexOf("bluetooth"), ids.indexOf("battery"), ids.indexOf("power") > 0], [-1, -1, true], "only the pages this computer has a use for")
       same(row("Transparent").checked, true, "with what is set")
       same(readCount().every(line => line === "state has bar"), true, "and only its sections are read")
+      const pages = shown(item => item.follow !== undefined)
+      same(window().contentItem.height - pages.mapToItem(window().contentItem, 0, pages.height).y, pages.mapToItem(window().contentItem, 0, 0).x,
+        "the last page in sight keeps off the window's edge, as from its side")
       again()
     })
   }
 
   function again() {
     settings.close()
+    settings.open("{}")
+    const pages = shown(item => item.follow !== undefined)
+    waiter.when(() => pages.height > 0 && pages.count === settings.pages.length, "opened again", () => {
+      // As it opens it measures the test's own screen.
+      settings.fitTo(1536, 960)
+      const room = settings.fit.height - (window().contentItem.height - pages.height)
+      same([pages.contentHeight <= room, settings.fit.height <= 960 - 80], [true, true],
+        "every page's name is in sight on a laptop's screen (" + pages.contentHeight + " in " + room + ")")
+      settings.close()
+      settings.fitTo(1280, 680)
+      same(settings.fit.height, 600, "and on a small screen the window is no higher than that has room for")
+      first()
+    })
+  }
+
+  function first() {
     settings.open("{}")
     same(settings.page, settings.pages[0].id, "opened with no page, it is at the first")
     settings.open(JSON.stringify({ page: "bar" }))
@@ -259,9 +278,9 @@ ShellRoot {
     same(settings.query, "t", "a key that types starts a search")
     settings.query = "lock when unused"
     const best = settings.found.rows[settings.found.best]
-    same([best.page, best.label], ["lock", "Lock when unused for"], "it finds a section")
+    same([best.page, best.label], ["lock", "Lock when unused for"], "it finds a setting")
     keys.picked(best)
-    waiter.when(() => settings.page === "lock" && shown(item => item.framed !== undefined && item.found === true), "picked, its page opens with it lit", () => {
+    waiter.when(() => settings.page === "lock" && shown(item => item.settingsRow === true && item.found === true), "picked, its page opens with it lit", () => {
       same(settings.press({ key: Qt.Key_Escape, text: "", modifiers: Qt.NoModifier }), true, "Escape")
       same([settings.query, test.hidden], ["", false], "clears the search")
       settings.press({ key: Qt.Key_Escape, text: "", modifiers: Qt.NoModifier })

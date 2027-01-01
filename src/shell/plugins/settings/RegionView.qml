@@ -9,7 +9,7 @@ import "RegionModel.js" as Model
 // session alone.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var info: ({})
   property var run: null
@@ -99,7 +99,6 @@ Column {
   PickSheet {
     id: languages
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
     title: "Language for apps"
     choices: Model.choices(root.list, "language", root.nativeName)
@@ -110,7 +109,6 @@ Column {
   PickSheet {
     id: regions
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
     title: "Region"
     choices: Model.choices(root.list, "region", root.nativeName)

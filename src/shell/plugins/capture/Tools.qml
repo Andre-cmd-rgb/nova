@@ -21,8 +21,8 @@ BorderSurface {
   radius: Style.cornerRadius
   color: Commons.Color.popups.background
   frame: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.surfaceBorderWidth)
-  width: inset.left + content.width + inset.right
-  height: inset.top + content.height + inset.bottom
+  width: sharp(inset.left + content.width + inset.right)
+  height: sharp(inset.top + content.height + inset.bottom)
 
   Accessible.role: Accessible.ToolBar
   Accessible.name: hint.text
@@ -36,8 +36,8 @@ BorderSurface {
 
   Column {
     id: content
-    x: tools.inset.left
-    y: tools.inset.top
+    x: tools.sharp(tools.inset.left)
+    y: tools.sharp(tools.inset.top)
     width: Math.max(buttons.width, Math.min(hint.implicitWidth, tools.room - tools.inset.left - tools.inset.right))
     spacing: Style.spacing.xl
 
@@ -45,7 +45,7 @@ BorderSurface {
       id: buttons
       readonly property real wanted: Array.prototype.reduce.call(children,
         (sum, item) => item.visible ? sum + item.implicitWidth + spacing : sum, 1 - spacing)
-      anchors.horizontalCenter: parent.horizontalCenter
+      x: tools.sharp((parent.width - width) / 2)
       width: Math.min(wanted, tools.room - tools.inset.left - tools.inset.right)
       spacing: Style.spacing.md
 

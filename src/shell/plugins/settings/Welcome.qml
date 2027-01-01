@@ -197,6 +197,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Welcome to Nova"
     visible: false
     color: Commons.Color.background
@@ -334,8 +335,7 @@ Item {
           x: pageLoader.x + pageLoader.width - width
           anchors.verticalCenter: parent.verticalCenter
           text: root.last ? "Done" : "Continue"
-          bordered: true
-          selected: true
+          primary: true
           tabStop: true
           onClicked: root.go(1)
         }
@@ -545,54 +545,13 @@ Item {
     Accessible.checked: chosen
     Accessible.onPressAction: root.pick(modelData.name, true)
 
-    Rectangle {
+    ThemeFace {
       id: face
       width: parent.width
       height: Math.round(width * 10 / 16)
       radius: Style.cornerRadius
-      color: look.modelData.background || Commons.Color.background
-
-      Image {
-        anchors.fill: parent
-        // picture-paths: nova-theme's thumbnail for a tile, which it made in
-        // its own state folder (Commons/Backgrounds.qml)
-        source: look.picture !== "" ? Util.fileUrl(look.picture) : ""
-        sourceSize: Qt.size(Math.round(width * 2), Math.round(height * 2))
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: Util.loadsAsync(source)
-        mipmap: true
-      }
-
-      Rectangle {
-        x: Math.round(face.width * 0.1)
-        y: Math.round(face.height * 0.24)
-        width: Math.round(face.width * 0.5)
-        height: Math.round(face.height * 0.56)
-        radius: Style.smallRadius
-        color: look.modelData.background || Commons.Color.background
-        border.width: 1
-        border.color: look.modelData.accent || Commons.Color.accent
-
-        Column {
-          id: lines
-          anchors.verticalCenter: parent.verticalCenter
-          x: Style.space(8)
-          width: parent.width - 2 * x
-          spacing: Style.space(5)
-          Repeater {
-            model: [0.45, 0.9, 0.7]
-            delegate: Rectangle {
-              required property int index
-              required property real modelData
-              width: Math.round(lines.width * modelData)
-              height: Style.space(3)
-              radius: height / 2
-              color: index === 0 ? look.modelData.accent || Commons.Color.accent
-                : Qt.alpha(look.modelData.foreground || Commons.Color.foreground, 0.6)
-            }
-          }
-        }
-      }
+      theme: look.modelData
+      picture: look.picture
 
       // The picture's corners, painted over in the page's ground, so that no
       // layer is needed to cut them. From one pixel further out, as an edge on

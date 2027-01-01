@@ -147,6 +147,7 @@ Item {
 
     WlSessionLockSurface {
       id: surface
+      contentItem { x: Commons.Style.nudge; y: Commons.Style.nudge }
       color: "black"
 
       Component.onCompleted: service.surfaces = service.surfaces.concat([surface])
@@ -714,6 +715,7 @@ Item {
     active: service.previewing
 
     PanelWindow {
+      contentItem { x: Commons.Style.nudge; y: Commons.Style.nudge }
       color: "black"
       anchors { top: true; right: true; bottom: true; left: true }
       exclusionMode: ExclusionMode.Ignore

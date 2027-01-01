@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
-import qs.Commons as Commons
 import qs.Ui
 
 // The updates of the computer's own firmware (fwupd's), under Software
@@ -92,7 +91,6 @@ Section {
           visible: !row.installing && row.modelData.status !== "installed"
           text: row.modelData.status === "failed" ? "Try again" : row.modelData.needsReboot ? "Install…" : "Install"
           enabled: !root.busy
-          opacity: enabled ? 1 : 0.5
           bordered: true
           tabStop: true
           onClicked: {
@@ -118,39 +116,24 @@ Section {
     detail: "The screen may stay dark for a few minutes."
     Button {
       text: "Restart now"
-      bordered: true
-      selected: true
+      primary: true
       tabStop: true
       onClicked: Util.execArgv(["nova-system-reboot"])
     }
   }
   footer: Failure { text: root.error }
 
-  SettingsSheet {
+  Sheet {
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: root.asking ? "Install " + root.asking.name + " " + root.asking.version + "?" : ""
+    text: "Plug in the charger first. A restart finishes it, and the computer must not be turned off before it is through."
     opened: root.asking !== null
     onCanceled: root.asking = null
-    onOpenedChanged: if (opened) go.forceActiveFocus()
-    Text {
-      width: parent.width
-      text: root.asking ? "Install " + root.asking.name + " " + root.asking.version + "?" : ""
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
-    Caption {
-      width: parent.width
-      text: "Plug in the charger first. A restart finishes it, and the computer must not be turned off before it is through."
-    }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.asking = null }
-      Button { id: go; text: "Install"; bordered: true; selected: true; tabStop: true; onClicked: root.install(root.asking) }
-    }
+    onAccepted: root.install(root.asking)
+    actions: [
+      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: root.asking = null },
+      Button { text: "Install"; primary: true; tabStop: true; onClicked: root.install(root.asking) }
+    ]
   }
 }

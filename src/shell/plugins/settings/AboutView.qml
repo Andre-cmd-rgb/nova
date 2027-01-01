@@ -17,7 +17,7 @@ Column {
   readonly property string system: [info.system, info.updated ? "updated " + day(info.updated) : ""].filter(Boolean).join(", ")
   readonly property string graphics: (info.gpu || []).join(", ")
 
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   function day(date) {
     return new Date(date + "T12:00").toLocaleDateString(Qt.locale(), "d MMMM yyyy")

@@ -509,6 +509,7 @@ Item {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "Calendar"
     color: Commons.Color.background
     implicitWidth: Math.min(Style.space(root.sidebarDue ? 1240 : 1080), root.screenRoom.width)
@@ -538,10 +539,9 @@ Item {
         width: parent.width
         calendar: root
       }
-      Rule {
+      PanelSeparator {
         id: rule
         anchors.top: header.bottom
-        width: parent.width
       }
 
       Item {
@@ -660,48 +660,38 @@ Item {
       }
 
       // This time of a repeating event, or every time?
-      Card {
+      Sheet {
         id: scope
         property bool deleting: false
         property bool thisOnly: false
         title: deleting ? "Delete a repeating event" : "Change a repeating event"
-        cardWidth: Style.space(400)
+        text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
+          : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"
         onOpenedChanged: Qt.callLater(root.sheetClosed)
         onCanceled: root.answerScope("")
-        Keys.onReturnPressed: root.answerScope("this")
-        Keys.onEnterPressed: root.answerScope("this")
+        onAccepted: root.answerScope("this")
 
-        Words {
-          width: parent.width
-          text: scope.thisOnly ? "It repeats as another program set it, so only this time can move."
-            : scope.deleting ? "Delete only this time, or every time it repeats?" : "Change only this time, or every time it repeats?"
-          wrapMode: Text.Wrap
-        }
-
-        buttons: Row {
-          anchors.right: parent.right
-          spacing: Style.space(8)
+        actions: [
           Button {
             tabStop: true
             text: "Cancel"
             bordered: true
             onClicked: root.answerScope("")
-          }
+          },
           Button {
             visible: !scope.thisOnly
             tabStop: true
             text: "All events"
             bordered: true
             onClicked: root.answerScope("all")
-          }
+          },
           Button {
             tabStop: true
             text: "This event"
-            bordered: true
-            selected: true
+            primary: true
             onClicked: root.answerScope("this")
           }
-        }
+        ]
       }
     }
   }

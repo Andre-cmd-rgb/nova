@@ -178,6 +178,7 @@ StoreData {
 
   FloatingWindow {
     id: window
+    contentItem { x: Style.nudge; y: Style.nudge }
     title: "App Center"
     visible: false
     color: Commons.Color.background
@@ -225,14 +226,12 @@ StoreData {
         width: Style.space(200)
         color: Qt.alpha(Commons.Color.foreground, 0.03)
 
-        TextField {
+        SearchField {
           id: searchField
           anchors.left: parent.left
           anchors.right: parent.right
           anchors.top: parent.top
           anchors.margins: Style.space(12)
-          anchors.topMargin: Style.space(18)
-          placeholderText: "Search"
           text: root.query
           onTextEdited: root.query = text
           Accessible.name: "Search apps"
@@ -251,7 +250,6 @@ StoreData {
           anchors.top: searchField.bottom
           anchors.bottom: parent.bottom
           anchors.margins: Style.space(12)
-          anchors.topMargin: Style.space(14)
           pages: root.pages
           chosen: root.searched === "" ? root.page : ""
           counts: ({ updates: root.updatable.length })
@@ -259,12 +257,9 @@ StoreData {
         }
       }
 
-      Rectangle {
+      PanelSeparator {
+        upright: true
         anchors.left: sidebar.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        width: 1
-        color: Qt.alpha(Commons.Color.foreground, 0.08)
       }
 
       // Made only while the window is open.
@@ -348,9 +343,9 @@ StoreData {
   Component {
     id: waiting
     Item {
-      Caption {
-        anchors.centerIn: parent
-        text: root.catalogFailed ? "The list of apps could not be made. Close the App Center and open it again." : "Loading…"
+      EmptyState {
+        title: root.catalogFailed ? "The list of apps could not be made" : "Loading…"
+        hint: root.catalogFailed ? "Close the App Center and open it again." : ""
       }
     }
   }

@@ -23,3 +23,13 @@ MAKE
     return 1
   fi
 }
+
+# tests/qml/text-whole-test.qml has why. The desktop and the animations' clock
+# hold no words.
+@test "every window of the shell keeps its words off the half pixels (Style.nudge)" {
+  cd "$REPO_ROOT/src/shell"
+  windows=$(grep -rlE '(PanelWindow|FloatingWindow|PopupWindow|WlSessionLockSurface) \{' --include='*.qml' . | grep -vE '/(Desktop|AnimationClock)\.qml$')
+  [ "$(wc -l <<<"$windows")" -ge 18 ]
+  without=$(xargs grep -L 'Style\.nudge' <<<"$windows" || true)
+  [ -z "$without" ] || { echo "no Style.nudge: $without"; return 1; }
+}

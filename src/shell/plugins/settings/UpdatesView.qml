@@ -14,7 +14,7 @@ import "UpdatesModel.js" as Model
 // never disagree.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var info: ({})
   // An update is through: what Settings shows may be older than it.
@@ -107,9 +107,8 @@ Column {
         text: root.summary.button || ""
         bordered: true
         tabStop: true
-        selected: root.summary.action !== "check"
+        primary: root.summary.action !== "check"
         enabled: root.summary.action !== "check" || !checkProc.running
-        opacity: enabled ? 1 : 0.5
         onClicked: root.act(root.summary.action)
       }
       Caption {

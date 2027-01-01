@@ -57,6 +57,9 @@ Item {
   readonly property bool unpicked: !!ask && ask.choices.length > 0 && chosenId === ""
   // Return gives its answer, and not Cancel.
   readonly property bool sure: !!ask && (!ask.grants || chosenId !== "")
+  // The pointer has moved over the list. One at rest where the card came up
+  // lights no row: that would look picked.
+  property bool pointed: false
 
   property bool held: false
   // A frame with the question in it is on its way to the screen.
@@ -72,6 +75,7 @@ Item {
   readonly property string family: Style.font.menuFamily
 
   function show(question) {
+    atRest()
     lingering.stop()
     leaving = false
     checking = false
@@ -236,8 +240,20 @@ Item {
   function chooseNext(step) {
     const last = ask.choices.length - 1
     if (last < 0 || checking) return
+    atRest()
     const at = Math.max(0, Math.min(last, ask.choices.findIndex(choice => choice.id === chosenId) + step))
     pick(ask.choices[at].id)
+  }
+
+  // The rows come, or move, under a pointer that does not.
+  function atRest() {
+    pointed = false
+    gate.rowsMoved()
+  }
+
+  PointerMoveGate {
+    id: gate
+    within: root.surface?.keys ?? null
   }
 
   // Return gives it from now on.
@@ -291,6 +307,7 @@ Item {
 
     PanelWindow {
       id: cardWindow
+      contentItem { x: Style.nudge; y: Style.nudge }
       anchors { top: true; bottom: true; left: true; right: true }
       color: "transparent"
       WlrLayershell.namespace: root.windowName + (root.unseen ? "-unseen" : "")
@@ -540,7 +557,9 @@ Item {
                   height: Style.space(pictured ? 56 : 36)
                   foreground: root.colors.text
                   current: root.chosenId === choice.modelData.id
-                  hasCursor: pointer.containsMouse && !current
+                  // Fainter than the one picked.
+                  hasCursor: pointer.containsMouse && root.pointed && !current
+                  edgeState: ""
 
                   Accessible.role: Accessible.RadioButton
                   Accessible.name: said
@@ -594,6 +613,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
+                    onPositionChanged: mouse => { if (gate.moved(pointer, mouse)) root.pointed = true }
                     onClicked: root.pick(choice.modelData.id)
                   }
                 }
@@ -644,7 +664,7 @@ Item {
               }
             }
 
-            // The one Return gives is filled.
+            // The one Return gives is the main one.
             Row {
               id: answers
               readonly property bool no: cancelButton.activeFocus || root.unpicked || (root.held && !root.sure)
@@ -653,7 +673,7 @@ Item {
 
               Answer {
                 id: cancelButton
-                selected: answers.no
+                primary: answers.no
                 text: root.ask?.cancel ?? ""
                 Keys.forwardTo: [keys]
                 onClicked: root.cancel()
@@ -662,8 +682,7 @@ Item {
                 id: acceptButton
                 visible: text !== ""
                 enabled: !root.held && !root.checking && !root.unpicked
-                opacity: enabled ? 1 : 0.5
-                selected: !answers.no
+                primary: !answers.no
                 text: root.ask?.accept ?? ""
                 Keys.forwardTo: [keys]
                 onClicked: root.answer()

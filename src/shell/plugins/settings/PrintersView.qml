@@ -12,7 +12,7 @@ import "PrintersModel.js" as Model
 // administrators; for anyone else those are off, and a line says why.
 Column {
   id: root
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   property var args: ({})
   property Item overlayParent: null
@@ -207,7 +207,6 @@ Column {
         bordered: true
         tabStop: true
         enabled: !actor.running
-        opacity: enabled ? 1 : 0.5
         onClicked: root.run(["start"])
       }
     }
@@ -309,7 +308,6 @@ Column {
         bordered: true
         tabStop: true
         enabled: root.may
-        opacity: enabled ? 1 : 0.5
         onClicked: addSheet.open()
       },
       Caption {
@@ -341,7 +339,6 @@ Column {
           bordered: true
           tabStop: true
           enabled: root.may
-          opacity: enabled ? 1 : 0.5
           onClicked: root.run([root.paused ? "resume" : "pause", root.chosen], unchanged)
         }
       }
@@ -397,7 +394,6 @@ Column {
         bordered: true
         tabStop: true
         enabled: root.may
-        opacity: enabled ? 1 : 0.5
         onClicked: removeSheet.opened = true
       }
     ]
@@ -465,51 +461,35 @@ Column {
     }
   }
 
-  SettingsSheet {
+  Sheet {
     id: removeSheet
     // The one asked about, also once another is chosen as it goes.
     property string name: ""
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
+    title: "Remove “" + name + "”?"
+    text: waiting.visible && name === root.chosen ? "The documents waiting for it are not printed." : ""
+    first: keeps
     onOpenedChanged: if (opened) name = root.chosen
     onCanceled: opened = false
-
-    Text {
-      width: parent.width
-      text: "Remove “" + removeSheet.name + "”?"
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      color: Commons.Color.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.title
-    }
-    Caption {
-      width: parent.width
-      visible: waiting.visible && removeSheet.name === root.chosen
-      text: "The documents waiting for it are not printed."
-    }
-    Row {
-      anchors.right: parent.right
-      spacing: Style.space(8)
-      Button { text: "Cancel"; bordered: true; tabStop: true; onClicked: removeSheet.opened = false }
+    actions: [
+      Button { id: keeps; text: "Cancel"; bordered: true; tabStop: true; onClicked: removeSheet.opened = false },
       Button {
         text: "Remove"
         bordered: true
-        foreground: Commons.Color.urgent
+        danger: true
         tabStop: true
         onClicked: {
           removeSheet.opened = false
           root.run(["remove", removeSheet.name])
         }
       }
-    }
+    ]
   }
 
   PrintersSheet {
     id: addSheet
     parent: root.overlayParent
-    anchors.fill: parent
     z: 100
     printers: root.printers
     onAdded: (name, uri, driver) => {

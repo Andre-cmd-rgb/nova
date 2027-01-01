@@ -50,8 +50,7 @@ Rectangle {
     Button {
       visible: card.st.action !== "busy"
       tabStop: true
-      bordered: true
-      selected: true
+      primary: true
       text: "Set up"
       onClicked: card.store.setUp()
     }

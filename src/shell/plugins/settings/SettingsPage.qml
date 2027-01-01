@@ -47,7 +47,7 @@ Column {
   rightPadding: side
   topPadding: Style.space(28)
   bottomPadding: Style.space(28)
-  spacing: Style.space(22)
+  spacing: Style.spacing.huge
 
   // The views gone from the page that have still to end a change of their own.
   property var leaving: []

@@ -82,7 +82,7 @@ Item {
     maximumLength: 500
     color: header.look.ink
     selectedTextColor: header.look.ink
-    selectionColor: Style.selectionFillFor(header.look.ink, Commons.Color.accent)
+    selectionColor: Style.selectionFill
     font.family: header.look.font
     font.pixelSize: Style.font.heading
     // Lines pasted are words of one search.
@@ -93,16 +93,7 @@ Item {
     Accessible.role: Accessible.EditableText
     Accessible.name: header.title
 
-    // It does not blink, which would draw the screen again twice a second.
-    cursorDelegate: Item {
-      Rectangle {
-        x: field.text || field.preeditText ? Math.min(0, field.width - parent.x - width) : -width * 2
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(2)
-        height: Style.space(20)
-        color: Commons.Color.accent
-      }
-    }
+    cursorDelegate: Caret {}
   }
 
   Row {

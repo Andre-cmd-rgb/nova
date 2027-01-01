@@ -13,12 +13,10 @@ config=${XDG_CONFIG_HOME:-$HOME/.config}/nova
 state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 
 # What an account has of Nova's, made at its first login: the files a person
-# edits, all comments and examples; and Nova's font, where fontconfig would
-# pick one of its own for "monospace".
+# edits, all comments and examples.
 first_login() {
   mkdir -p -- "$config/hypr"
   cp -- "$share"/first-login/hypr/*.lua "$config/hypr/"
-  nova-font-set "JetBrainsMono Nerd Font"
 }
 
 # uwsm starts nothing while the last desktop's targets are still up, and the
@@ -108,6 +106,8 @@ wait_for_the_last() {
 
 {
   [[ -d $config/hypr ]] || first_login
+  # Until a font is chosen, Nova's: fontconfig's own "monospace" is another.
+  [[ -e $state/look/fonts.conf ]] || nova-font-set "JetBrainsMono Nerd Font"
   # The theme again where an update changed what it is made from, and the first
   # one a home has: now, as the login screen's picture still stands, so that
   # Hyprland and the shell begin in it. The apps take it in the session

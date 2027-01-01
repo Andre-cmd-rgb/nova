@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 
 // What one should know before getting an app, side by side: where it comes
 // from, how large it is, what it may reach, on what terms.
@@ -29,11 +30,10 @@ Grid {
       Accessible.role: Accessible.StaticText
       Accessible.name: modelData.label + ": " + [modelData.value, modelData.detail].filter(Boolean).join(", ")
 
-      Rectangle {
+      PanelSeparator {
+        upright: true
         visible: !fact.first
-        width: 1
         height: value.y + value.height
-        color: Qt.alpha(Commons.Color.foreground, 0.12)
       }
       Column {
         id: words

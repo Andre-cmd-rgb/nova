@@ -171,7 +171,7 @@ Panel {
   readonly property var scales: focused ? Model.scalesFor(Model.roomyScales(presets, focused.width, focused.height), focused.width, focused.height) : []
 
   function scaleLabel(scale) {
-    return Math.round(Number(Model.snapScale(scale, focused.width, focused.height)) * 100) + "%"
+    return Math.round(Model.snapScale(scale, focused.width, focused.height) * 100) + "%"
   }
 
   // ------------------------------------------------------------- the cursor
@@ -301,7 +301,7 @@ Panel {
           chosen: modelData.enabled
           // The last one on stays on.
           enabled: !modelData.enabled || display.lightCount > 1
-          opacity: enabled ? 1 : 0.5
+          opacity: enabled ? 1 : Style.disabledOpacity
           onClicked: display.flip(modelData)
         }
       }

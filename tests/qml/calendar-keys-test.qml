@@ -107,6 +107,12 @@ ShellRoot {
   function searching() {
     const editor = find(i => i.keptStart !== undefined)
     key(Qt.Key_Slash)
+    key(Qt.Key_X)
+    key(Qt.Key_Escape)
+    key(Qt.Key_D)
+    check(cal.query === "" && cal.page === "day", "Esc leaves the search, and the keys are the window's again")
+    key(Qt.Key_W)
+    key(Qt.Key_Slash)
     for (const code of [Qt.Key_M, Qt.Key_E, Qt.Key_E]) key(code)
     check(cal.query.toLowerCase() === "mee", "/ searches")
     key(Qt.Key_Return)

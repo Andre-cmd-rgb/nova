@@ -98,7 +98,7 @@ ShellRoot {
     const search = all(sheet, item => item.placeholderText === "Search")[0]
     search.text = "german"
     check("the layouts found as they are typed, the ones chosen left out", sheet.found.map(k => k.value), ["de:nodeadkeys"])
-    search.accepted()
+    sheet.accepted()
     check("Return adds the one lit", sent, ["nova-input layouts us de de:nodeadkeys"])
     check("and closes", sheet.opened, false)
     all(adding, item => item.text === "Add layout…")[0].clicked()
