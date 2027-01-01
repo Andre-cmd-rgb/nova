@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""The front page over the tests' own (computer.py, report), and what does not
+hold, in Markdown.
+
+  ci/vm/index <folder of test-* folders>
+"""
+import html
+import json
+import pathlib
+import sys
+
+folder = pathlib.Path(sys.argv[1])
+rows = []
+for result in sorted(folder.glob("test-*/result.json")):
+    checks = json.loads(result.read_text())
+    bad = [what for what, problem, _ in checks["checks"] if problem]
+    known = sorted({line for _, _, lines in checks["checks"] for line in lines})
+    pictures = sorted((result.parent / "shots").glob("*.png"))
+    print(f"- **{checks['test']}**: " + (f"{len(bad)} of {len(checks['checks'])} do not hold" if bad else f"all {len(checks['checks'])} hold"))
+    for what in bad:
+        print(f"  - {what}")
+    for line in known:
+        print(f"  - known: {line}")
+    strip = "".join(f"<img loading=lazy src='{picture.relative_to(folder)}'>" for picture in pictures[:: max(1, len(pictures) // 6)][:6])
+    rows.append(f"<a href='{result.parent.name}/index.html'><h2>{html.escape(checks['test'])} "
+                f"<small class={'bad' if bad else 'good'}>{f'{len(bad)} do not hold' if bad else 'all hold'}</small></h2><div>{strip}</div></a>")
+(folder / "index.html").write_text(
+    "<!doctype html><meta charset=utf-8><title>Nova in a virtual machine</title><style>body{font:15px system-ui;background:#15161c;color:#ddd;margin:2rem}"
+    "a{color:inherit;text-decoration:none;display:block;margin-bottom:2rem}div{display:grid;grid-template-columns:repeat(6,1fr);gap:.6rem}"
+    "img{width:100%;border-radius:4px}.bad{color:#ff8a80}.good{color:#9ccc9c}</style><h1>Nova in a virtual machine</h1>" + "".join(rows))

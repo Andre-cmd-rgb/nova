@@ -1,0 +1,17 @@
+#!/bin/bash
+# Runs in the virtual machine as root: a command as the person at the
+# computer, in the environment of their desktop while they are logged in.
+#
+#   as <command line>
+set -euo pipefail
+id=1000 env=(PATH=/usr/bin "XDG_RUNTIME_DIR=/run/user/1000" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus")
+home=$(getent passwd $id | cut -d: -f6)
+env+=("HOME=$home" "USER=$(id -nu $id)")
+for name in quickshell plasmashell Hyprland; do
+  if pid=$(pgrep -u "$id" -xo "$name"); then
+    mapfile -d '' env <"/proc/$pid/environ"
+    break
+  fi
+done
+cd "$home"
+exec setpriv --reuid=$id --regid=$id --init-groups env -i "${env[@]}" env -u LD_PRELOAD bash -c "$*"

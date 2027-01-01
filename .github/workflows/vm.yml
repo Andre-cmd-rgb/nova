@@ -1,0 +1,151 @@
+# The proof that Nova works: CachyOS in a virtual machine (a runner has
+# /dev/kvm), Nova installed on it, used, pictured and removed. ci/vm/test has
+# the tests, ci/vm/base the computers they run on, kept on ghcr.io and made
+# again each week. By hand on any branch: push it as vm/<anything>.
+name: vm
+
+on:
+  push:
+    branches: [nova2, main, n2/vmtest, 'vm/**']
+  schedule:
+    - cron: '23 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: vm-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      make: ${{ steps.plan.outputs.make }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: plan
+        name: Which computers are missing, or older than a week
+        run: |
+          tag=$(sha256sum ci/vm/base | cut -c1-10) make=()
+          for base in bare hyprland kde; do
+            age=$(ci/vm/store age "$base-$tag" 2>/dev/null) || age=none
+            echo "$base: $age"
+            [[ $age != none ]] && ((age < 9)) && [[ $GITHUB_EVENT_NAME != schedule ]] || make+=("$base")
+          done
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "make=$(jq -nc '$ARGS.positional' --args "${make[@]}")" >>"$GITHUB_OUTPUT"
+
+  base:
+    needs: plan
+    if: needs.plan.outputs.make != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        base: ${{ fromJSON(needs.plan.outputs.make) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ci/vm/ready
+      - name: CachyOS, by its own installer
+        run: ci/vm/base "${{ matrix.base }}" /tmp/base
+      - name: Keep it
+        run: ci/vm/store push "${{ matrix.base }}-${{ needs.plan.outputs.tag }}" /tmp/base
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'base-${{ matrix.base }}', path: /tmp/base/log, if-no-files-found: ignore, retention-days: 5 }
+
+  packages:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/andre-cmd-rgb/nova-ci:latest
+      options: --init
+      credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: ./.github/actions/ready
+        with: { save: 'true' }
+      - run: |
+          install -d -o builder /tmp/packages
+          sudo -u builder -H ci/vm/packages /tmp/packages
+          # What an update starts from: the last of nova2 that passed.
+          ci/vm/store pull packages-nova2 /tmp/packages/before 2>/dev/null ||
+            sudo -u builder -H ci/vm/packages /tmp/packages/before 2.0.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: packages, path: /tmp/packages, if-no-files-found: error, compression-level: 0, retention-days: 3 }
+
+  test:
+    needs: [plan, base, packages]
+    if: ${{ !cancelled() && needs.packages.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.base.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [tour, hyprland, plasma, update, pictures]
+    env:
+      TEST: ${{ matrix.test }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: QEMU, and the computer
+        run: |
+          ci/vm/store pull "$(ci/vm/test base "$TEST")-${{ needs.plan.outputs.tag }}" /tmp/base &
+          ci/vm/ready
+          wait "$!"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: /tmp/packages }
+      - run: ci/vm/test "$TEST" /tmp/base /tmp/packages /tmp/out
+      - if: always()
+        run: rm -f /tmp/out/disk.qcow2 /tmp/out/firmware.fd /tmp/out/now.ppm
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'test-${{ matrix.test }}', path: /tmp/out, if-no-files-found: ignore, compression-level: 1, retention-days: 7 }
+      # tools/screenshots takes them from here into docs/images.
+      - if: matrix.test == 'pictures'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: scenes, path: /tmp/out/scenes, if-no-files-found: error, compression-level: 0, retention-days: 30 }
+
+  # What the next update starts from.
+  keep:
+    needs: test
+    if: github.ref_name == 'nova2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: /tmp/packages }
+      - run: ci/vm/store push packages-nova2 /tmp/packages
+
+  pictures:
+    needs: test
+    if: ${{ !cancelled() && needs.test.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: 'test-*', path: /tmp/pictures }
+      - run: ci/vm/index /tmp/pictures | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: pictures, path: /tmp/pictures, compression-level: 1, retention-days: 14 }

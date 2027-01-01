@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Makes one of the computers Nova is tested on: CachyOS, put on an empty disk
+by CachyOS's own installer, run unattended from its own ISO, so that btrfs,
+snapper, Limine, the packages and the services are what a person gets.
+
+  ci/vm/base bare|hyprland|kde <folder>    writes disk.qcow2 and firmware.fd there
+"""
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+from vm import VM, Failed, say
+
+USER, PASSWORD = "sam", "lantern"
+MIRROR = "https://mirror.cachyos.org/ISO/desktop/"
+DESKTOP = {"bare": "", "hyprland": "hyprland", "kde": "kde"}
+
+
+def fetch(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "curl/8"}), timeout=60) as reply:
+        return reply.read().decode()
+
+
+def iso(folder):
+    release = max(re.findall(r'href="(\d+)/"', fetch(MIRROR)))
+    url = f"{MIRROR}{release}/cachyos-desktop-linux-{release}.iso"
+    file = folder / "cachyos.iso"
+    say(f"CachyOS {release}")
+    subprocess.run(["curl", "-fsSL", "--retry", "5", "--retry-all-errors", "-C", "-", "-o", file, url], check=True)
+    wanted = fetch(url + ".sha256").split()[0]
+    if subprocess.run(["sha256sum", file], check=True, capture_output=True, text=True).stdout.split()[0] != wanted:
+        raise Failed("the ISO is not what its checksum says")
+    return file
+
+
+def settings(name):
+    return {
+        "install_type": "simple", "headless_mode": True, "device": "/dev/vda", "fs_name": "btrfs", "subvolumes": "default",
+        "partitions": [
+            {"name": "/dev/vda1", "mountpoint": "/boot", "size": "2G", "fs_name": "vfat", "type": "boot"},
+            {"name": "/dev/vda2", "mountpoint": "/", "size": "100%", "type": "root"},
+        ],
+        "hostname": "cachyos", "timezone": "Europe/London", "user_name": USER, "user_pass": PASSWORD, "root_pass": PASSWORD,
+        "desktop": DESKTOP[name], "bootloader": "limine", "post_install": "/run/vm/finish",
+    }
+
+
+# What the graphical installer does and the last release of this one (0.13.1)
+# does not: Limine starts the kernel, not the folder above it. CachyOS's own
+# settings for Hyprland go into the home as it does it, too. And no packages
+# are kept, which only make the disk larger.
+FINISH = """#!/bin/bash
+set -eu
+grep -q '^default_entry' "$1/boot/limine.conf" || sed -i '1a default_entry: 2' "$1/boot/limine.conf"
+[[ %s != hyprland ]] || {
+  arch-chroot "$1" pacman -S --noconfirm --needed cachyos-hyprland-settings
+  arch-chroot "$1" runuser %s -c 'cp -rf /etc/skel/. ~/'
+}
+rm -rf "$1"/var/cache/pacman/pkg/*
+"""
+
+
+def main(name, out):
+    out = pathlib.Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    work = pathlib.Path(tempfile.mkdtemp(prefix="nova-base-"))
+    disk, firmware = work / "new.qcow2", out / "firmware.fd"
+    vars_ = next(p for p in map(pathlib.Path, ("/usr/share/OVMF/OVMF_VARS_4M.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd")) if p.exists())
+    shutil.copyfile(vars_, firmware)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", disk, "32G"], check=True)
+
+    vm = VM(disk, firmware, out / "log", iso=iso(work), memory="8G")
+    try:
+        (vm.share / "settings.json").write_text(json.dumps(settings(name)))
+        (vm.share / "finish").write_text(FINISH % (name, USER))
+        (vm.share / "finish").chmod(0o755)
+        vm.boot(300)
+        vm.shot("iso", still=False)
+        vm.run("systemctl isolate multi-user.target", check=False)
+        vm.wait("curl -sfo /dev/null https://cachyos.org", 60, "a network")
+        # The installer's last release (0.13.1) asks for a package that has since lost its -git.
+        vm.run("""sed -i '1a set -- "${@/%btrfs-assistant-git/btrfs-assistant}"' /usr/bin/pacstrap""")
+        say("installing")
+        vm.run("cachyos-installer --config /run/vm/settings.json", 1500, log=vm.work / "installer.log")
+        vm.run("fstrim -a", check=False)
+        vm.off()
+
+        say("first start")
+        vm.iso = None
+        vm.boot(120)
+        vm.run("systemctl is-system-running --wait", 180, check=False)
+        say(vm.run("systemctl --failed --no-legend; df -h / /boot; pacman -Q | wc -l; snapper list; systemctl get-default"))
+        vm.shot("first-start")
+        vm.run("fstrim -a", check=False)
+        vm.off()
+    except BaseException:
+        try:
+            vm.shot("failed", still=False)
+            vm.run("journalctl -b --no-pager -p warning | tail -100; cp /tmp/cachyos-install.log /run/vm/", log=vm.work / "journal.log", check=False)
+        except Exception as error:  # the first failure is the one to tell
+            say(f"and then: {error}")
+        raise
+    finally:
+        vm.pull_the_plug()
+    say("packing")
+    subprocess.run(["qemu-img", "convert", "-c", "-O", "qcow2", "-o", "compression_type=zstd", "-m", "16", "-W", disk, out / "disk.qcow2"], check=True)
+    shutil.rmtree(work)
+    say(f"{(out / 'disk.qcow2').stat().st_size >> 20} MB")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] not in DESKTOP:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])

@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""One test of Nova on a real computer (a virtual one, as vm.py makes it).
+
+  ci/vm/test <test> <base folder> <packages folder> <out folder>
+  ci/vm/test base <test>       which computer it wants (ci/vm/base)
+
+  tour       a CachyOS with no desktop: Nova put on it, and everything in it once
+  hyprland   beside a stock Hyprland with CachyOS's settings, then removed
+  plasma     beside KDE Plasma, which must not notice, then removed
+  update     the packages before these, with the installer stopped half way by hand
+             and by the plug; then these, while somebody is logged in
+  pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
+
+Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
+"""
+import sys
+import time
+
+import computer
+import scenes
+from computer import PASSWORD, USER
+
+
+# The tour
+
+PANELS = ["Sound panel", "Bluetooth panel", "Network panel", "Power panel", "Display panel", "Calendar", "Weather", "Emoji", "Clipboard history"]
+
+
+def windows(vm):
+    return int(vm.me("hyprctl -j clients | jq 'map(select(.mapped)) | length'"))
+
+
+def opens(vm, count, what):
+    vm.wait(f"test \"$(/run/vm/as 'hyprctl -j clients | jq \"map(select(.mapped)) | length\"')\" -ge {count}", 20, what)
+
+
+def close_all(vm):
+    while windows(vm):
+        before = windows(vm)
+        vm.press("Close window")
+        vm.wait(f"test \"$(/run/vm/as 'hyprctl -j clients | jq \"map(select(.mapped)) | length\"')\" -lt {before}", 10, "a window to close")
+
+
+def tour(vm):
+    vm.install()
+    vm.reboot()
+    vm.run(scenes.BATTERY, check=False)
+    vm.log_in(picture="login screen")
+    vm.shot("desktop")
+    vm.well("after logging in")
+    font = vm.me("fc-match monospace family").strip()
+    vm.check("the text is in Nova's font", "" if "JetBrains" in font else f"monospace is {font}")
+    vm.check("nova doctor finds nothing wrong", vm.me("nova doctor --json | jq -r '.problems[] | \"\\(.title): \\(.detail)\"'", check=False))
+    if windows(vm):
+        vm.shot("welcome")
+        close_all(vm)
+
+    vm.press("Nova menu")
+    vm.shot("menu")
+    vm.type("set")
+    vm.shot("menu search")
+    vm.key("escape"); vm.key("escape"); vm.key("escape")
+
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.shot("terminal")
+    vm.type("fastfetch\n")
+    vm.press("Terminal")
+    opens(vm, 2, "a second terminal")
+    vm.shot("two terminals side by side")
+    vm.key("super+t")
+    vm.shot("one of them floating")
+    vm.check("Super+T floats a window", "" if vm.me("hyprctl -j activewindow | jq .floating").strip() == "true" else "it still tiles")
+    vm.key("super+t")
+    vm.key("super+2")
+    empty = vm.shot("an empty workspace")
+    vm.key("super+1")
+    close_all(vm)
+
+    for name in PANELS:
+        vm.press(name)
+        vm.shows(name, empty)
+        vm.key("escape")
+    vm.press("Search keyboard shortcuts", 0.5)
+    vm.shows("keyboard shortcuts", empty)
+    vm.key("escape")
+
+    pages = vm.run("cd /usr/share/nova/shell/plugins/settings; jq -r '(.pages? // .)[].id' pages.json 2>/dev/null || sed -n 's/^PAGES=\"\\(.*\\)\"/\\1/p' /usr/lib/nova/bin/nova-settings")
+    for page in pages.split():
+        vm.me(f"nova-settings {page}", check=False)
+        vm.check(f"Settings opens at {page}", "" if vm.status == 0 else f"nova-settings {page} ended with {vm.status}")
+        vm.shot(f"settings {page}")
+    close_all(vm)
+
+    vm.me("notify-send -a Calendar 'Lunch with Mira' 'At 13:00, at the harbour'; sleep 0.4; notify-send -a Files 'The copy is done' '24 photos are in Pictures'")
+    vm.shot("notifications")
+    vm.press("Dismiss all notifications")
+    vm.press("Notifications")
+    vm.shows("notification history", empty)
+    vm.key("escape")
+
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.press("Screenshot", 0.8)
+    vm.shot("taking a screenshot")
+    vm.click(960, 600)
+    vm.wait(f"find /home/{USER}/Pictures -name '*.png' | grep .", 15, "the screenshot in Pictures")
+    vm.shot("the screenshot taken")
+    close_all(vm)
+
+    vm.press("Theme picker")
+    vm.shot("theme picker")
+    vm.key("escape"); vm.key("escape")
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    for theme in ("catppuccin-latte", "gruvbox", "rose-pine"):
+        vm.me(f"nova theme set {theme}", check=False)
+        vm.check(f"the theme changes to {theme}", "" if vm.status == 0 else f"nova theme set ended with {vm.status}")
+        vm.shot(f"theme {theme}")
+    vm.press("Nova menu")
+    vm.shot("menu in rose pine")
+    vm.key("escape"); vm.key("escape")
+    vm.well("after the tour")
+
+    vm.press("Lock screen")
+    vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = secure", 10, "the lock")
+    vm.shot("locked")
+    vm.type("wrong\n")
+    time.sleep(3)
+    vm.shot("a wrong password")
+    vm.check("a wrong password keeps it locked", "" if vm.me("nova-shell lock state").strip() == "secure" else "it opened")
+    vm.type(PASSWORD)
+    vm.shot("a password being typed", still=False)
+    vm.key("enter")
+    vm.wait("test \"$(/run/vm/as nova-shell lock state)\" = unlocked", 10, "the desktop after the right password")
+    vm.shot("unlocked")
+
+    vm.press("System menu")
+    vm.shot("system menu")
+    vm.key("escape")
+    vm.well("before logging out")
+    vm.log_out()
+    vm.shot("login screen again")
+    vm.log_in()
+    vm.shot("desktop again")
+    vm.well("after logging in again")
+
+
+# Beside another desktop
+
+def other_desktop(vm, session, name, log_out):
+    """Its session as it is now, and how it looks. vm.choose() came before the login screen did."""
+    vm.log_in("plasma" if name == "Plasma" else session)
+    time.sleep(5)  # Plasma hangs when it is told to go while it still starts.
+    vm.still(20)
+    vm.shot(f"{name}")
+    state = vm.state("session")
+    vm.log_out(log_out)
+    return state
+
+
+def beside(vm, session, name, log_out):
+    # What an update of CachyOS changes is not Nova's doing: that goes first.
+    vm.run("pacman -Syu --noconfirm", 600)
+    vm.choose(session)
+    vm.reboot()
+    # A desktop's first start writes its settings, and its second some more.
+    other_desktop(vm, session, name, log_out)
+    alone = other_desktop(vm, session, name, log_out)
+    before = vm.state("computer")
+    vm.install(picture=False)
+    vm.check("the login screen is still the one it was", "" if vm.login_screen() in ("sddm", "plasmalogin") else vm.login_screen())
+    vm.choose("nova")
+    vm.reboot()
+    vm.log_in(picture="login screen with Nova")
+    vm.shot("Nova")
+    vm.well("Nova beside " + name)
+    vm.me("nova theme set gruvbox", check=False)
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.shot("Nova in use")
+    vm.choose(session)
+    vm.log_out()
+
+    vm.nothing_of_nova(name, alone, other_desktop(vm, session, name, log_out))
+    kept = [rf"^/home/{USER}/\.(config|local/state|local/share)/nova(/|$)"]  # nova remove says it leaves these
+    vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), kept, includes=True)
+
+    vm.console("nova remove --yes")
+    time.sleep(2)
+    vm.type(PASSWORD + "\n")
+    vm.wait("! pacman -Q nova", 240, "Nova to be gone")
+    vm.wait("test -s /tmp/4.status", 60, "the end of nova remove")
+    vm.shot("removed")
+    vm.compare("after nova remove", before, vm.state("computer"), kept)
+    vm.reboot()
+    other_desktop(vm, session, name, log_out)
+
+
+def before_home(state):
+    """Only the home: the rest of the computer has Nova on it at that moment."""
+    return {**state, "files": {path: about for path, about in state["files"].items() if path.startswith("/home/")}, "packages": [], "asked for": [], "keys": [], "units": {}}
+
+
+def hyprland(vm):
+    beside(vm, "hyprland", "Hyprland", lambda: vm.key("super+m"))
+
+
+def plasma(vm):
+    beside(vm, "plasma", "Plasma", "busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout")
+
+
+# Updates, and accidents
+
+def cut_off(vm):
+    """The installer stopped by hand, then by the plug, then run to its end: with the packages before these."""
+    before = vm.state("computer")["units"]
+    done = vm.install(wait=False, packages="before")
+    vm.wait("pgrep -x pacman && test -n \"$(find /var/cache/pacman/pkg /var/lib/pacman/sync -newer /run/vm/as -name '*.part' -o -newer /run/vm/as -name '*.zst')\"", 120, "pacman at work")
+    vm.key("ctrl+c")
+    vm.wait(f"test -s {done}", 60, "the installer to stop at Ctrl+C")
+    vm.shot("stopped by hand")
+    vm.check("Ctrl+C leaves no half of Nova", "" if not vm.ok("pacman -Q nova") else "nova is installed")
+    vm.check("Ctrl+C leaves the units as they were", "" if vm.state("computer")["units"] == before else "some changed")
+    vm.key("ctrl+d")
+
+    vm.install(wait=False, packages="before")
+    vm.run(": >/tmp/begun")
+    vm.wait("test \"$(find /var/lib/pacman/local -maxdepth 1 -newer /tmp/begun -type d | wc -l)\" -gt 30", 400, "pacman half way through")
+    vm.shot("half way", still=False)
+    vm.pull_the_plug()
+    vm.boot()
+    vm.run("rm -f /var/lib/pacman/db.lck")  # as install.sh says to
+    vm.check("the computer starts after the power went", "" if vm.ok("systemctl is-active multi-user.target") or vm.ok("sleep 20; systemctl is-active multi-user.target") else "it does not get there")
+    vm.install(packages="before", tries=2)  # a download the power cut left half written is found, deleted, and told
+    vm.reboot()
+    vm.log_in()
+
+
+def update(vm):
+    cut_off(vm)
+    vm.press("Terminal")
+    opens(vm, 1, "a terminal")
+    vm.me("nova theme set gruvbox", check=False)
+    vm.shot("before the update")
+    open_before = windows(vm)
+    vm.well("before the update")
+    settings = vm.run(f"cd /home/{USER}/.config/nova && find . -type f -exec sha256sum {{}} + | sort -k2")
+    old = vm.run("pacman -Q nova").strip()
+
+    vm.type("sudo pacman -U --noconfirm /run/vm/packages/*.zst\n")
+    time.sleep(1.5)
+    vm.type(PASSWORD + "\n")
+    vm.wait(f"test \"$(pacman -Q nova)\" != '{old}' && ! pgrep -x pacman", 120, "the update")
+    vm.still(20)
+    vm.shot("after the update")
+    vm.check("the windows are still open", "" if windows(vm) == open_before else f"{windows(vm)} windows of {open_before}")
+    vm.check("the settings are untouched", "" if settings == vm.run(f"cd /home/{USER}/.config/nova && find . -type f -exec sha256sum {{}} + | sort -k2") else "files in ~/.config/nova changed")
+    vm.press("Nova menu")
+    vm.shot("menu after the update")
+    vm.key("escape"); vm.key("escape")
+    vm.well("after the update")
+    close_all(vm)
+    vm.log_out()
+    vm.log_in()
+    vm.shot("logged in again")
+    vm.well("after logging in again")
+
+
+def pictures(vm):
+    vm.install(picture=False)
+    scenes.stage(vm)
+    vm.reboot()
+    vm.run(scenes.BATTERY + "; date -s 10:24", check=False)
+    vm.log_in()
+    vm.me("systemctl --user stop nova-update-check.timer", check=False)
+    close_all(vm)
+    scenes.scenes(vm, opens, close_all)
+
+
+# Nova's own login screen is switched on where there is none. Until area login
+# lands, these start from a computer that has one.
+BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
+
+TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
+         "update": (BARE, update), "pictures": (BARE, pictures)}
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["base"]:
+        print(TESTS[sys.argv[2]][0])
+    elif len(sys.argv) == 5 and sys.argv[1] in TESTS:
+        computer.run(sys.argv[1], TESTS[sys.argv[1]][1], *sys.argv[2:])
+    else:
+        sys.exit(__doc__)

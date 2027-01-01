@@ -1,0 +1,77 @@
+#!/bin/bash
+# The base computers' disks, and the packages an update starts from, kept on
+# ghcr.io as the package nova-vm, a tag each.
+#
+#   ci/vm/store age <tag>             days since it was made; fails where there is none
+#   ci/vm/store push <tag> <folder>   every file in it
+#   ci/vm/store pull <tag> <folder>
+#
+# A file goes up and comes down in parts side by side, which is what makes it
+# quick, and as plain blobs, so that nothing is unpacked: QEMU reads the file
+# as it is. Needs GITHUB_ACTOR and GITHUB_TOKEN.
+set -euo pipefail
+
+what=${1:?age, push or pull} tag=${2:?a tag} folder=${3:-}
+name=andre-cmd-rgb/nova-vm
+type=application/vnd.oci.image.manifest.v1+json
+access=pull
+[[ $what != push ]] || access=pull,push
+token=$(curl -fsS --retry 5 -u "$GITHUB_ACTOR:$GITHUB_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:$name:$access" | jq -r .token)
+auth="Authorization: Bearer $token"
+manifest() { curl -fsSL --retry 3 -H "$auth" -H "Accept: $type" "https://ghcr.io/v2/$name/manifests/$tag"; }
+
+send() { # file: its digest and size, sent where it is not there yet
+  local digest place mark
+  digest=sha256:$(sha256sum "$1" | cut -d' ' -f1)
+  if ! curl -fsSI -o /dev/null -H "$auth" "https://ghcr.io/v2/$name/blobs/$digest" 2>/dev/null; then
+    place=$(curl -fsSi --retry 3 -X POST -H "$auth" -H 'Content-Length: 0' "https://ghcr.io/v2/$name/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+    [[ $place == http* ]] || place=https://ghcr.io$place
+    mark='?'
+    [[ $place != *\?* ]] || mark='&'
+    curl -fsS --retry 3 --retry-all-errors -X PUT -H "$auth" -H 'Content-Type: application/octet-stream' -T "$1" "$place${mark}digest=$digest" -o /dev/null
+  fi
+  jq -n --arg d "$digest" --argjson s "$(stat -c %s "$1")" --arg n "${1##*/}" \
+    '{mediaType: "application/octet-stream", digest: $d, size: $s, annotations: {"org.opencontainers.image.title": $n}}'
+}
+
+fetch() { # title digest
+  curl -fsSL --retry 5 --retry-all-errors -H "$auth" "https://ghcr.io/v2/$name/blobs/$2" -o "$folder/$1"
+  [[ sha256:$(sha256sum "$folder/$1" | cut -d' ' -f1) == "$2" ]] || { echo "store: $1 is not whole" >&2; return 1; }
+}
+
+case $what in
+  age)
+    made=$(manifest 2>/dev/null | jq -er '.annotations["org.opencontainers.image.created"]')
+    echo $((($(date +%s) - $(date -d "$made" +%s)) / 86400))
+    ;;
+  push)
+    parts=$(mktemp -d -p "$folder")
+    trap 'rm -rf -- "$parts"' EXIT
+    for file in "$folder"/*; do
+      [[ ! -f $file ]] || split -b 400M -d -- "$file" "$parts/${file##*/}."
+    done
+    printf '{}' >"$parts/config"
+    config=$(send "$parts/config")
+    rm "$parts/config"
+    export -f send
+    export auth name
+    layers=$(find "$parts" -type f | sort | xargs -P 4 -I{} bash -c 'set -euo pipefail; layer=$(send "$1"); printf "%s\n" "$layer"' _ {} | jq -s 'sort_by(.annotations["org.opencontainers.image.title"])')
+    jq -n --argjson config "$config" --argjson layers "$layers" --arg type "$type" --arg now "$(date -u +%FT%TZ)" '{
+      schemaVersion: 2, mediaType: $type,
+      config: ($config | del(.annotations) | .mediaType = "application/vnd.oci.image.config.v1+json"), layers: $layers,
+      annotations: {"org.opencontainers.image.created": $now, "org.opencontainers.image.source": "https://github.com/Andre-cmd-rgb/nova",
+        "org.opencontainers.image.description": "What ci/vm tests Nova on: CachyOS as its own installer leaves it"}}' |
+      curl -fsS -X PUT -H "$auth" -H "Content-Type: $type" --data-binary @- "https://ghcr.io/v2/$name/manifests/$tag"
+    ;;
+  pull)
+    layers=$(manifest | jq -er '.layers[] | .annotations["org.opencontainers.image.title"] + " " + .digest')
+    mkdir -p "$folder"
+    export -f fetch
+    export auth name folder
+    xargs -P 8 -L 1 bash -c 'set -euo pipefail; fetch "$@"' _ <<<"$layers"
+    for first in "$folder"/*.00; do
+      file=${first%.00}
+      for part in "$file".[0-9][0-9]; do cat -- "$part" && rm -- "$part"; done >"$file"
+    done
+    ;;
+esac
