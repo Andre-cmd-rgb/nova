@@ -1,23 +1,8 @@
-// The App Center's logic, apart from its window: its pages, the search, what
-// an app's page says and offers, from three things the helpers give it:
-//
-//   catalog    nova-apps-catalog --list's file: { pages, apps: [{ id, name,
-//              summary, keywords, category, icon, desktop, page, sources:
-//              [{ kind, package | app, desktop }], featured, popular,
-//              position, rank }] }, the apps in the store's own order; the
-//              rest of an app (description, pictures, versions, facts) is in
-//              its page file, <pages>/<page>: the whole entry, and the
-//              runtimes it needs: { name: { download, installed } }
-//   installed  nova-apps-installed: { flatpak: [{ app, installation,
-//              version }], runtimes, pacman: { name: version }, explicit,
-//              nova, browser: "offline" | "metered" | "later" | "failed" | "" }
-//   jobs       $XDG_RUNTIME_DIR/nova/apps/status.json: { id: { action,
-//              source, state, progress, text, error, time } }
+// The App Center's logic, apart from its window: what its pages list, what an
+// app's page says and offers, from what the helpers in src/apps/bin print.
 
 .pragma library
 
-// The sidebar: the front page, the categories, what is installed, and what
-// has an update (AppUpdates.js).
 var pages = [
   { id: "discover", label: "Discover", icon: "󰀻" },
   { id: "create", label: "Create", icon: "󰏘", group: true },
@@ -32,227 +17,243 @@ var pages = [
   { id: "updates", label: "Updates", icon: "󰚰" }
 ]
 
+var categories = pages.filter(function (p) { return ["discover", "installed", "updates"].indexOf(p.id) < 0 })
+
 function pageLabel(id) {
   for (var i = 0; i < pages.length; i++)
     if (pages[i].id === id) return pages[i].label
   return ""
 }
 
-// The categories the front page shows, in order: every page but itself,
-// Installed and Updates.
-function categories() {
-  return pages.filter(function (p) { return p.id !== "discover" && p.id !== "installed" && p.id !== "updates" })
-}
+// ---- what the helpers print -------------------------------------------------
 
-// The rows of the front page, in order: Popular, which is no page of its
-// own, and then each category.
-function shelves() {
-  return [{ id: "popular", label: "Popular" }].concat(categories())
-}
-
-// The catalog's text as an object with an index by ID, or null when it is
-// not one.
-function read(text) {
-  var catalog
+function object(text) {
   try {
-    catalog = JSON.parse(String(text || ""))
+    var read = JSON.parse(String(text || ""))
+    return read && typeof read === "object" ? read : null
   } catch (e) {
     return null
   }
+}
+
+// nova-apps-catalog's list, with an index by ID and what a search looks at;
+// null when it is none.
+function readCatalog(text) {
+  var catalog = object(text)
   if (!catalog || !Array.isArray(catalog.apps)) return null
-  var byId = Object.create(null)
-  for (var i = 0; i < catalog.apps.length; i++) byId[catalog.apps[i].id] = catalog.apps[i]
-  catalog.byId = byId
+  catalog.byId = Object.create(null)
+  catalog.apps.forEach(function (app) {
+    catalog.byId[app.id] = app
+    app.words = {
+      name: String(app.name || "").toLowerCase(),
+      keywords: " " + String(app.keywords || "").toLowerCase(),
+      summary: String(app.summary || "").toLowerCase(),
+      id: String(app.id || "").toLowerCase()
+    }
+  })
   return catalog
 }
 
-// An app's page file's text as its entry, or null when it is not the one for
-// <app>.
+// An app's page file, or null when it is not <app>'s.
 function readPage(text, app) {
-  var page
-  try {
-    page = JSON.parse(String(text || ""))
-  } catch (e) {
-    return null
+  var page = object(text)
+  return page && app && page.id === app.id && Array.isArray(page.sources) ? page : null
+}
+
+function setOf(list) {
+  var set = Object.create(null)
+  ;(list || []).forEach(function (name) { set[name] = true })
+  return set
+}
+
+// nova-apps-installed's answer, its lists made sets; null when it is none.
+function readInstalled(text) {
+  var read = object(text)
+  if (!read || !Array.isArray(read.flatpak)) return null
+  var flatpak = Object.create(null)
+  read.flatpak.forEach(function (f) { flatpak[f.app] = f })
+  return {
+    flatpak: flatpak,
+    runtimes: setOf(read.runtimes),
+    pacman: read.pacman || {},
+    leaves: setOf(read.leaves),
+    nova: setOf(read.nova),
+    helper: read.helper || "",
+    browser: read.browser !== false,
+    missing: read.missing || []
   }
-  if (!page || typeof page !== "object" || !app || page.id !== app.id) return null
-  if (!Array.isArray(page.sources)) return null
-  return page
+}
+
+// nova-apps-job's lines: { lines, ended, jobs: { id: job } }, each job the
+// last its ID has, with its line's number. What ended before line <since>
+// (Infinity: all there is) is not news and is left out.
+function readJobs(text, since) {
+  var lines = String(text || "").split("\n").filter(function (line) { return line !== "" })
+  if (since === Infinity) since = lines.length
+  else if (lines.length < since) since = 0 // emptied meanwhile
+  var read = { lines: lines.length, since: since, ended: 0, jobs: {} }
+  lines.forEach(function (line, index) {
+    var job = object(line)
+    if (!job || !job.id) return
+    var ended = job.state !== "waiting" && job.state !== "running"
+    if (ended) read.ended++
+    job.line = index
+    if (ended && index < since) delete read.jobs[job.id]
+    else read.jobs[job.id] = job
+  })
+  return read
 }
 
 // ---- lists ------------------------------------------------------------------
 
-// A row's apps from the front page, in their order: a category's, or
-// "popular", the best-known of every kind, which an app can be in as well as
-// in its category.
-function featured(apps, category) {
-  if (category === "popular")
-    return (apps || []).filter(function (a) { return a.popular > 0 })
-      .sort(function (a, b) { return a.popular - b.popular })
-  return (apps || []).filter(function (a) { return a.featured === category })
-    .sort(function (a, b) { return (a.position || 0) - (b.position || 0) })
+// The front page's picks under a key: "spotlight", "popular", "browser", or a
+// category.
+function picks(apps, key) {
+  var place = ["spotlight", "popular", "browser"].indexOf(key) >= 0 ? key : "featured"
+  return (apps || [])
+    .filter(function (app) { return app[place] > 0 && (place !== "featured" || app.category === key) })
+    .sort(function (a, b) { return a[place] - b[place] })
 }
 
-// A category's apps, its front page's first; the catalog is in the store's
-// order already.
+// The large cards: <count> of the spotlight's, others each day.
+function spotlight(apps, day, count) {
+  var all = picks(apps, "spotlight")
+  var shown = []
+  for (var i = 0; i < Math.min(count, all.length); i++) shown.push(all[(day * count + i) % all.length])
+  return shown
+}
+
+// A category's picks, then the rest in the catalog's order.
 function inCategory(apps, category) {
-  var first = featured(apps, category)
-  var rest = (apps || []).filter(function (a) { return a.category === category && a.featured !== category })
-  return first.concat(rest)
+  return picks(apps, category).concat((apps || []).filter(function (app) {
+    return app.category === category && !(app.featured > 0)
+  }))
 }
 
-// How well an app matches one word: its name, the start of a word of its
-// name, a keyword, its summary, its ID. The same as nova apps search's.
+// How well an app matches one word: its name, the start of a word in it, a
+// keyword, its summary, its ID.
 function wordScore(app, word) {
-  var name = String(app.name || "").toLowerCase()
-  if (name === word) return 100
-  if (name.indexOf(word) === 0) return 80
-  if (name.split(" ").some(function (w) { return w.indexOf(word) === 0 })) return 60
-  if (String(app.keywords || "").toLowerCase().split(" ").some(function (w) { return w.indexOf(word) === 0 })) return 40
-  if (String(app.summary || "").toLowerCase().indexOf(word) >= 0) return 20
-  if (String(app.id || "").toLowerCase().indexOf(word) >= 0) return 10
-  return 0
+  var words = app.words
+  if (words.name === word) return 100
+  if (words.name.indexOf(word) === 0) return 80
+  if (words.name.indexOf(" " + word) >= 0) return 60
+  if (words.keywords.indexOf(" " + word) >= 0) return 40
+  if (words.summary.indexOf(word) >= 0) return 20
+  return words.id.indexOf(word) >= 0 ? 10 : 0
 }
 
-function words(query) {
-  return String(query || "").toLowerCase().split(" ").filter(function (w) { return w.length > 0 })
-}
-
-// Every word matched, and how well, with a quarter of the app's rank: an app
-// of the front page that matches at all before one with the word for a name.
-function order(app, list) {
-  if (list.length === 0) return 0
-  var total = 0
-  for (var i = 0; i < list.length; i++) {
-    var s = wordScore(app, list[i])
-    if (s === 0) return 0
-    total += s
-  }
-  return total + Math.floor((app.rank || 0) / 4)
-}
-
+// The apps every word matches, best first. A quarter of an app's rank counts
+// too: one of the front page's comes before one with the word for a name.
 function search(apps, query, limit) {
-  var list = words(query)
+  var words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return []
   var found = []
-  for (var i = 0; i < (apps || []).length; i++) {
-    var o = order(apps[i], list)
-    if (o > 0) found.push({ app: apps[i], order: o })
-  }
-  found.sort(function (a, b) {
-    if (a.order !== b.order) return b.order - a.order
-    var an = String(a.app.name).toLowerCase(), bn = String(b.app.name).toLowerCase()
-    return an < bn ? -1 : an > bn ? 1 : 0
+  ;(apps || []).forEach(function (app) {
+    var total = 0
+    for (var i = 0; i < words.length; i++) {
+      var score = wordScore(app, words[i])
+      if (score === 0) return
+      total += score
+    }
+    found.push({ app: app, order: total + Math.floor((app.rank || 0) / 4) })
   })
+  found.sort(function (a, b) { return b.order - a.order || byName(a.app, b.app) })
   return found.slice(0, limit || 60).map(function (f) { return f.app })
 }
 
-// ---- what is installed ------------------------------------------------------------
+function byName(a, b) {
+  return a.words.name < b.words.name ? -1 : a.words.name > b.words.name ? 1 : 0
+}
 
-// Where the app is installed: { kind, scope, version, package } for the
-// first of its sources that is, or null.
+// The app a word names: its ID or its desktop entry, with or without
+// .desktop, or its name.
+function find(catalog, word) {
+  if (!catalog || !word) return null
+  var bare = function (text) { return String(text || "").replace(/\.desktop$/, "").toLowerCase() }
+  var wanted = bare(String(word).replace(/^appstream:(\/\/)?/, ""))
+  var named = null
+  for (var i = 0; i < catalog.apps.length; i++) {
+    var app = catalog.apps[i]
+    if (bare(app.id) === wanted || bare(app.desktop) === wanted) return app
+    if (!named && app.words.name === wanted) named = app
+  }
+  return named
+}
+
+// ---- what is installed ------------------------------------------------------
+
+// The source an app is installed from, with its version and whose it is, or
+// null.
 function installedFrom(app, installed) {
   if (!app || !installed) return null
-  var sources = app.sources || []
-  for (var i = 0; i < sources.length; i++) {
-    var s = sources[i]
-    if (s.kind === "flathub") {
-      var list = installed.flatpak || []
-      for (var j = 0; j < list.length; j++)
-        if (list[j].app === s.app) return { kind: "flathub", scope: list[j].installation, version: list[j].version || "", app: s.app }
-    } else if (s.package && installed.pacman && installed.pacman[s.package] !== undefined) {
-      return { kind: s.kind, scope: "system", version: installed.pacman[s.package], package: s.package }
-    }
+  for (var i = 0; i < app.sources.length; i++) {
+    var source = app.sources[i]
+    var flatpak = source.kind === "flathub" ? installed.flatpak[source.app] : undefined
+    if (flatpak) return Object.assign({}, source, { version: flatpak.version, scope: flatpak.scope })
+    var version = source.package ? installed.pacman[source.package] : undefined
+    if (version !== undefined) return Object.assign({}, source, { version: version })
   }
   return null
 }
 
-// The installed apps, by name.
 function installedApps(apps, installed) {
-  return (apps || []).filter(function (a) { return installedFrom(a, installed) !== null })
-    .sort(function (a, b) {
-      var an = String(a.name).toLowerCase(), bn = String(b.name).toLowerCase()
-      return an < bn ? -1 : an > bn ? 1 : 0
-    })
+  return (apps || []).filter(function (app) { return installedFrom(app, installed) !== null }).sort(byName)
 }
 
-// The Installed page's line under a name: where it came from and its
-// version, or why it stays.
+// Why an installed app stays; "" when it can be removed.
+function kept(from, installed) {
+  if (!from || from.kind === "flathub") return ""
+  if (installed.nova[from.package]) return "Part of Nova"
+  return installed.leaves[from.package] ? "" : "Another app needs it"
+}
+
 function installedText(app, installed) {
   var from = installedFrom(app, installed)
   if (!from) return ""
-  var why = kept(app, installed)
-  if (why) return why
-  return sourceName(from.kind) + (from.version ? " · " + from.version : "")
+  return [sourceName(from.kind), from.version, kept(from, installed)].filter(Boolean).join(" · ")
 }
 
-// What Remove says of the app's data: a Flathub app's sandbox folder goes
-// with it; an app of Arch's or Nova's keeps its files in the home folder,
-// where Nova cannot tell which are its, so they stay.
-function removeNote(app, installed) {
-  var from = installedFrom(app, installed)
-  if (!from) return ""
-  return from.kind === "flathub" ? "Its data goes with it." : "Your files and settings for it stay."
-}
-
-// Why an installed app has no Remove: part of Nova, or installed with
-// another app, which needs it; "" when it can be removed.
-function kept(app, installed) {
-  var from = installedFrom(app, installed)
-  if (!from || from.kind === "flathub") return ""
-  if ((installed.nova || []).indexOf(from.package) >= 0) return "Part of Nova"
-  if (from.kind === "arch" && (installed.explicit || []).indexOf(from.package) < 0) return "Installed with another app"
-  return ""
-}
-
-// ---- an app's page ---------------------------------------------------------------
-
-var sourceNames = { nova: "Nova", arch: "Arch Linux", flathub: "Flathub" }
+// ---- an app's page ----------------------------------------------------------
 
 function sourceName(kind) {
-  return sourceNames[kind] || String(kind || "")
+  return { repo: "CachyOS", flathub: "Flathub", aur: "AUR" }[kind] || ""
 }
 
-// The source an install takes: the one picked on the page, when the app has
-// it, else the store's first.
+// The source an install takes: the one picked, else the catalog's first.
 function offered(app, picked) {
   var sources = (app && app.sources) || []
-  for (var i = 0; i < sources.length; i++)
-    if (sources[i].kind === picked) return sources[i]
-  return sources.length > 0 ? sources[0] : null
+  return sources.filter(function (s) { return s.kind === picked })[0] || sources[0] || null
 }
 
-// The picker's choices, only for an app that comes from more than one place.
+// Where else it comes from, for the picker; none when there is one place.
 function choices(app) {
   var sources = (app && app.sources) || []
-  if (sources.length < 2) return []
-  return sources.map(function (s) { return { value: s.kind, label: sourceName(s.kind) } })
+  return sources.length < 2 ? [] : sources.map(function (s) { return { value: s.kind, label: sourceName(s.kind) } })
 }
 
-// Where it comes from, as its facts say it: Nova's with its maker's name,
-// Flathub's checked as its developer's own.
-function sourceText(source) {
-  if (!source) return ""
-  if (source.kind === "nova") return "Nova, from " + (source.maker || "its maker") + "'s release"
-  if (source.kind === "flathub") return source.verified ? "Flathub, verified" : "Flathub"
-  return sourceName(source.kind)
-}
-
-// What an install from Flathub adds: the app, and its runtime when it is
-// not installed already (installed.runtimes as flatpak list names them,
-// "org.gnome.Platform/x86_64/48"). Arch's comes from nova-apps-size instead.
-function flathubSize(source, runtimes, installed) {
-  if (!source || source.kind !== "flathub") return null
-  var size = { download: source.download || 0, installed: source.installed || 0 }
-  var runtime = String(source.runtime || "")
-  var have = ((installed && installed.runtimes) || []).map(function (r) { return String(r).replace(/^runtime\//, "") })
-  if (runtime && have.indexOf(runtime) < 0 && runtimes && runtimes[runtime]) {
-    size.download += runtimes[runtime].download || 0
-    size.installed += runtimes[runtime].installed || 0
+// What a button, the line under it and a progress line show: { action: get |
+// open | busy | "" before it is known, progress: 0..1 or -1, text, error, update, kept }. <asked> is a
+// job clicked for that has not written anything yet.
+function status(app, installed, job, asked) {
+  var from = installedFrom(app, installed)
+  var st = { action: from ? "open" : installed ? "get" : "", progress: -1, text: "", error: "", update: false, kept: kept(from, installed), cancel: false }
+  if (asked) {
+    st.action = "busy"
+    st.text = "Starting…"
+  } else if (job && (job.state === "waiting" || job.state === "running")) {
+    st.action = "busy"
+    st.progress = job.progress >= 0 ? Math.min(1, job.progress / 100) : -1
+    st.text = job.text + (st.progress >= 0 ? " " + job.progress + "%" : "…")
+    // pacman is not to be stopped halfway.
+    st.cancel = job.state === "waiting" || (job.kind === "flathub" && job.action !== "remove")
+  } else if (job && job.state === "failed") {
+    st.error = job.error
+    st.update = job.update === true
   }
-  return size.installed > 0 ? size : null
+  return st
 }
 
-// 268600000 -> "269 MB", 1100000000 -> "1.1 GB", as a Mac counts.
+// 268600000 -> "269 MB", 1100000000 -> "1.1 GB".
 function sizeText(bytes) {
   var n = Number(bytes || 0)
   if (!(n > 0)) return ""
@@ -261,172 +262,144 @@ function sizeText(bytes) {
   return Math.max(1, Math.round(n / 1e3)) + " kB"
 }
 
-// The app a word names, as nova apps does: its ID (with or without
-// .desktop), its desktop entry's, or its name; null when none is.
-function find(catalog, word) {
-  if (!catalog || !word) return null
-  var w = String(word).replace(/^appstream:(\/\/)?/, "")
-  if (catalog.byId[w]) return catalog.byId[w]
-  var bare = w.replace(/\.desktop$/, "").toLowerCase()
-  var apps = catalog.apps || []
-  for (var i = 0; i < apps.length; i++) {
-    var a = apps[i]
-    if (String(a.id).replace(/\.desktop$/, "").toLowerCase() === bare) return a
-    if (String(a.desktop || "").replace(/\.desktop$/, "").toLowerCase() === bare) return a
+// What a source takes on the disk and to download: Flathub's with its
+// runtime unless that is here; the others' is nova-apps-facts' answer.
+function sizeOf(source, told, installed) {
+  if (source.kind !== "flathub") return told || { download: 0, installed: 0 }
+  var size = { download: source.download || 0, installed: source.installed || 0 }
+  if (source.runtime && !(installed && installed.runtimes[source.runtime])) {
+    size.download += source.runtimeDownload || 0
+    size.installed += source.runtimeInstalled || 0
   }
-  for (var j = 0; j < apps.length; j++)
-    if (String(apps[j].name).toLowerCase() === w.toLowerCase()) return apps[j]
-  return null
+  return size
 }
 
-// The jobs worth showing: those under way, and those that ended since
-// <since> (seconds), the window's opening: an error from an hour ago is
-// not news.
-function visibleJobs(jobs, since) {
-  var out = {}
-  for (var id in (jobs || {})) {
-    var job = jobs[id]
-    if (!job) continue
-    if (job.state === "waiting" || job.state === "running" || Number(job.time || 0) >= since) out[id] = job
+function licence(text) {
+  var said = String(text || "")
+  if (said === "") return null
+  if (/LicenseRef-proprietary/i.test(said)) return { value: "Proprietary", detail: "Its source is not public" }
+  return {
+    value: "Open source",
+    detail: said.replace(/LicenseRef-[^ ]*/g, "Other").replace(/ AND /gi, " and ").replace(/ OR /gi, " or ").replace(/ WITH /gi, " with ")
   }
+}
+
+// The strip of facts that say what one lets in: [{ label, value, detail,
+// warn }]. <told> is nova-apps-facts' answer, null while it is asked.
+function facts(entry, from, source, told, installed) {
+  if (!entry || !source) return []
+  var size = sizeOf(source, told, installed)
+  var list = []
+  var add = function (label, value, detail, warn) {
+    if (value) list.push({ label: label, value: value, detail: detail || "", warn: warn === true })
+  }
+  if (source.kind === "flathub")
+    add("Source", "Flathub", source.verified === undefined ? "" : source.verified ? "Verified by its developer" : "Not checked by its developer")
+  else if (source.kind === "aur")
+    add("Source", "AUR", "Nobody checks it", true)
+  else
+    add("Source", "CachyOS", source.repo ? "From its " + source.repo + " repository" : "")
+  if (size.installed > 0)
+    add("Size", sizeText(size.installed), !from && size.download > 0 ? sizeText(size.download) + " to download" : "")
+  else if (from || source.kind !== "aur")
+    add("Size", told ? "Unknown" : "…")
+  if (source.kind === "flathub")
+    add("Access", "Sandboxed", {
+      all: "Can use all your files",
+      some: "Can use some of your folders",
+      none: "Cannot see your files"
+    }[told ? told.files : ""])
+  else
+    add("Access", "Not sandboxed", "Can use all your files")
+  var terms = licence(entry.license)
+  if (terms) add("License", terms.value, terms.detail)
+  return list
+}
+
+// The rest: [{ label, value }].
+function details(entry, from, source) {
+  if (!entry || !source) return []
+  return [
+    { label: "Version", value: (from || source).version },
+    { label: "Developer", value: entry.developer },
+    { label: "Installed with it", value: from ? "" : (source.with || []).join(", ") }
+  ].filter(function (row) { return !!row.value })
+}
+
+// ---- updates ----------------------------------------------------------------
+
+// `nova update check --json` as the Updates page shows it: { apps: Flathub's,
+// each { app, item, text }, withSystem: the names of the repositories' apps,
+// others: how many packages come with them, error }; null for no answer. A
+// Flatpak is listed by its name.
+function readUpdates(text, catalog) {
+  var read = object(text)
+  if (!read || !Array.isArray(read.updates) || !catalog) return null
+  var byPackage = Object.create(null)
+  var byFlatpak = Object.create(null)
+  catalog.apps.forEach(function (app) {
+    app.sources.forEach(function (s) {
+      if (s.app) byFlatpak[s.app] = byFlatpak[app.name] = app
+      else byPackage[s.package] = app
+    })
+  })
+  var out = { apps: [], withSystem: [], others: 0, error: String(read.error || "") }
+  read.updates.forEach(function (item) {
+    var app = (item.kind === "flatpak" ? byFlatpak : byPackage)[item.name]
+    if (item.kind === "flatpak") {
+      // A runtime comes with its app.
+      if (app) out.apps.push({ app: app, item: item, text: versionText(item) })
+    } else if (app) {
+      out.withSystem.push(app.name)
+    } else {
+      out.others++
+    }
+  })
   return out
 }
 
-// Asked for (<pending>: { id: seconds }) and not begun: no job of that time
-// or later yet.
-function asked(app, jobs, pending) {
-  if (!app || !pending || pending[app.id] === undefined) return false
-  var job = jobOf(app, jobs)
-  return !job || Number(job.time || 0) < pending[app.id]
+// Of a check's Flathub apps, those not updated since: by a job after line
+// <checked>, or by what is installed now.
+function updatable(updates, jobs, installed, checked) {
+  return (updates ? updates.apps : []).filter(function (update) {
+    var job = jobs[update.app.id]
+    if (job && job.action === "update" && job.state === "done" && job.line >= checked) return false
+    var from = installedFrom(update.app, installed)
+    return !from || !update.item.new || update.item.old === update.item.new || from.version !== update.item.new
+  })
 }
 
-// Whether a job has ended since <since>: the installed apps are read again.
-function endedSince(jobs, since) {
-  for (var id in (jobs || {})) {
-    var job = jobs[id]
-    if (job && (job.state === "done" || job.state === "failed" || job.state === "cancelled") && Number(job.time || 0) >= since)
-      return true
-  }
-  return false
+function versionText(item) {
+  var version = item.old && item.new && item.old !== item.new ? item.old + " → " + item.new : item.new || ""
+  return [version, sizeText(item.size)].filter(Boolean).join(" · ")
 }
 
-// The job the store started for an app: { state, action, progress, text,
-// error, time }, or null.
-function jobOf(app, jobs) {
-  return app && jobs && jobs[app.id] ? jobs[app.id] : null
+// "Firefox, GIMP and 2 more apps, and 41 other packages"
+function systemText(updates) {
+  var names = updates.withSystem
+  var parts = []
+  if (names.length > 3) parts.push(names.slice(0, 3).join(", ") + " and " + (names.length - 3) + " more apps")
+  else if (names.length > 0) parts.push(names.join(", "))
+  if (updates.others > 0) parts.push(updates.others + (names.length > 0 ? " other" : "") + (updates.others === 1 ? " package" : " packages"))
+  return parts.join(", and ")
 }
 
-// Chrome after an install that could not build it (installed.browser): the
-// system installs it by itself once online ("offline"), waits for a
-// connection that is not metered ("metered"), or tries again on its own
-// ("later"); or it gave up ("failed"). Only while it is not installed.
-function browserMark(app, installed, from) {
-  if (from || !installed || !installed.browser) return ""
-  var chrome = ((app && app.sources) || []).some(function (s) { return s.kind === "nova" && s.package === "google-chrome" })
-  return chrome ? String(installed.browser) : ""
+// "3 days ago", "2 years ago", for the AUR's last change.
+function agoText(seconds, now) {
+  var days = Math.max(0, Math.floor((now - seconds) / 86400))
+  var text = function (n, unit) { return n + " " + unit + (n === 1 ? "" : "s") + " ago" }
+  if (days === 0) return "today"
+  if (days < 60) return text(days, "day")
+  if (days < 730) return text(Math.round(days / 30.4), "month")
+  return text(Math.floor(days / 365), "year")
 }
 
-// The system's service still to install Chrome: what is installed is read
-// again now and then, so that it says Open once that is done.
-function browserPending(installed) {
-  return !!installed && ["offline", "metered", "later"].indexOf(installed.browser) >= 0
-}
-
-// What the page's button and the line under it say, and how far a job is:
-// { action: "get" | "open" | "busy" | "later", progress (0..1, or -1 while
-// not known), text, error, note, getLabel, removable, kept, removeNote }.
-// "later" is Chrome while the system is to install it once online: no Get,
-// which could not download it either. Waiting for a connection that is not
-// metered, or for its next try, it has Get, to install it now. <waiting> is a job asked for that
-// has not said anything yet (asked()).
-function status(app, installed, jobs, waiting) {
-  var job = jobOf(app, jobs)
-  var from = installedFrom(app, installed)
-  var out = { action: from ? "open" : "get", progress: -1, text: "", error: "", note: "", getLabel: "Get", removable: false, kept: "", removeNote: "" }
-  if (from) {
-    out.removeNote = removeNote(app, installed)
-    out.kept = kept(app, installed)
-    out.removable = out.kept === ""
-  }
-  var mark = browserMark(app, installed, from)
-  if (mark === "offline") {
-    out.action = "later"
-    out.note = "Installs by itself once online."
-  } else if (mark === "metered") {
-    out.note = "Waits for an unmetered connection."
-  } else if (mark === "later") {
-    out.note = "Will try again later."
-  } else if (mark === "failed") {
-    out.getLabel = "Install Again"
-    out.note = "It could not be installed."
-  }
-  if (waiting) {
-    out.action = "busy"
-    out.text = "Starting…"
-  } else if (job && job.state === "waiting") {
-    out.action = "busy"
-    out.text = "Waiting…"
-  } else if (job && job.state === "running") {
-    out.action = "busy"
-    var p = Number(job.progress)
-    out.progress = isFinite(p) && p >= 0 ? Math.min(1, p / 100) : -1
-    out.text = (job.text || (job.action === "remove" ? "Removing" : "Installing"))
-      + (out.progress >= 0 ? " " + Math.round(out.progress * 100) + "%" : "…")
-  } else if (job && job.state === "failed") {
-    var error = String(job.error || "it did not work")
-    out.error = (job.action === "remove" ? "Could not remove it: " : "Could not install it: ") + error
-      + (/[.!?]$/.test(error) ? "" : ".")
-  }
-  return out
-}
-
-// A desktop entry's ID, as nova-launch takes one, and a Flatpak app's.
-var ENTRY_ID = /^[A-Za-z0-9_][A-Za-z0-9_.-]*\.desktop$/
-var FLATPAK_ID = /^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+$/
-
-// What opens it: Flathub's app by its ID; one from Arch by the desktop entry
-// its package installs, which can be named otherwise than Flathub's
-// (firefox.desktop); Nova's by its own. Only by an ID, which the catalog
-// names: a word with a "/" in it, or one that starts with a "-", is opened by
-// nothing, as a catalog that was changed on the disk could name an entry
-// file of its own, or an option, there.
-function launchWords(app, from) {
-  if (!app || !from) return []
-  if (from.kind === "flathub") {
-    var id = String(from.app || "")
-    return FLATPAK_ID.test(id) ? ["nova-launch", "--", "flatpak", "run", id] : []
-  }
-  var desktop = String(app.desktop || "")
-  if (from.kind === "arch") {
-    var own = (app.sources || []).filter(function (s) { return s.kind === "arch" && s.package === from.package })[0]
-    desktop = String((own && own.desktop) || "")
-  }
-  if (!desktop) return []
-  if (!/\.desktop$/.test(desktop)) desktop += ".desktop"
-  return ENTRY_ID.test(desktop) ? ["nova-launch", "--", desktop] : []
-}
-
-// The page's facts, in order: [{ label, value }], the empty ones left out:
-// where it is installed from, or comes from; the version installed, or the
-// one the source offered has; before an install from Arch, the packages its
-// recipe installs with it (their size is in the app's, nova-apps-size).
-function facts(app, from, source, size) {
-  var extras = !from && source && source.kind === "arch" && Array.isArray(source.with) ? source.with : []
-  var list = [
-    { label: "From", value: sourceText(source) },
-    { label: "Version", value: from ? from.version : (source ? source.version || "" : "") },
-    { label: "Size", value: size ? sizeText(size.installed) : "" },
-    { label: "Also installs", value: extras.join(", ") },
-    { label: "Developer", value: app.developer || "" },
-    { label: "License", value: licenseText(app.license) }
-  ]
-  return list.filter(function (f) { return String(f.value || "").length > 0 })
-}
-
-// "GPL-3.0+ AND LGPL-3.0+" -> "GPL-3.0+ and LGPL-3.0+"; a proprietary one
-// as Flathub writes it (LicenseRef-proprietary) -> "Proprietary".
-function licenseText(license) {
-  var text = String(license || "")
-  if (/LicenseRef-proprietary/i.test(text)) return "Proprietary"
-  return text.replace(/LicenseRef-[^ ]*/g, "Other").replace(/ AND /g, " and ").replace(/ OR /g, " or ").replace(/ WITH /g, " with ")
+function aurText(item, now) {
+  return [
+    item.version,
+    item.votes + (item.votes === 1 ? " vote" : " votes"),
+    "changed " + agoText(item.updated, now),
+    item.outdated ? "marked out of date" : "",
+    item.orphaned ? "looked after by nobody" : ""
+  ].filter(Boolean).join(" · ")
 }

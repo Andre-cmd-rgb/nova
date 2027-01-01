@@ -1,0 +1,74 @@
+# What the App Center knows of packages beyond the app lists of Flathub and
+# Arch (docs/apps.md). A package a repository lacks is passed over.
+#
+#   <package> prefer flathub    offered from Flathub before the repositories
+#   <package> with <package>…   installed with it, and removed with it once
+#                               nothing else needs them
+#   <package> is <id> [<entry>] the app's ID: one Arch's list has under another,
+#                               or one only CachyOS packages, with the desktop
+#                               entry it installs, and where Flathub has no
+#                               words for it its category, "Name: summary"
+#   <package> aur <id> <entry>  the AUR's recipe for an app Flathub has
+
+# Discord stops working until it is updated; Flathub has each release the day
+# it is out.
+discord prefer flathub
+
+# Without these they start with something plainly missing: VLC plays little,
+# OpenTTD has no pictures, RetroArch no consoles (the ones that need no BIOS).
+vlc with vlc-plugins-all
+openttd with openttd-opengfx openttd-opensfx
+retroarch with retroarch-assets-ozone libretro-core-info libretro-mgba
+retroarch with libretro-nestopia libretro-snes9x libretro-genesis-plus-gx
+retroarch with libretro-mupen64plus-next
+lutris with umu-launcher lib32-gnutls innoextract
+krita with libmypaint
+kdenlive with qt6-imageformats
+virt-manager with qemu-desktop dnsmasq
+
+signal-desktop is org.signal.Signal
+bitwarden is com.bitwarden.desktop
+element-desktop is im.riot.Riot
+steam is com.valvesoftware.Steam steam.desktop
+spotify-launcher is com.spotify.Client spotify-launcher.desktop
+
+brave-bin is com.brave.Browser brave-browser.desktop
+zen-browser-bin is app.zen_browser.zen zen.desktop
+floorp-bin is one.ablaze.floorp floorp.desktop
+waterfox-bin is net.waterfox.waterfox waterfox.desktop
+mullvad-browser-bin is net.mullvad.MullvadBrowser mullvad-browser.desktop
+ungoogled-chromium-bin is io.github.ungoogled_software.ungoogled_chromium chromium.desktop
+vscodium is com.vscodium.codium vscodium.desktop
+onlyoffice-bin is org.onlyoffice.desktopeditors onlyoffice-desktopeditors.desktop
+joplin-desktop is net.cozic.joplin_desktop joplin-desktop.desktop
+heroic-games-launcher is com.heroicgameslauncher.hgl com.heroicgameslauncher.hgl.desktop
+localsend is org.localsend.localsend_app localsend.desktop
+freetube is io.freetubeapp.FreeTube FreeTube.desktop
+vesktop-bin is dev.vencord.Vesktop vesktop.desktop
+teams-for-linux is com.github.IsmaelMartinez.teams_for_linux teams-for-linux.desktop
+protonplus is com.vysp3r.ProtonPlus com.vysp3r.ProtonPlus.desktop
+protonup-qt is net.davidotek.pupgui2 net.davidotek.pupgui2.desktop
+proton-mail-bin is me.proton.Mail proton-mail.desktop
+proton-pass is me.proton.Pass proton-pass.desktop
+mailspring is com.getmailspring.Mailspring Mailspring.desktop
+czkawka-gui is com.github.qarmin.czkawka com.github.qarmin.czkawka.desktop
+sunshine is dev.lizardbyte.app.Sunshine dev.lizardbyte.app.Sunshine.desktop
+faugus-launcher is io.github.Faugus.faugus-launcher io.github.Faugus.faugus-launcher.desktop
+cryptomator is org.cryptomator.Cryptomator org.cryptomator.Cryptomator.desktop
+jdownloader2 is org.jdownloader.JDownloader jdownloader.desktop
+unciv-bin is io.github.yairm210.unciv unciv.desktop
+
+helium-browser-bin is net.imput.helium helium.desktop internet Helium: A private browser without Google's services
+cursor-bin is com.cursor.Cursor cursor.desktop develop Cursor: A code editor with an AI that knows your project
+github-desktop is io.github.shiftey.Desktop github-desktop.desktop develop GitHub Desktop: Work with Git and GitHub without the command line
+claude-desktop is com.anthropic.Claude com.anthropic.Claude.desktop work Claude: Anthropic's AI assistant
+chatgpt-desktop is com.openai.chatgpt chatgpt.desktop work ChatGPT: OpenAI's AI assistant
+davinci-resolve is com.blackmagicdesign.resolve DaVinciResolve.desktop create DaVinci Resolve: Edit, colour and mix video as the studios do
+freefilesync is org.freefilesync.FreeFileSync FreeFileSync.desktop utilities FreeFileSync: Compare folders and keep them the same
+
+google-chrome aur com.google.Chrome google-chrome.desktop
+visual-studio-code-bin aur com.visualstudio.code code.desktop
+microsoft-edge-stable-bin aur com.microsoft.Edge microsoft-edge.desktop
+slack-desktop aur com.slack.Slack slack.desktop
+zoom aur us.zoom.Zoom Zoom.desktop
+spotify aur com.spotify.Client spotify.desktop

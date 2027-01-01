@@ -1,0 +1,31 @@
+#!/bin/bash
+
+# nova:summary=Open an installed app, for the App Center
+# nova:args=flathub <app> | repo <package> [<desktop entry>]
+# nova:hidden=true
+
+# Flatpak starts its own: a session older than Flatpak does not know where
+# their desktop entries are. A package's entry can have another name than the
+# app lists say; then it is the package's own.
+
+set -euo pipefail
+
+usage() {
+  echo "Usage: nova-apps-open flathub <app> | repo <package> [<desktop entry>]" >&2
+  exit 2
+}
+
+(($# >= 2)) && [[ $2 =~ ^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$ ]] || usage
+case $1 in
+  flathub) exec nova-launch -- flatpak run "$2" ;;
+  repo)
+    entry=${3:-}
+    applications=${NOVA_APPLICATIONS:-/usr/share/applications}
+    if [[ -z $entry || $entry == */* || ! -e $applications/$entry ]]; then
+      entry=$(pacman -Qlq -- "$2" | sed -nE 's|^/usr/share/applications/([^/]+\.desktop)$|\1|p' | sed -n 1p)
+    fi
+    [[ -n $entry ]] || { echo "nova-apps-open: $2 has nothing to open" >&2; exit 1; }
+    exec nova-launch -- "$entry"
+    ;;
+  *) usage ;;
+esac

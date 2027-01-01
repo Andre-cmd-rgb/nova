@@ -60,9 +60,6 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 # the cache.
 ALLOWED=$(cat <<'LIST'
 src/shell/plugins/panels/network/bin/join-enterprise	edited=$(LC_ALL=C XDG_CACHE_HOME=/dev/null INPUTRC=/dev/null nmcli connection edit uuid "$u" < <(told 8>&- 9>&-) 2>&1) || stop	points nmcli's history at /dev/null, so that nmcli keeps none
-src/apps/bin/nova-apps-build	--property=DynamicUser=yes --property=CacheDirectory="${BUILD##*/}" \	the build of Chrome or VS Code by a user of its own, in systemd's /var/cache/private, which no user's app reaches
-src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	a test: an older Nova's catalog in the cache, which must not be read
-src/apps/tests/catalog.rs	("XDG_CACHE_HOME", cache.as_path()),	the same test's second run
 src/shell/alloc/src/lib.rs	c"QML_DISK_CACHE_PATH=/home/u/.cache/quickshell/qmlcache",	a test: a path into the cache in the environment, which the shell's library must not take (lint-patterns: shellenv the test's line, quoted in this list)
 tools/lint-patterns	printf "%s:%d: shellenv: a setting the shell\047s library (src/shell/alloc) answers for the shell alone: set here, it reaches every app the shell starts, and a cache it moves to ~/.cache has the shell load what any app put there; change it in the library, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR	a message of the lint's, which names the cache to say why a setting may not move a cache back there
 tools/lint-patterns	printf "%s:%d: shellenv: where Mesa and NVIDIA keep the shaders they compile, set by the shell\047s library for the shell alone: set here, it could move a cache back to ~/.cache, where any app can write, and Hyprland or the shell would load what an app put there; change it there, or say why this is no such setting: lint-patterns: shellenv <why>\n", FILENAME, FNR	the same lint's other message

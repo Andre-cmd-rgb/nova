@@ -1,23 +1,42 @@
-# The App Center's front page: the best-known, well-made apps, in the order
-# they are shown. "key id": the key and the app's AppStream ID. The key is
-# `popular`, the row above the categories (about twelve apps of every kind),
-# or a category's (create, work, play, develop, internet, media, learn,
-# utilities), whose few come after it on Discover and first on its page. An
-# app is in one category, and may also be in Popular. An app missing from
-# the catalog is left out.
+# The App Center's front page, chosen by hand: "key id", in the order shown,
+# the ID being the app's in Flathub's or Arch's app list. The key is
+# `spotlight`, the large cards at the top, three of them each day, which need
+# a good first screenshot; `popular`, the row below them; `browser`, a row
+# only for whoever has no web browser; or a category's
+# (create, work, play, develop, internet, media, learn, utilities), whose few
+# come after them and first on its own page. An app the lists lack is left
+# out.
 
-popular com.google.Chrome
+spotlight org.kde.krita
+spotlight md.obsidian.Obsidian
+spotlight org.blender.Blender
+spotlight org.kde.kdenlive
+spotlight com.heroicgameslauncher.hgl
+spotlight org.stellarium.Stellarium
+spotlight org.inkscape.Inkscape
+spotlight dev.zed.Zed
+spotlight net.supertuxkart.SuperTuxKart
+spotlight org.darktable.Darktable
+spotlight org.telegram.desktop
+spotlight org.gimp.GIMP
+
+browser org.mozilla.firefox
+browser com.brave.Browser
+browser app.zen_browser.zen
+browser com.google.Chrome
+
 popular org.mozilla.firefox
-popular com.visualstudio.code
-popular com.spotify.Client
-popular com.discordapp.Discord
 popular com.valvesoftware.Steam
-popular md.obsidian.Obsidian
+popular com.discordapp.Discord
+popular com.spotify.Client
+popular com.visualstudio.code
+popular com.google.Chrome
 popular org.videolan.VLC
 popular com.obsproject.Studio
-popular org.gimp.GIMP
 popular org.libreoffice.LibreOffice
 popular org.telegram.desktop
+popular md.obsidian.Obsidian
+popular org.gimp.GIMP
 
 create org.gimp.GIMP
 create org.blender.Blender
@@ -41,34 +60,28 @@ play org.libretro.RetroArch
 play net.supertuxkart.SuperTuxKart
 play com.play0ad.zeroad
 play org.luanti.luanti
-play com.github.Anuken.Mindustry
 play org.openttd.OpenTTD
-play org.xonotic.Xonotic
-play org.wesnoth.Wesnoth
 
 develop com.visualstudio.code
 develop dev.zed.Zed
+develop com.vscodium.codium
 develop com.jetbrains.IntelliJ-IDEA-Community
-develop com.getpostman.Postman
-develop io.github.shiftey.Desktop
 develop io.dbeaver.DBeaverCommunity
+develop io.github.shiftey.Desktop
 
-internet com.google.Chrome
 internet org.mozilla.firefox
 internet com.brave.Browser
+internet app.zen_browser.zen
 internet com.discordapp.Discord
-internet org.telegram.desktop
 internet org.signal.Signal
 internet org.mozilla.Thunderbird
-internet us.zoom.Zoom
-internet com.slack.Slack
 
 media org.videolan.VLC
 media com.spotify.Client
 media com.obsproject.Studio
 media org.audacityteam.Audacity
 media fr.handbrake.ghb
-media io.mpv.Mpv
+media org.jellyfin.JellyfinDesktop
 
 learn net.ankiweb.Anki
 learn org.stellarium.Stellarium
@@ -79,7 +92,7 @@ learn org.kde.marble
 
 utilities com.bitwarden.desktop
 utilities org.keepassxc.KeePassXC
+utilities org.localsend.localsend_app
 utilities org.qbittorrent.qBittorrent
 utilities io.missioncenter.MissionCenter
 utilities com.github.tchx84.Flatseal
-utilities org.localsend.localsend_app

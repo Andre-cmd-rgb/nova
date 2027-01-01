@@ -3,34 +3,36 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// One app in a list: its icon, name and summary, and its button: Get, Open,
-// or how far its install is; Chrome to come once online says so in place of
-// its summary. A click elsewhere on it opens its page.
+// One app in a list: a click, or Return with the cursor on it, opens its
+// page.
 Item {
   id: tile
 
   property var app: null
   property var store: null
+  // The keyboard is at it.
+  property bool hasCursor: false
+  property string note: ""
+  readonly property var st: store && app ? store.statusOf(app) : ({ action: "get", progress: -1, text: "", error: "" })
 
-  readonly property var st: store && app ? store.statusOf(app) : ({ action: "get", progress: -1, text: "" })
+  implicitHeight: Math.max(Style.space(68), words.implicitHeight + Style.space(20))
 
-  implicitHeight: Style.space(68)
+  Accessible.role: Accessible.Button
+  Accessible.name: app ? app.name : ""
+  Accessible.description: app ? app.summary || "" : ""
+  Accessible.onPressAction: store.show(app)
 
-  Rectangle {
+  CursorSurface {
     anchors.fill: parent
     anchors.margins: Style.space(2)
-    radius: Style.cornerRadius
-    color: hover.hovered ? Style.hoverFill : "transparent"
+    hasCursor: tile.hasCursor || hover.hovered
   }
 
   HoverHandler {
     id: hover
     cursorShape: Qt.PointingHandCursor
   }
-
-  TapHandler {
-    onTapped: if (tile.store) tile.store.show(tile.app)
-  }
+  TapHandler { onTapped: tile.store.show(tile.app) }
 
   AppIcon {
     id: icon
@@ -42,12 +44,13 @@ Item {
   }
 
   Column {
+    id: words
     anchors.left: icon.right
     anchors.leftMargin: Style.space(12)
     anchors.right: action.left
     anchors.rightMargin: Style.space(12)
     anchors.verticalCenter: parent.verticalCenter
-    spacing: Style.space(3)
+    spacing: Style.space(4)
 
     Text {
       width: parent.width
@@ -59,15 +62,14 @@ Item {
       elide: Text.ElideRight
       textFormat: Text.PlainText
     }
-
     Caption {
       width: parent.width
       visible: tile.st.action !== "busy"
-      text: tile.st.note || (tile.app ? tile.app.summary || "" : "")
+      text: tile.st.error || tile.note || (tile.app ? tile.app.summary || "" : "")
+      color: tile.st.error ? warning() : quiet
       wrapMode: Text.NoWrap
       elide: Text.ElideRight
     }
-
     ProgressLine {
       visible: tile.st.action === "busy"
       width: parent.width
@@ -75,36 +77,12 @@ Item {
     }
   }
 
-  Item {
+  AppAction {
     id: action
     anchors.right: parent.right
     anchors.rightMargin: Style.space(10)
     anchors.verticalCenter: parent.verticalCenter
-    width: Math.max(Style.space(64), button.implicitWidth)
-    height: button.implicitHeight
-
-    Button {
-      id: button
-      anchors.fill: parent
-      visible: tile.st.action === "get" || (tile.st.action === "open" && tile.store && tile.store.canOpen(tile.app))
-      text: tile.st.action === "open" ? "Open" : tile.st.getLabel || "Get"
-      bordered: true
-      onClicked: {
-        if (tile.st.action === "open") tile.store.launch(tile.app)
-        else tile.store.install(tile.app, "")
-      }
-    }
-
-    Caption {
-      anchors.centerIn: parent
-      visible: tile.st.action === "busy"
-      text: tile.st.progress >= 0 ? Math.round(tile.st.progress * 100) + "%" : "…"
-    }
-
-    Caption {
-      anchors.centerIn: parent
-      visible: tile.st.action === "open" && !button.visible
-      text: "Installed"
-    }
+    app: tile.app
+    store: tile.store
   }
 }

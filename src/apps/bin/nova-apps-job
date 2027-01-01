@@ -1,365 +1,221 @@
 #!/bin/bash
 
-# nova:summary=Install or remove an App Center app (nova apps install and remove, and the App Center)
-# nova:args=install|remove <app> [--from nova|arch|flathub] [--status]
+# nova:summary=Install, update or remove an app for the App Center, out of sight
+# nova:args=install|update|remove <id> <name> repo|flathub <package or app> [<extra>...] | setup | cancel <id>
 # nova:hidden=true
 
-# <app> is a word the catalog knows an app by: its ID, its package, or its
-# name. An app is installed from the first place the catalog offers it from
-# (Nova's own build, then Arch's repositories, then Flathub, but Flathub first
-# where a recipe says prefer flathub, as Discord's does), or from the one
-# --from names; and removed from wherever it is.
-#
-#   Flathub    into the user's own installation: no password, and nothing of
-#              it in the system's snapshots. Removing takes the app's data
-#              (~/.var/app/<id>) with it, and the runtimes no app uses any
-#              more.
-#   Arch       through pkexec nova-apps-apply: one password or finger, a
-#              snapshot before and after, and never a partial upgrade.
-#   Nova       Chrome and VS Code, built here from their makers' releases by
-#              nova apps install, then installed as an update installs them.
-#
-# In a terminal it shows what flatpak and pacman print. With --status, as the
-# App Center runs it (nova-apps-run), it keeps how far it is in
-# $XDG_RUNTIME_DIR/nova/apps/status.json, under the app's ID: {action,
-# source, state, progress, text, error, log}, the state "waiting" while
-# another goes first, then "running", and "done", "failed" or "cancelled";
-# its output goes to the log beside it. One at a time: pacman takes one
-# transaction, and Flathub's downloads are quicker one after another.
-#
-# Exit status: 0 done, or nothing to do; 1 failed; 2 cancelled or bad
-# arguments.
+# Each app's job is a user service of its own (nova-apps-<id>), so that it
+# goes on with the App Center closed, and they take turns: pacman does one
+# thing at a time. How far each is stands in $XDG_RUNTIME_DIR/nova/apps/jobs,
+# a line of JSON for each step, the last one for an ID being how it is now:
+# state waiting, running, done, failed or cancelled; progress in percent or
+# -1; error a sentence; update true when the system has to be updated first.
 
 set -euo pipefail
 
-HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=src/apps/bin/nova-apps-common
-source "$HERE/nova-apps-common"
-
-NOVA_PATH=${NOVA_PATH:-/usr/share/nova}
+RUN=${XDG_RUNTIME_DIR:?}/nova/apps
+JOBS=$RUN/jobs
 APPLY=${NOVA_APPS_APPLY:-/usr/lib/nova/nova-apps-apply}
-RUN_DIR=${XDG_RUNTIME_DIR:?}/nova/apps
-STATUS=''
+FLATHUB=/usr/share/flatpak/remotes.d/flathub.flatpakrepo
 
 usage() {
-  echo "Usage: nova apps install <app> [--from nova|arch|flathub] | nova apps remove <app>" >&2
+  echo "Usage: nova-apps-job install|update|remove <id> <name> repo|flathub <package or app> [<extra>...] | setup | cancel <id>" >&2
   exit 2
 }
 
-action=${1:-} word=${2:-} from=''
-[[ $action == install || $action == remove ]] && [[ -n $word ]] || usage
-shift 2
-while (($#)); do
-  case $1 in
-    --from) from=${2:-}; [[ $from == nova || $from == arch || $from == flathub ]] || usage; shift ;;
-    --status) STATUS=$RUN_DIR/status.json ;;
-    *) usage ;;
-  esac
-  shift
-done
+action=${1:-}
+case $action in
+  install | update | remove)
+    (($# >= 5)) && [[ $2 != *[[:cntrl:]]* && ($4 == repo || $4 == flathub) && $5 =~ ^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$ ]] || usage
+    id=$2 name=$3 kind=$4 target=$5 extras=("${@:6}")
+    ;;
+  setup)
+    (($# == 1)) || usage
+    id=setup name='The App Center' kind=repo target='' extras=()
+    ;;
+  cancel)
+    (($# == 2)) || usage
+    exec systemctl --user stop "nova-apps-$(systemd-escape -- "$2").service"
+    ;;
+  *) usage ;;
+esac
 
-# --- what the App Center reads -------------------------------------------------
+unit=nova-apps-$(systemd-escape -- "$id")
+if [[ -z ${NOVA_APPS_JOB:-} ]]; then
+  ! systemctl --user --quiet is-active "$unit.service" || exit 0
+  exec systemd-run --user --quiet --collect --unit="$unit" --service-type=exec \
+    --setenv=PATH="$PATH" --setenv=NOVA_APPS_JOB=1 -- "$0" "$@"
+fi
 
-# Under the word it was asked for until the catalog names the app: the
-# App Center asks by ID, and reads it there.
-id=$word st_state='' st_progress=-1 st_text='' st_source='' LOG='' build=''
+# --- what the App Center reads --------------------------------------------
 
-# This app's entry in status.json, the rest left as it is. Every job writes
-# there, so one at a time, under a lock.
-status() { # state progress text [error]
-  [[ -n $STATUS ]] || return 0
-  [[ $1 != "$st_state" || $2 != "$st_progress" || $3 != "$st_text" || -n ${4:-} ]] || return 0
-  st_state=$1 st_progress=$2 st_text=$3
-  mkdir -p "$RUN_DIR"
-  (
-    flock 9
-    local now
-    now=$(date +%s)
-    { cat "$STATUS" 2>/dev/null || echo '{}'; } |
-      jq --arg id "$id" --arg action "$action" --arg source "$st_source" --arg state "$1" \
-        --argjson progress "$2" --arg text "$3" --arg error "${4:-}" --arg log "$LOG" --argjson time "$now" \
-        '(if type == "object" then . else {} end)
-         | .[$id] = {action: $action, source: $source, state: $state, progress: $progress,
-                     text: $text, error: $error, log: $log, time: $time}' >"$STATUS.part"
-    mv -f "$STATUS.part" "$STATUS"
-  ) 9>"$STATUS.lock"
+quoted() {
+  local text=${1//\\/\\\\}
+  text=${text//\"/\\\"}
+  printf '"%s"' "${text//[[:cntrl:]]/ }"
 }
 
-finish_failed() { # message
-  echo "nova-apps-job: $1" >&2
-  status failed -1 "" "$1"
+state='' said=''
+say() { # state percent words [error [update]]
+  [[ "$*" != "$said" ]] || return 0
+  state=$1 said="$*"
+  printf '{"id":%s,"action":"%s","kind":"%s","state":"%s","progress":%d,"text":"%s","error":%s,"update":%s}\n' \
+    "$(quoted "$id")" "$action" "$kind" "$1" "$2" "$3" "$(quoted "${4:-}")" "${5:-false}" >>"$JOBS"
+}
+
+# For somebody who went on to something else: nothing while the App Center is
+# the window in use, which shows it.
+notify() { # headline description
+  ! hyprctl activewindow -j 2>/dev/null | jq -e '.title == "App Center"' >/dev/null 2>&1 || return 0
+  nova-notification-send --app-name "App Center" -i nova-app-store -u normal -- "$1" "$2" \
+    --exec nova-apps-store "${target:+$id}" >/dev/null 2>&1 || true
+}
+
+fail() { # sentence [update]
+  say failed -1 "" "$1" "${2:-false}"
+  case $action in
+    setup) notify "The App Center could not be set up" "$1" ;;
+    *) notify "$name could not be ${action%e}ed" "$1" ;;
+  esac
   exit 1
 }
 
-finish_cancelled() {
-  status cancelled -1 ""
-  exit 2
-}
-
-# However it ends before it is through, the App Center hears of it.
+# Ended before it was through: by cancel or the session's end, or by a fault.
 on_exit() {
   local code=$?
-  [[ -z $build ]] || rm -rf -- "$build"
-  [[ -n $STATUS ]] || return 0
-  case $st_state in
-    done | failed | cancelled) return 0 ;;
+  case $state:$code in
+    waiting:143 | running:143) say cancelled -1 "" ;;
+    waiting:* | running:*) say failed -1 "" "It stopped before it was done. Try again." ;;
   esac
-  status failed -1 "" "it stopped before it was done (status $code)"
 }
 trap on_exit EXIT
-# Stopped (its service stopped, the session ending): bash runs the EXIT trap
-# only for an exit, so a signal is made one, rather than "running" left in
-# status.json for good.
-trap 'exit 143' TERM
-trap 'exit 130' INT
-trap 'exit 129' HUP
+trap 'exit 143' TERM INT HUP
 
-# Nothing to do: said, and done.
-finish_done() { # message
-  echo "$1"
-  status "done" 100 ""
-  exit 0
-}
+# --- what flatpak and pacman say ------------------------------------------
 
-# --- the app ---------------------------------------------------------------------
+LOG=$RUN/$unit.log
 
-catalog=$(apps_catalog) || finish_failed "the App Center's catalog could not be made"
-app=$(apps_one "$catalog" "$word") || finish_failed "no app is called $word"
-id=$(jq -r .id <<<"$app")
-name=$(jq -r .name <<<"$app")
-installed=$(nova-apps-installed)
-
-# Where it is installed: "flatpak <installation> <app>", "pacman <package>",
-# or nothing.
-where_installed() {
-  jq -r --argjson have "$installed" '
-    first(.sources[] as $s
-      | if $s.kind == "flathub" then
-          ($have.flatpak[] | select(.app == $s.app) | "flatpak \(.installation) \(.app)")
-        elif $have.pacman[$s.package // ""] then "pacman \($s.package)"
-        else empty end)' <<<"$app"
-}
-
-# The source to install from: the one asked for, else the first.
-source_json() {
-  if [[ -n $from ]]; then
-    jq -c --arg k "$from" '[.sources[] | select(.kind == $k)][0] // empty' <<<"$app"
-  else
-    jq -c '.sources[0] // empty' <<<"$app"
-  fi
-}
-
-# --- running it ----------------------------------------------------------------
-
-# A terminal sees the tools as they are. For the App Center their output goes
-# to the log, and how far they are is read from it.
-run() { # parser command...
-  local parser=$1
+follow() { # parser command...
+  local parser=$1 code=0
   shift
-  if [[ -z $STATUS ]]; then
-    "$@"
-    return
-  fi
-  local code=0
-  "$@" 2>&1 | tee -a "$LOG" | "$parser" || code=${PIPESTATUS[0]}
+  LC_ALL=C "$@" </dev/null 2>&1 | tee -a "$LOG" | "$parser" || code=${PIPESTATUS[0]}
   return "$code"
 }
 
-# The last line of the log that says what went wrong, without the name of
-# the program that said it: pacman's and flatpak's "error:", or one of the
-# two this runs as root: nova-apps-apply, or the nova-update-apply it hands
-# Chrome's package to, which says "nova update:" for now (its warn says
-# why). No other program's line is the job's reason: a pacman hook that
-# warns under its own name ("nova-hw-apply: ...") as pacman fails is no
-# reason pacman failed.
-last_error() {
-  [[ -n $LOG && -r $LOG ]] || return 0
-  local own='nova-apps-apply|nova-update-apply|nova update'
-  grep -E "^(error|($own):|warning: could not)" "$LOG" | tail -n 1 | sed -E "s/^(error|$own): ?//"
-}
-
-# What went wrong, in a sentence, from the log's last error.
-plain() { # what failed
-  local line
-  line=$(last_error)
-  case ${line,,} in
-    *"could not resolve"* | *"couldn't resolve"* | *"could not connect"* | *"couldn't connect"* | *timeout* | *"timed out"* | \
-      *"failed retrieving file"* | *"network"* | *"unable to load summary"*)
-      echo "could not download it; check the connection and try again" ;;
-    *"no space left"* | *"not enough free disk space"* | *"not enough disk space"*)
-      echo "there is not enough room on the disk" ;;
-    *"breaks dependency"* | *"required by"*)
-      echo "another app needs it: ${line#*required by }" ;;
-    "") echo "$1" ;;
-    *) echo "$line" ;;
-  esac
-}
-
-# flatpak's "Installing 2/3… ███▌ 45%  2.1 MB/s" lines, as one bar for all of
-# them.
+# "Installing 2/3… ███▌ 45%  2.1 MB/s": one bar for all the parts.
 flatpak_progress() {
-  local line step=1 steps=1 pct verb=Downloading
+  local line part=1 parts=1 percent
   while IFS= read -r line; do
     [[ $line =~ ^(Installing|Updating|Uninstalling) ]] || continue
-    [[ ${BASH_REMATCH[1]} == Uninstalling ]] && verb=Removing || verb=Downloading
-    if [[ $line =~ ([0-9]+)/([0-9]+) ]]; then
-      step=${BASH_REMATCH[1]} steps=${BASH_REMATCH[2]}
+    if [[ $line =~ ([0-9]+)/([0-9]+) ]] && ((BASH_REMATCH[2] > 0)); then
+      part=${BASH_REMATCH[1]} parts=${BASH_REMATCH[2]}
     fi
-    pct=0
-    if [[ $line =~ ([0-9]+)% ]]; then pct=${BASH_REMATCH[1]}; fi
-    ((steps > 0)) || steps=1
-    status running $(((100 * (step - 1) + pct) / steps)) "$verb"
+    percent=0
+    if [[ $line =~ ([0-9]+)% ]]; then percent=${BASH_REMATCH[1]}; fi
+    if [[ $action == remove ]]; then say running -1 Removing; else say running $(((100 * (part - 1) + percent) / parts)) Downloading; fi
   done
 }
 
-# pacman's lines, through nova-apps-apply: the packages as they download,
-# then as they go in or out, then its hooks.
+# nova-apps-apply's "@45" while the packages come, which is most of the
+# time; then pacman's line for each that goes in, and its hooks.
 pacman_progress() {
-  local line total=1 done_dl=0 done_in=0 phase=''
+  local line total=1 count=0
   while IFS= read -r line; do
     if [[ $line =~ ^Packages\ \(([0-9]+)\) ]]; then
       total=${BASH_REMATCH[1]}
-      phase=download
-      status running 2 "Downloading"
-    elif [[ $line =~ ^\ ?[^\ ]+\ downloading\.\.\.$ ]]; then
-      ((done_dl < total)) && done_dl=$((done_dl + 1))
-      status running $((2 + 48 * done_dl / total)) "Downloading"
-    elif [[ $line =~ ^(installing|upgrading|reinstalling|removing)\ [^\ ]+\.\.\.$ ]]; then
-      ((done_in < total)) && done_in=$((done_in + 1))
-      [[ ${BASH_REMATCH[1]} == removing ]] && phase=Removing || phase=Installing
-      status running $((50 + 40 * done_in / total)) "$phase"
+      [[ $action == remove ]] || say running 0 Downloading
+    elif [[ $line =~ ^@([0-9]+)$ ]] && ((count == 0)); then
+      say running $((BASH_REMATCH[1] * 7 / 10)) Downloading
+    elif [[ $line =~ ^(installing|upgrading|reinstalling)\ .*\.\.\.$ ]]; then
+      ((count >= total)) || count=$((count + 1))
+      say running $((70 + 25 * count / total)) Installing
+    elif [[ $line =~ ^removing\ .*\.\.\.$ ]]; then
+      say running -1 Removing
     elif [[ $line == ':: Running post-transaction hooks...' ]]; then
-      status running 92 "Finishing"
+      say running 96 Finishing
     fi
   done
 }
 
-build_progress() {
+# Why it failed, in a sentence, from the last error in the log.
+reason() {
   local line
-  while IFS= read -r line; do
-    [[ $line != '==> Making package:'* ]] || status running -1 "Building"
-  done
+  line=$(grep -E '^(error|nova-apps-apply):' "$LOG" | tail -n 1 | sed -E 's/^[a-z-]+: *//') || true
+  case ${line,,} in
+    *"could not resolve"* | *"couldn't resolve"* | *"connect"* | *timeout* | *"timed out"* | *"retrieve"* | *"retrieving"* | *network* | *"unable to load summary"*)
+      echo "It could not be downloaded. Check the connection and try again." ;;
+    *"disk space"* | *"space left"*) echo "There is not enough room on the disk." ;;
+    *"conflicting"* | *"conflicts"*) echo "It conflicts with something that is installed." ;;
+    "") echo "It stopped with an error. Try again in a while." ;;
+    *) echo "${line^}." | sed 's/[.]*$/./' ;;
+  esac
 }
 
-# Runs pkexec nova-apps-apply, and says how it ended in words.
-apply() { # action target
+apply() { # nova-apps-apply's words...
   local code=0
-  status running -1 "Waiting for authentication"
-  run pacman_progress pkexec "$APPLY" "$1" "$2" || code=$?
+  say running -1 "Waiting for your password"
+  follow pacman_progress pkexec "$APPLY" "$@" || code=$?
   case $code in
     0) return 0 ;;
-    126) finish_cancelled ;;
-    127) finish_failed "not allowed: it takes an administrator's password" ;;
-    75) finish_failed "Nova is installing an update or another app; try again once it is done" ;;
-    *) finish_failed "$(plain "pacman could not ${1/#built/install} it")" ;;
+    126) say cancelled -1 ""; exit 0 ;;
+    127) fail "It takes an administrator's password." ;;
+    75) fail "Something else is installing software. Try again when it is done." ;;
   esac
+  # A mirror keeps the newest version alone: a package that is gone from
+  # there means lists as old as the system.
+  if ((code == 3)) || grep -q 'returned error: 404' "$LOG"; then
+    fail "Update the system first: newer versions are out." true
+  fi
+  fail "$(reason)"
 }
 
-# Every flatpak install and clean-up here fetches and keeps the GL extensions
-# of NVIDIA's installed driver too, not only of the one loaded now
-# (nova-flatpak-gl): on a laptop with its card off the bus, none is loaded,
-# and flatpak would fetch none, or remove the one there is as unused.
-gl_drivers() {
-  FLATPAK_GL_DRIVERS=$(nova-flatpak-gl drivers 2>/dev/null || true)
-  export FLATPAK_GL_DRIVERS
+flathub() {
+  local scope=--system repo=$FLATHUB
+  if [[ $action == install ]]; then
+    # Where Flathub is set up: for the whole computer, as flatpak comes, or
+    # for this account alone.
+    if flatpak remotes --user --columns=name 2>/dev/null | grep -x flathub >/dev/null; then scope=--user; fi
+    [[ -e $repo ]] || repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+    flatpak remote-add "$scope" --if-not-exists flathub "$repo" >>"$LOG" 2>&1 || fail "$(reason)"
+  elif flatpak info --user "$target" >/dev/null 2>&1; then
+    scope=--user
+  fi
+  say running -1 "Starting"
+  case $action in
+    install) follow flatpak_progress flatpak install "$scope" -y --app flathub "$target" ;;
+    update) follow flatpak_progress flatpak update "$scope" -y --app "$target" ;;
+    remove) follow flatpak_progress flatpak uninstall "$scope" -y --delete-data --app "$target" ;;
+  esac || fail "$(reason)"
+  # The runtimes no app needs any more are most of the room it took.
+  [[ $action != remove ]] || flatpak uninstall "$scope" -y --unused </dev/null >>"$LOG" 2>&1 || true
 }
 
-flathub_remote() {
-  flatpak remote-add --user --if-not-exists flathub "$NOVA_PATH/apps/flathub.flatpakrepo" >/dev/null
-}
+# --- its turn ---------------------------------------------------------------
 
-install_flathub() { # source json
-  local ref code=0
-  ref=$(jq -r .ref <<<"$1")
-  flathub_remote || finish_failed "could not add Flathub"
-  gl_drivers
-  status running 0 "Downloading"
-  run flatpak_progress flatpak install --user -y flathub "$ref" </dev/null || code=$?
-  ((code == 0)) || finish_failed "$(plain "Flathub could not install it")"
-}
-
-install_arch() { # source json
-  apply install "$(jq -r .package <<<"$1")"
-}
-
-install_nova() { # source json
-  local package result kind commit file
-  package=$(jq -r .package <<<"$1")
-  # The package is built by a user that exists for the build alone, then
-  # moved into root's folder for this account, where nova-update-apply takes
-  # it from (nova apps install --build, through nova-apps-build). Its
-  # list, here, is gone as this ends (on_exit): in /tmp, which only this
-  # account can open, never ~/.cache, where a Flatpak app given the cache
-  # folder could change it.
-  build=$(mktemp -d /tmp/nova-apps-build.XXXXXX)
-  status running -1 "Building"
-  run build_progress nova-apps-install --build "$build" --only "$package" || true
-  result=$(cat "$build/result" 2>/dev/null || true)
-  read -r kind _ commit file <<<"$result" || true
-  case $kind in
-    built) ;;
-    held) finish_failed "its recipe changed since Nova last built it; nova apps install, in a terminal, shows the change" ;;
-    unreachable) finish_failed "could not reach the AUR; check the connection and try again" ;;
-    *) finish_failed "it could not be built" ;;
-  esac
-  apply built "$file"
-  nova-apps-install --record "$package" "$commit"
-}
-
-remove_it() { # where
-  local how scope target code=0
-  read -r how scope target <<<"$1"
-  case $how in
-    flatpak)
-      status running 0 "Removing"
-      gl_drivers
-      run flatpak_progress flatpak uninstall "--$scope" -y --noninteractive --delete-data "$target" </dev/null || code=$?
-      ((code == 0)) || finish_failed "$(plain "Flathub could not remove it")"
-      # The runtimes no app needs any more, which are most of the room.
-      flatpak uninstall "--$scope" -y --noninteractive --unused >/dev/null 2>&1 || true
-      ;;
-    pacman) apply remove "$scope" ;;
-  esac
-}
-
-# --- main ----------------------------------------------------------------------
-
-where=$(where_installed)
-if [[ $action == install ]]; then
-  [[ -z $where ]] || finish_done "$name is installed already."
-  source=$(source_json)
-  [[ -n $source ]] || finish_failed "$name does not come from $(apps_source_name "${from:-anywhere}")"
-  kind=$(jq -r .kind <<<"$source")
+mkdir -p "$RUN"
+: >"$LOG"
+exec {turn}>"$RUN/turn"
+if flock -n "$turn"; then
+  # Only the last lines count, and nobody else is writing one.
+  (($(stat -c %s -- "$JOBS" 2>/dev/null || echo 0) < 65536)) || : >"$JOBS"
 else
-  [[ -n $where ]] || finish_done "$name is not installed."
-  case $where in
-    flatpak*) kind=flathub ;;
-    pacman*) kind=$(jq -r --arg p "${where#pacman }" '[.sources[] | select(.package == $p) | .kind][0] // "arch"' <<<"$app") ;;
-  esac
-fi
-st_source=$kind
-
-if [[ -n $STATUS ]]; then
-  mkdir -p "$RUN_DIR"
-  LOG=$RUN_DIR/$id.log
-  : >"$LOG"
-  exec >>"$LOG" 2>&1
+  say waiting -1 Waiting
+  flock "$turn"
 fi
 
-# One at a time; the next waits its turn.
-status waiting -1 "Waiting"
-mkdir -p "$RUN_DIR"
-exec {work}>"$RUN_DIR/work.lock"
-flock "$work"
-
-[[ -z $STATUS ]] || echo "==> $action $id from $kind"
-if [[ $action == install ]]; then
-  case $kind in
-    flathub) install_flathub "$source" ;;
-    arch) install_arch "$source" ;;
-    nova) install_nova "$source" ;;
-  esac
-else
-  remove_it "$where"
-fi
-status "done" 100 ""
+case $kind:$action in
+  flathub:*) flathub ;;
+  repo:setup)
+    apply setup
+    say running -1 "Fetching the list of apps"
+    nova-apps-refresh --force >>"$LOG" 2>&1 || true
+    ;;
+  repo:install | repo:remove) apply "$action" "$target" "${extras[@]}" ;;
+  repo:update) fail "It is updated with the system." true ;;
+esac
+say "done" 100 ""
+case $action in
+  install) notify "$name is installed" "" ;;
+  update) notify "$name is updated" "" ;;
+  setup) notify "The App Center is ready" "" ;;
+esac

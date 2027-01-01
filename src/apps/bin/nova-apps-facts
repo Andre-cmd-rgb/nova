@@ -1,0 +1,77 @@
+#!/bin/bash
+
+# nova:summary=Print what an app takes, as JSON, for its page in the App Center
+# nova:args=repo <package> [<extra>...] | flathub <app>
+# nova:hidden=true
+
+# repo: {"download", "installed"}, in bytes, of the package, its extras and
+# what they need that is not here yet; for one that is installed, its own
+# size. flathub: what its sandbox lets through: {"files": "all", "some" or
+# "none" of the user's, "network": bool, "devices": bool}; nothing when
+# Flathub cannot be asked.
+
+set -euo pipefail
+
+usage() {
+  echo "Usage: nova-apps-facts repo <package> [<extra>...] | flathub <app>" >&2
+  exit 2
+}
+
+(($# >= 2)) || usage
+for name in "${@:2}"; do
+  [[ $name =~ ^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$ ]] || usage
+done
+kind=$1
+shift
+
+sizes() {
+  awk -F': ' '
+    function bytes(text, part) {
+      split(text, part, " ")
+      return part[1] * (part[2] == "KiB" ? 1024 : part[2] == "MiB" ? 1048576 : part[2] == "GiB" ? 1073741824 : 1)
+    }
+    /^Download Size/ { download += bytes($2) }
+    /^Installed Size/ { installed += bytes($2) }
+    END { printf "{\"download\":%d,\"installed\":%d}\n", download, installed }'
+}
+
+case $kind in
+  repo)
+    if pacman -Q -- "$1" >/dev/null 2>&1; then
+      LC_ALL=C pacman -Qi -- "$1" | sizes
+      exit 0
+    fi
+    # An extra no repository has is left out, as nova-apps-apply does.
+    wanted=("$1")
+    for name in "${@:2}"; do
+      ! pacman -Si -- "$name" >/dev/null 2>&1 || wanted+=("$name")
+    done
+    mapfile -t names < <(pacman -Sp --needed --print-format %n -- "${wanted[@]}" 2>/dev/null)
+    ((${#names[@]})) || exit 1
+    # A package in two repositories is listed twice: the first is taken.
+    LC_ALL=C pacman -Si -- "${names[@]}" 2>/dev/null |
+      awk '/^Name / { wanted = !seen[$3]++ } wanted' | sizes
+    ;;
+  flathub)
+    metadata=$(flatpak info --show-metadata "$1" 2>/dev/null) ||
+      metadata=$(timeout 20 flatpak remote-info --show-metadata flathub "$1" 2>/dev/null) || exit 1
+    awk -F= '
+      /^\[/ { context = $0 == "[Context]"; next }
+      !context { next }
+      { count = split($2, value, ";") }
+      $1 == "filesystems" {
+        for (i = 1; i <= count; i++) {
+          sub(/:.*/, "", value[i])
+          if (value[i] ~ /^(host|home|~)$/) files = "all"
+          else if (value[i] ~ /^(~\/|\/|xdg-(desktop|documents|download|music|pictures|videos|public-share|templates))/ && files != "all") files = "some"
+        }
+      }
+      $1 == "shared" { for (i = 1; i <= count; i++) if (value[i] == "network") network = 1 }
+      $1 == "devices" { for (i = 1; i <= count; i++) if (value[i] == "all") devices = 1 }
+      END {
+        printf "{\"files\":\"%s\",\"network\":%s,\"devices\":%s}\n", files ? files : "none",
+          network ? "true" : "false", devices ? "true" : "false"
+      }' <<<"$metadata"
+    ;;
+  *) usage ;;
+esac

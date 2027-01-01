@@ -1,226 +1,143 @@
+// stub: bin/nova apps
 // stub: bin/nova-apps-catalog apps
 // stub: bin/nova-apps-installed apps
 // stub: bin/nova-apps-refresh apps
-// stub: bin/nova-apps-behind apps
 // stub: bin/nova-apps-autoupdate apps
-// stub: bin/nova-apps-run apps
+// stub: bin/nova-apps-job apps
 // stub: bin/nova-apps-shots apps
-// stub: bin/nova-apps-size apps
-// stub: bin/nova-launch record
+// stub: bin/nova-apps-facts apps
+// stub: bin/nova-apps-aur apps
+// stub: bin/nova-apps-open apps
+// stub: bin/nova-launch-browser record
+// stub: home/.config/nova/there record
+// warns: propagateSizeHints
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.Commons
+import "lib"
 import "plugins/store" as Store
 
-// The App Center's window with its helpers stubbed (stubs/apps): the front
-// page, a search, an app's page and its choice of source, an install from
-// Flathub followed from its status to Open, Open and Remove, the Installed
-// page, and an appstream:// link.
+// The App Center's window, from the front page to an app got, opened and
+// removed, with the keyboard alone where a person could.
 ShellRoot {
-  id: test
-
-  function check(ok, what) {
-    console.log((ok ? "ok   " : "FAIL ") + what)
-  }
-
   Store.Panel { id: store }
-
-  function window() {
-    for (var i = 0; i < store.data.length; i++)
-      if (store.data[i] && store.data[i].contentItem !== undefined) return store.data[i]
-    return null
+  StoreScene {
+    id: scene
+    store: store
   }
 
-  // Every item in the window that <ok> says is one, shown or not.
-  function all(ok) {
-    var found = []
-    function walk(item) {
-      if (!item) return
-      if (ok(item)) found.push(item)
-      for (var i = 0; i < item.children.length; i++) walk(item.children[i])
-    }
-    walk(window().contentItem)
-    return found
+  function at() {
+    var item = scene.window().contentItem.Window.activeFocusItem
+    return item && item.app ? item.app.name : item && item.text !== undefined ? item.text : ""
   }
 
-  // The shown button with these words, or null.
-  function button(text) {
-    var list = all(function (i) { return i.text === text && i.clicked !== undefined && i.iconText !== undefined && shown(i) })
-    return list.length > 0 ? list[0] : null
-  }
-
-  // Whether the window shows a line with exactly these words.
-  function note(text) {
-    return all(function (i) { return i.text === text && i.clicked === undefined && shown(i) }).length > 0
-  }
-
-  function shown(item) {
-    for (var i = item; i; i = i.parent)
-      if (!i.visible) return false
-    return true
-  }
-
-  function tiles() {
-    return all(function (i) { return i.st !== undefined && i.app !== undefined && i.store !== undefined && shown(i) })
-  }
-
-  function page() {
-    var list = all(function (i) { return i.picked !== undefined && i.archSize !== undefined })
-    return list.length > 0 ? list[0] : null
-  }
-
-  FileView {
-    id: calls
-    path: Quickshell.env("HOME") + "/stub-calls"
-    printErrors: false
-    blockAllReads: true
-  }
-
-  function called(line) {
-    calls.reload()
-    return String(calls.text()).split("\n").indexOf(line) >= 0
-  }
-
-  // Each step returns false to be asked again a moment later, up to five
-  // seconds: the helpers answer as processes do, a little later.
-  property var steps: []
-  property int tries: 0
-
-  Timer {
-    id: next
-    interval: 50
-    onTriggered: {
-      if (test.steps.length === 0) {
-        console.log("DONE")
-        Qt.quit()
-        return
-      }
-      if (test.steps[0]() === false && test.tries < 100) {
-        test.tries++
-      } else {
-        if (test.tries >= 100) check(false, "a step that never came true (" + test.steps.length + " left)")
-        test.tries = 0
-        test.steps.shift()
-      }
-      next.restart()
-    }
+  function front() {
+    return scene.all(item => item.spotlight !== undefined)[0]
   }
 
   Component.onCompleted: {
     store.open("{}")
-    steps = [
-      function () { return store.catalog !== null && store.installed !== null },
-      function () {
-        check(window().visible && window().title === "App Center", "the window opens")
-        check(store.page === "discover", "on its front page")
-        var names = tiles().map(function (t) { return t.app.name })
-        check(names.join(",") === "Google Chrome,Steam,GIMP,Inkscape,Steam,Google Chrome,Firefox", "the front page: Popular first, then the chosen few of each kind, in order")
-        var heads = all(function (i) { return i.text === "Popular" && shown(i) })
-        check(heads.length === 1 && button("See All") !== null && all(function (i) { return i.text === "See All" && i.clicked !== undefined && shown(i) }).length === 3, "Popular has no See All; each of the three kinds shown has")
-        var firefox = tiles().filter(function (t) { return t.app.id === "org.mozilla.firefox" })[0]
-        check(firefox.st.action === "open", "one installed is offered to open")
-      },
-      function () { store.choose("create") },
-      function () {
-        check(tiles().map(function (t) { return t.app.name }).join(",") === "GIMP,Inkscape,Krita", "a kind: its chosen apps, then the rest")
-        store.query = "paint"
-      },
-      function () { return store.searched === "paint" },
-      function () {
-        var names = tiles().map(function (t) { return t.app.name })
-        check(names[0] === "GIMP" && names.indexOf("Krita") > 0 && names.indexOf("Steam") < 0, "a search: the best known first")
+    // As wide as on a laptop; the test's screen is smaller.
+    store.room = Qt.size(960, 640)
+    scene.play([
+      ["the window opens on its front page", () => scene.window().visible && scene.cards().length === 3 && store.installed && store.page === "discover" && scene.listed().length > 0, () => {
+        scene.check(scene.listed().join() === "Firefox,Steam,LibreOffice,GIMP,VLC,Blender,GIMP,Inkscape,LibreOffice,Obsidian,Steam,SuperTuxKart,Firefox,VLC", "the best-known, then whole rows of each kind: " + scene.listed().join())
+        scene.check(scene.all(item => item.text === "See All" && item.clicked).length === 5, "and the way to all of a kind")
+      }],
+      scene.picture("discover"),
+
+      ["", () => true, () => { store.query = "paint" }],
+      ["a search, while one types", () => scene.listed().join() === "GIMP,Krita", () => store.focusPage()],
+      ["Down goes into what it found", () => at() === "GIMP", () => scene.key(Qt.Key_Right)],
+      ["the arrows go through it", () => at() === "Krita", () => scene.key(Qt.Key_Left)],
+      ["", () => at() === "GIMP", () => scene.press("Search the AUR")],
+      ["the AUR is asked for whoever wants it", () => scene.says("gimp-git") && scene.all(item => item.text === "Build…" && item.clicked).length === 2, null],
+      scene.picture("search"),
+      ["", () => true, () => scene.press("Build…")],
+      ["a package of its is built by the user's helper", () => scene.called("nova-apps-aur install gimp-git"), () => { store.query = "nothing" }],
+      ["a search that finds nothing says so", () => scene.says("No app is called that, or says it in its summary.") && store.searched === "nothing", () => scene.press("Search the AUR")],
+      ["", () => scene.says("The AUR has nothing for this."), () => { store.query = "offline" }],
+      ["", () => store.searched === "offline" && scene.button("Search the AUR"), () => scene.press("Search the AUR")],
+      ["an AUR that does not answer says what to do", () => scene.says("The AUR could not be asked. Check the connection and try again."), () => { store.query = "paint" }],
+      ["", () => store.searched === "paint" && scene.listed().length === 2, () => {
+        store.focusPage()
+        scene.key(Qt.Key_Return)
+      }],
+
+      ["Return opens an app's page", () => store.shownId === "org.gimp.GIMP" && scene.says("Verified by its developer") === false && scene.says("From its extra repository"), () => {
+        scene.check(scene.button("Get") && !scene.button("Open") && scene.button("Search"), "Get, and the way back to the search")
+      }],
+      ["what one should know first", () => ["152 MB", "41 MB to download", "Not sandboxed", "Can use all your files", "Open source", "The GIMP team"].every(scene.says), null],
+      scene.picture("app"),
+      ["", () => true, () => scene.press("Flathub")],
+      ["another source, other facts", () => ["Verified by its developer", "1.2 GB", "Sandboxed", "Can use some of your folders"].every(scene.says), () => {
+        scene.sh("touch \"$HOME/hold\"")
+      }],
+      ["", () => scene.ran, () => scene.press("Get")],
+      ["an install says how far it is, and can be stopped", () => scene.says("Downloading 40%") && scene.button("Stop"), null],
+      scene.picture("app-busy"),
+      ["", () => true, () => scene.sh("rm \"$HOME/hold\"")],
+      ["then there is Open and Remove", () => scene.button("Open") && scene.button("Remove…") && !scene.button("Flathub"), () => {
+        scene.check(scene.called("nova-apps-job install org.gimp.GIMP GIMP flathub org.gimp.GIMP"), "installed from where it was picked")
+        scene.press("Open")
+      }],
+      ["Open opens it", () => scene.called("nova-apps-open flathub org.gimp.GIMP"), () => scene.press("Remove…")],
+      ["Remove asks first, and says what goes", () => scene.says("Its data goes with it.") && at() === "Cancel", null],
+      scene.picture("app-remove"),
+      ["", () => true, () => scene.press("Remove")],
+      ["and removes it", () => scene.called("nova-apps-job remove org.gimp.GIMP GIMP flathub org.gimp.GIMP") && scene.button("Get"), () => scene.press("Website")],
+      ["its website opens in the browser", () => scene.called("nova-launch-browser https://gimp.test/"), () => {
+        scene.all(item => item.looked !== undefined)[0].looked(0)
+        scene.key(Qt.Key_Return)
+      }],
+      ["a picture is shown large", () => scene.says("1 of 3 · A new picture"), () => scene.key(Qt.Key_Right)],
+      ["", () => scene.says("2 of 3 · The tools, arranged for a small screen"), null],
+      scene.picture("viewer"),
+      ["", () => true, () => scene.key(Qt.Key_Escape)],
+      ["Escape closes it, and the page stays", () => scene.button("Get") && !scene.button("Close"), () => scene.key(Qt.Key_Escape)],
+      ["then goes back to the search, where one was", () => store.shownId === "" && at() === "GIMP", () => scene.key(Qt.Key_Escape)],
+      ["then ends the search", () => store.searched === "" && store.page === "discover", () => store.open('{"app":"appstream://com.google.Chrome"}')],
+
+      ["a link opens its app's page; one of the AUR warns", () => store.shownId === "com.google.Chrome" && scene.says("Nobody checks it") && scene.button("Build…"), null],
+      scene.picture("aur"),
+      ["", () => true, () => scene.sh("echo '{\"flatpak\":[],\"pacman\":{},\"helper\":\"\",\"browser\":false}' >\"$HOME/installed.json\"")],
+      ["", () => scene.ran, () => store.readInstalled()],
+      ["without a helper, the way to one", () => scene.button("Install paru") && !scene.button("Build…"), () => scene.press("Install paru")],
+      ["which can need the system's update first", () => scene.button("Software Update") && scene.called("nova-apps-job install paru paru repo paru"), () => store.open('{"app":"org.kde.krita"}')],
+      ["a page that cannot be read still offers the app", () => store.shownId === "org.kde.krita" && scene.button("Get") && scene.says("Sandboxed"), () => store.open('{"app":"no-such-app"}')],
+      ["an app nobody knows is searched for", () => store.searched === "no-such-app" && store.shownId === "", () => store.open('{"page":"create"}')],
+      ["opened at a page", () => store.page === "create" && store.searched === "" && scene.listed().join() === "GIMP,Inkscape,Blender,Krita", null],
+      scene.picture("create"),
+
+      ["", () => true, () => store.open("{}")],
+      ["where there is no browser, some to choose from first", () => scene.says("Choose a web browser") && scene.listed().join().startsWith("Firefox,Google Chrome,Steam,"), null],
+      scene.picture("browser"),
+      ["", () => true, () => scene.press("Get…")],
+      ["one that only the AUR has is got from its page, which warns", () => store.shownId === "com.google.Chrome" && scene.says("Nobody checks it") && !scene.called("nova-apps-aur install google-chrome"), () => store.choose("discover")],
+      ["", () => front() && scene.says("Choose a web browser"), null],
+      ["", () => true, () => scene.sh("echo '{\"flatpak\":[],\"pacman\":{\"firefox\":\"145.0-1\"},\"browser\":true}' >\"$HOME/installed.json\"")],
+      ["", () => scene.ran, () => store.readInstalled()],
+      ["the one got stays there, to be opened", () => store.installed.browser && scene.says("Choose a web browser") && scene.button("Open"), () => store.choose("create")],
+      ["", () => store.page === "create" && !front(), () => store.choose("discover")],
+      ["and the next time there is nothing to choose", () => front() && scene.listed()[1] === "Steam" && !scene.says("Choose a web browser"), null],
+      ["", () => front() && front().contentHeight > front().height + 300, () => {
+        front().contentY = 300
         store.show(store.catalog.byId["org.gimp.GIMP"])
-      },
-      function () { return page() !== null },
-      function () {
-        var p = page()
-        check(p.app.id === "org.gimp.GIMP" && store.backLabel === "Search", "an app's page, with the way back to the search")
-        check(p.choices.length === 2 && p.source.kind === "arch", "two places it comes from, Arch's first")
-        check(button("Get") !== null && button("Open") === null, "Get, and no Open")
-        check(p.app.description === undefined && p.app.sources[1].version === undefined, "the list's entry has no description and the sources no versions")
-        var group = all(function (i) { return i.options !== undefined && i.value === "arch" && shown(i) })
-        check(group.length === 1, "the choice of where from")
-        group[0].changed("flathub")
-      },
-      function () { return page().full !== null },
-      function () {
-        var p = page()
-        check(p.entry.description[0] === "GIMP edits pictures." && note("GIMP edits pictures.") && note("• Layers"), "the description is the page file's")
-        check(p.facts.some(function (f) { return f.label === "Developer" && f.value === "The GIMP team" }) && p.facts.some(function (f) { return f.label === "License" && f.value === "GPL-3.0+ and LGPL-3.0+" }), "the developer and licence are the page file's")
-        check(p.choices.length === 2 && p.source.kind === "flathub" && p.source.version === "3.0.4" && p.source.verified, "the source picked, now with its version from the page")
-        check(button("Website") !== null, "the website is the page file's")
-        check(p.source.kind === "flathub" && p.facts.some(function (f) { return f.label === "Size" && f.value === "1.2 GB" }), "from Flathub, with its runtime in its size")
-        button("Get").clicked()
-      },
-      function () { return called("nova-apps-run install org.gimp.GIMP --from flathub") },
-      function () { return page() && page().st.action === "busy" && page().st.text === "Downloading 40%" },
-      function () { check(true, "the install's progress, from its status") },
-      function () { return page().st.action === "open" },
-      function () {
-        check(button("Open") !== null && button("Remove…") !== null, "installed: Open and Remove")
-        button("Open").clicked()
-      },
-      function () { return called("nova-launch -- flatpak run org.gimp.GIMP") },
-      function () {
-        check(true, "Open starts it as Flathub's")
-        button("Remove…").clicked()
-      },
-      function () {
-        check(button("Remove Now") !== null && button("Cancel") !== null, "Remove asks again")
-        check(note("Its data goes with it."), "a Flathub app: its data goes with it")
-        button("Remove Now").clicked()
-      },
-      function () { return called("nova-apps-run remove org.gimp.GIMP") },
-      function () {
-        check(true, "and removes it")
-        store.back()
-      },
-      function () {
-        check(page() === null && store.searched === "paint", "Back: the search again")
-        store.choose("installed")
-      },
-      function () {
-        var rows = all(function (i) { return i.confirming !== undefined && i.app !== undefined && i.st !== undefined && shown(i) })
-        check(rows.map(function (r) { return r.app.name }).join(",") === "Firefox,Foot,GIMP", "Installed: by name")
-        var firefoxRow = rows.filter(function (r) { return r.app.id === "org.mozilla.firefox" })[0]
-        firefoxRow.confirming = true
-        check(note("Your files and settings for it stay."), "an Arch app: its files and settings stay")
-        firefoxRow.confirming = false
-        var foot = rows.filter(function (r) { return r.app.id === "foot" })[0]
-        check(foot.st.kept === "Part of Nova" && !foot.st.removable, "part of Nova: no Remove")
-        button("Open").clicked()
-      },
-      function () { return called("nova-launch -- firefox.desktop") },
-      function () {
-        check(true, "Firefox from Arch opens by the entry Arch's package has")
-        store.open(JSON.stringify({ app: "appstream://org.mozilla.firefox" }))
-      },
-      function () { return page() !== null },
-      function () {
-        check(page().app.id === "org.mozilla.firefox", "an appstream:// link opens its app's page")
-        store.back()
-      },
-      function () {
-        store.show(store.catalog.byId["org.kde.krita"])
-      },
-      function () { return page() !== null && page().app.id === "org.kde.krita" },
-      function () {
-        // Its page file is not there: the page is the list's, with Get.
-        var p = page()
-        check(p.full === null && p.entry === p.app && p.choices.length === 0, "a page file that is missing leaves the list's entry")
-        check(button("Get") !== null && p.facts.some(function (f) { return f.label === "From" }), "and Get, and the facts the list has")
-        button("Get").clicked()
-      },
-      function () { return called("nova-apps-run install org.kde.krita --from flathub") },
-      function () {
-        check(true, "Get installs from the list's source")
-        store.back()
-        store.open(JSON.stringify({ app: "nothing-called-this" }))
-      },
-      function () {
-        check(page() === null && store.searched === "nothing-called-this", "an app not known is looked for")
-      }
-    ]
-    next.start()
+      }],
+      ["", () => !front() && scene.button("Discover"), () => scene.press("Discover")],
+      ["Back is where one was", () => front() && front().contentY === 300 && front().contentHeight > front().height, null],
+
+      // Twice the text, in the smallest window.
+      ["", () => true, () => scene.sh("mkdir -p \"$HOME/.config/nova\" && printf '[font]\\nbase-size = 24\\n' >\"$HOME/.config/nova/shell.toml\"")],
+      ["", () => scene.ran && Style.fontBaseSize === 24, () => {
+        store.room = Qt.size(960, 640)
+        store.choose("discover")
+        front().contentY = 0
+      }],
+      scene.picture("discover-200"),
+      ["", () => true, () => store.show(store.catalog.byId["org.gimp.GIMP"])],
+      ["", () => scene.says("152 MB"), null],
+      scene.picture("app-200")
+    ])
   }
 }
