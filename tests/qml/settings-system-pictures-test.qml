@@ -71,6 +71,7 @@ ShellRoot {
     { name: "privacy-app", view: privacyView, show: view => { apps(view); view.chosen = "com.discordapp.Discord" } },
     { name: "wifi", view: wifiView, ready: view => test.row(view, "DNS") !== null, show: view => {} },
     { name: "wifi-password", view: wifiView, show: view => { view.askingSsid = view.failedSsid = "Corner Café"; view.failure = "Wrong password" } },
+    { name: "bluetooth", view: bluetoothView, show: view => {} },
     { name: "dns", view: networkView, ready: view => view.provider !== "" && view.there, show: view => test.all(view, item => item.options !== undefined && typeof item.changed === "function")[0].changed("Custom") },
     { name: "notifications", view: notificationsView, show: view => {} },
     { name: "language", view: regionView, show: view => {} },
@@ -132,11 +133,31 @@ ShellRoot {
   }
   QtObject { id: wireless; property var devices: ({ values: [radio] }); property bool wifiEnabled: true }
 
+  component Device: QtObject {
+    property string address
+    property string deviceName
+    property bool connected: false
+    property bool paired: false
+    property bool batteryAvailable: false
+    property real battery: 0
+  }
+  QtObject {
+    id: blueZ
+    property list<QtObject> near: [
+      Device { address: "AA:BB:CC:00:00:01"; deviceName: "WH-1000XM5"; paired: true; connected: true; batteryAvailable: true; battery: 0.8 },
+      Device { address: "AA:BB:CC:00:00:02"; deviceName: "Keyboard K380"; paired: true },
+      Device { address: "AA:BB:CC:00:00:03"; deviceName: "Kitchen speaker" }
+    ]
+    property var defaultAdapter: ({ enabled: true, discovering: true })
+    property var devices: ({ values: Array.from(near) })
+  }
+
   Component { id: updatesView; Settings.UpdatesView { info: ({ version: "2.0.0" }) } }
   Component { id: firmwareView; Settings.FirmwareView { overlayParent: over } }
   Component { id: doctorView; Settings.DoctorView {} }
   Component { id: privacyView; Settings.PrivacyView { overlayParent: over; info: ({ schedule: "sunset" }) } }
   Component { id: wifiView; Settings.WifiView { overlayParent: over; networking: wireless } }
+  Component { id: bluetoothView; Settings.BluetoothView { bluez: blueZ } }
   Component { id: networkView; Settings.NetworkView { overlayParent: over; networking: wireless } }
   Component {
     id: notificationsView

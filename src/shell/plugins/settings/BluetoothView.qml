@@ -11,12 +11,14 @@ Column {
   id: root
   spacing: Style.space(22)
 
-  readonly property var adapter: Bluetooth.defaultAdapter
+  // BlueZ, or a test's stand-in.
+  property var bluez: Bluetooth
+  readonly property var adapter: bluez.defaultAdapter
   // A radio switched off takes its adapter with it: its switch (rfkill) says
   // that there is one to turn on.
   readonly property bool available: !!adapter || Object.keys(Rfkill.blocked(Rfkill.bluetooth)).length > 0
   readonly property bool powered: !!adapter && adapter.enabled
-  readonly property var deviceObjects: Bluetooth.devices ? Bluetooth.devices.values : []
+  readonly property var deviceObjects: bluez.devices ? bluez.devices.values : []
 
   // Plain values by address, never the devices themselves: BlueZ drops one
   // when a scan forgets it, which would crash the row that holds it. And

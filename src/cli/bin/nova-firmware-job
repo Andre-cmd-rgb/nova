@@ -50,7 +50,8 @@ check() {
 install_on() { # device
   local id=$1 log=$runtime/firmware.log status=0 now line
   # Only a device the check listed reaches fwupdmgr.
-  jq -e --arg id "$id" "any($MINE; .status == \"available\" or .status == \"failed\")" "$state" >/dev/null || usage
+  jq -e --arg id "$id" "any($MINE; .status == \"available\" or .status == \"failed\")" "$state" >/dev/null ||
+    { change '.running = false'; usage; }
   change --arg id "$id" "$MINE.status = \"installing\""
   fwupdmgr --assume-yes --no-reboot-check --no-unreported-check update "$id" </dev/null 2>&1 |
     stdbuf -oL tr '\r' '\n' | tee "$log" | while IFS= read -r line; do

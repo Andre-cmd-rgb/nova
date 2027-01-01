@@ -93,6 +93,7 @@ teardown() { teardown_scratch; }
     [ "$status" -ne 0 ]
   done
   fails grep -q assume-yes "$CALLS"
+  [ "$(jq .running "$state")" = false ]
 }
 
 @test "a job cut off is said as it is looked at again" {

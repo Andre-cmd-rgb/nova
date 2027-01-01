@@ -27,7 +27,7 @@ tests/qml/lib/PageTest.qml
 tests/qml/stubs/answers
 tests/qml/settings-system-*
 tests/qml/wifi-view-*
-tests/qml/bluetooth-test.qml
+tests/qml/bluetooth-page-*
 tests/qml/network-page-*
 tests/qml/privacy-page-*
 tests/qml/fingerprint-*
@@ -43,4 +43,5 @@ src/cli/bin/nova-zones
 data/firmware/*
 tests/qml/dns-*
 tests/qml/privacy-names-*
+tests/qml/bluetooth-test.qml
 tests/qml/wifi-link-test.qml
