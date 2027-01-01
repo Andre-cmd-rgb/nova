@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "../audio/menu"
+import "Rows.js" as Rows
 
 // A row of the network and the Bluetooth menu: an icon, a name, and at the
 // right what is going on with it, or with nothing to say what a click does
@@ -21,6 +22,7 @@ Column {
 
   property string icon: ""
   property string title: ""
+  readonly property string label: Rows.line(title)
   property string status: ""
   property string hint: ""
   property bool failed: false
@@ -71,7 +73,7 @@ Column {
     foreground: row._ink
 
     Accessible.role: Accessible.Button
-    Accessible.name: row.title
+    Accessible.name: row.label
     Accessible.description: [row.status, row.hint].filter(words => words !== "").join(", ")
     Accessible.onPressAction: row.clicked()
 
@@ -98,7 +100,9 @@ Column {
     Words {
       id: name
       anchors { left: parent.left; leftMargin: row.indent; right: saying.left; rightMargin: Style.space(8) }
-      text: row.title
+      // A Hebrew or an Arabic name begins where the others do.
+      horizontalAlignment: Text.AlignLeft
+      text: row.label
       color: row.faint ? row._quiet : row._ink
       font.bold: row.current
     }
@@ -138,7 +142,7 @@ Column {
           hasCursor: row.cursor.aside
           onClicked: row.acted()
           Accessible.role: Accessible.Button
-          Accessible.name: row.actionName + " " + row.title
+          Accessible.name: row.actionName + " " + row.label
         }
       }
     }

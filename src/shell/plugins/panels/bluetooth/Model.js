@@ -1,4 +1,5 @@
 .pragma library
+.import "../network/Rows.js" as Rows
 
 // The Bluetooth menu's rules, apart from its window and from BlueZ.
 
@@ -9,7 +10,7 @@ function deviceAt(devices, address) {
 }
 
 function label(device) {
-  return String(device.deviceName || device.name || "").trim()
+  return Rows.line(device.deviceName || device.name)
 }
 
 // A device that gave no name has one BlueZ made up, of its address or of a

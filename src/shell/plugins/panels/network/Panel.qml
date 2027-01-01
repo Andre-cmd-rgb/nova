@@ -170,7 +170,7 @@ Ui.Panel {
     anchors.fill: parent
     bar: network.bar
     glyph: network.glyph
-    tip: network.link.wired ? "Ethernet" : wifi.joined ? wifi.joined.name || "Wi-Fi" : Model.title(network.link) + ": " + Model.note(network.link).toLowerCase()
+    tip: network.link.wired ? "Ethernet" : wifi.joined ? Rows.line(wifi.joined.name) || "Wi-Fi" : Model.title(network.link) + ": " + Model.note(network.link).toLowerCase()
     onClicked: network.toggle()
   }
 

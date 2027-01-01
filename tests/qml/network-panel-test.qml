@@ -195,7 +195,7 @@ ShellRoot {
   // ---- what happens ----------------------------------------------------------
 
   // One after the other, each handed what goes on to the next.
-  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, silent, moves, hidden, asksForServer, vpn, vpnFails, portal, wired, off, blocked, gone]
+  property var steps: [opens, stays, comesBack, many, wrong, givesUp, two, silent, moves, hidden, asksForServer, vpn, vpnFails, names, portal, wired, off, blocked, gone]
   function go() {
     const step = steps.shift()
     if (step) return step()
@@ -460,6 +460,31 @@ ShellRoot {
     when(() => row("Lab: second floor").failed, "a VPN does not connect", () => {
       check("and says why", [row("Lab: second floor").status, row("Lab: second floor").detail], ["Could not connect", "The connection attempt timed out."])
       picture("vpn", go)
+    })
+  }
+
+  // Names come off the air: a row is a row whatever is in its name, and begins
+  // where the others do.
+  readonly property var strange: ["Free\nWi-Fi\r\n\tConnected", "<b>Bold</b> &amp; <img src=x>", "\u202eemoh ruoY", "בית קפה השכונה", "مقهى المدينة",
+    "🏠 Home 👨‍👩‍👧 🦄", "\ufffd\ufffd\u0001\ufffd\u007f\ufffd", "W".repeat(32)]
+
+  function names() {
+    const few = radio.networks
+    panel.close()
+    radio.networks = { values: [next].concat(strange.map(name => neighbour.createObject(test, { name: name }))) }
+    panel.open()
+    when(() => strange.every(name => titles().includes(name)), "networks with names of all kinds", () => {
+      const said = all(item => item.effectiveHorizontalAlignment !== undefined)
+      check("each is as tall as the next", new Set(rows().map(one => one.height)).size, 1)
+      check("with no line break, nor a mark that turns words round", said.filter(item => /[\n\r\t\u0001\u007f\u202e]/.test(item.text)).length, 0)
+      check("markup is shown as it is", says("<b>Bold</b> &amp; <img src=x>"), true)
+      check("and none begins at the other end", said.filter(item => item.effectiveHorizontalAlignment === Text.AlignRight).length, 0)
+      picture("names", () => {
+        panel.close()
+        radio.networks = few
+        panel.open()
+        when(() => row("eduroam") !== null, "they are gone", go)
+      })
     })
   }
 

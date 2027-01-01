@@ -418,6 +418,6 @@ Scope {
 
   function _tell() {
     if (looking || !failure || failure.ssid === "") return
-    Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-g", "󰖪", "--", "Could not join " + failure.ssid, failure.why + "."])
+    Quickshell.execDetached(["nova-notification-send", "-u", "normal", "-g", "󰖪", "--", "Could not join " + Rows.line(failure.ssid), failure.why + "."])
   }
 }

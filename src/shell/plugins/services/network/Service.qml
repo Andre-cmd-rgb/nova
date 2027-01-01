@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Networking
 import "../../panels/network/Model.js" as Model
+import "../../panels/network/Rows.js" as Rows
 
 // A Wi-Fi network that wants a sign-in first says so once, in a notification
 // whose click opens its page. One service for the session: each screen's bar
@@ -40,7 +41,7 @@ Item {
     if (connectivity === NetworkConnectivity.Full || connection !== told) told = ""
     if (connection === "" || connectivity !== NetworkConnectivity.Portal || told === connection) return
     told = connection
-    notifyPortal(JSON.parse(connection)[1] || "Wi-Fi")
+    notifyPortal(Rows.line(JSON.parse(connection)[1]) || "Wi-Fi")
   }
 
   onConnectionChanged: Qt.callLater(checkPortal)

@@ -17,6 +17,13 @@ function arrange(shown, rows, held, sections) {
   return shown.concat(now.filter(row => !there.has(row.key)).map(row => ({ key: row.key, group: below(row.group) ? row.group : last })))
 }
 
+// A network's or a device's name, which anybody may give theirs, on a line: no
+// line break makes a row of its own of it, and no mark turns round the words
+// after it.
+function line(name) {
+  return String(name || "").replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\x00-\x1f\x7f-\x9f]+/g, " ").trim()
+}
+
 // The menu's sections, top to bottom, and the rows of one.
 function groups(rows) {
   return Array.from(new Set(rows.map(row => row.group)))
