@@ -48,6 +48,7 @@ ShellRoot {
   Waiter {
     id: waiter
     seconds: 10
+    beatLooks: 20
   }
 
   // Runs a script, then <then> with what it printed.
@@ -106,7 +107,15 @@ ShellRoot {
     }
   }
 
-  Capture { id: capture }
+  QtObject {
+    id: screenLock
+    property bool locked: false
+  }
+
+  Capture {
+    id: capture
+    shell: ({ serviceFor: id => id === "nova.lock" ? screenLock : null })
+  }
 
   // ---- -------------------------------------------------------------------------
 
@@ -253,7 +262,25 @@ ShellRoot {
       same(capture.highlight.name, "floating", "LEFT to the nearest that way")
       press(Qt.Key_Escape)
       same(capture.opened, false, "ESC gives up")
-      record()
+      locks()
+    })
+  }
+
+  // Nothing of it is there when the screen is unlocked again.
+  function locks() {
+    pick("screenshot", () => {
+      screenLock.locked = true
+      same(capture.opened, false, "the lock ends it")
+      const before = capture.folder
+      capture.ask("screenshot")
+      same(capture.folder, before, "and behind the lock it is not started")
+      screenLock.locked = false
+      capture.ask("screenshot")
+      screenLock.locked = true
+      waiter.stays(() => !capture.opened, "nor is it there where the lock came before the stills", () => {
+        screenLock.locked = false
+        record()
+      })
     })
   }
 

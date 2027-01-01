@@ -66,6 +66,11 @@ Item {
   readonly property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : screens.length ? screens[0].name : ""
   readonly property var focused: screens.find(s => s.name === focusedName) || screens[0]
 
+  property var lock: shell ? shell.serviceFor("nova.lock") : null
+  readonly property bool locked: !!lock && lock.locked === true
+  // The stills would be there again, with the keys, once it is unlocked.
+  onLockedChanged: if (locked && opened) cancel()
+
   // ---- asked --------------------------------------------------------------
 
   IpcHandler {
@@ -97,7 +102,7 @@ Item {
       sound = asked.includes("sound")
       microphone = asked.includes("microphone")
     }
-    if (opened || freezing) return
+    if (opened || freezing || locked) return
     // The last shot out of the corner first, so as not to be in this one.
     if (shot) {
       shot = null
@@ -134,7 +139,10 @@ Item {
 
   Process {
     id: grim
-    onExited: capture.opened = true
+    onExited: {
+      if (capture.locked) capture.cancel()
+      else capture.opened = true
+    }
   }
 
   function cancel() {
