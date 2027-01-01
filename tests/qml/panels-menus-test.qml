@@ -203,7 +203,8 @@ ShellRoot {
   property Item stage: Item {}
 
   Component { id: audio; Audio.Panel { bar: test.bar; sink: speakers; source: microphone; nodes: [speakers, headset, microphone, webcam, firefox, spotify]; players: [] } }
-  Component { id: power; Power.Panel { bar: test.bar; device: battery; onBattery: true; level: 0.62 } }
+  // No UPower here, so a charger is in, one too weak: the battery drains.
+  Component { id: power; Power.Panel { bar: test.bar; device: battery; level: 0.62; Component.onCompleted: Commons.Charge.device = ({ isPresent: true, state: battery.state, percentage: 0.62, energy: 28 }) } }
   Component { id: monitor; Monitor.Panel { bar: test.bar } }
   Component { id: clock; Clock.BarWidget { bar: test.bar } }
   Component { id: weather; Weather.BarWidget { bar: test.bar } }

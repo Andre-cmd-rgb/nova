@@ -23,9 +23,9 @@ Panel {
   // ------------------------------------------------------------- the battery
 
   // UPower's, and the charge as every widget shows it, 0 to 1; a test gives
-  // its own.
+  // its own. Draining with a charger in, one too weak, is on battery here.
   property var device: UPower.displayDevice
-  property bool onBattery: UPower.onBattery
+  property bool onBattery: Commons.Charge.draining || UPower.onBattery
   property real level: Commons.Charge.level
 
   readonly property bool present: !!(device && device.isPresent)
