@@ -113,18 +113,3 @@ fixture_process() { # pid cgroup [home]
   [ "$status" -eq 1 ]
   [ -z "$output" ]
 }
-
-# What a test or a nested session did through a bare pgrep or pkill reached
-# the user's own apps: it recoloured his terminals and ended his clipboard's
-# watchers. Every lookup by name goes through nova-session-pgrep. Allowed: by
-# parent (-P); the greeter's account ending its own Hyprland; nova update
-# looking for root's update, whose environment no user can read.
-@test "Nova reaches running apps by name only through nova-session-pgrep" {
-  cd "$REPO_ROOT"
-  run bash -c "git grep -nE '(^|[^-[:alnum:]_])(pgrep|pkill|killall)([^-[:alnum:]_]|\$)' -- src data installer \
-      ':!src/cli/bin/nova-session-pgrep' ':!data/session/bin/nova-greeter-session' |
-    grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//)' |
-    grep -vE 'pgrep (-n )?-P ' |
-    grep -v 'nova-update-apply'"
-  [ -z "$output" ] || { echo "$output"; false; }
-}

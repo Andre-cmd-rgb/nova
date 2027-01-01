@@ -2,15 +2,15 @@
 
 # The launch helpers behind the app keys: a terminal app started in the
 # default terminal under an app id of its own, or its window focused when it
-# is open already, and the default editor opened where it runs. What would
-# start something is a stub that logs its arguments to $CALLS, one quoted
-# word each.
+# is open already; the default editor opened where it runs; the file manager;
+# and the default terminal. What would start something is a stub that logs its
+# arguments to $CALLS, one quoted word each.
 
 load ../test_helper
 
 setup() {
   setup_scratch
-  export HOME="$SCRATCH/home" CALLS="$SCRATCH/calls" CLIENTS="$SCRATCH/clients.json"
+  export HOME="$SCRATCH/home" XDG_CONFIG_HOME="$SCRATCH/home/.config" CALLS="$SCRATCH/calls" CLIENTS="$SCRATCH/clients.json"
   unset HYPRLAND_INSTANCE_SIGNATURE
   mkdir -p "$HOME" "$SCRATCH/bin"
   stub hyprctl '[[ $1 != clients ]] || cat "$CLIENTS"'
@@ -100,4 +100,50 @@ setsid nova-launch -- zeditor -- notes.txt' ]
   editor_apart --inline notes.txt
   [ "$(cat "$CALLS")" = 'setsid nova-launch -- gnome-text-editor -- notes.txt
 nano -- notes.txt' ]
+}
+
+# The app folders open in, as gio says it.
+folders_open_in() { # entry, or none
+  stub gio "echo 'Default application for “inode/directory”: $1'"
+  [[ -n ${1:-} ]] || stub gio 'echo "No default applications for “inode/directory”"'
+}
+
+@test "file manager: Files in a new window, or the one you chose, in the home or the folder given" {
+  folders_open_in org.gnome.Nautilus.desktop
+  nova-launch-nautilus
+  nova-launch-nautilus "$HOME/a b"
+  folders_open_in org.kde.dolphin.desktop
+  nova-launch-nautilus "$HOME/a b"
+  folders_open_in ''
+  nova-launch-nautilus
+  [ "$(grep '^setsid' "$CALLS")" = "setsid nova-launch -- nautilus --new-window $HOME
+setsid nova-launch -- nautilus --new-window $HOME/a\\ b
+setsid nova-launch -- org.kde.dolphin.desktop $HOME/a\\ b
+setsid nova-launch -- nautilus --new-window $HOME" ]
+}
+
+@test "file manager: in the home where no terminal is focused" {
+  folders_open_in org.gnome.Nautilus.desktop
+  nova-launch-nautilus-cwd
+  grep -qxF "setsid nova-launch -- nautilus --new-window $HOME" "$CALLS"
+}
+
+@test "terminal: one chosen is kept in Nova's own list, through nova-home" {
+  stub nova-home 'cat >"$SCRATCH/list"'
+  stub nova-notification-send
+  nova-default-terminal kitty
+  grep -qxF "nova-home put $HOME/.config/nova-xdg-terminals.list" "$CALLS"
+  [ "$(cat "$SCRATCH/list")" = kitty.desktop ]
+  grep -q 'Kitty' "$CALLS"
+  : >"$CALLS"
+  run nova-default-terminal xterm
+  [ "$status" -eq 2 ]
+  [ ! -s "$CALLS" ]
+}
+
+@test "terminal: the default by its name, or its entry where Nova has no name for it" {
+  stub xdg-terminal-exec 'echo org.kde.konsole.desktop:new-window'
+  [ "$(nova-default-terminal)" = konsole ]
+  stub xdg-terminal-exec 'echo org.example.Terminal.desktop'
+  [ "$(nova-default-terminal)" = org.example.Terminal.desktop ]
 }

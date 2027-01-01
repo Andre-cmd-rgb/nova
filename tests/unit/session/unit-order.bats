@@ -1,83 +1,99 @@
 #!/usr/bin/env bats
 
-# The order the user manager starts the session's units in, as systemd itself
-# works it out: `systemd --test --user` builds the start-up transaction from a
-# folder of units and prints it, starting nothing. The units are Nova's own;
-# the targets around them are stand-ins.
+# Every user unit Nova installs, as systemd itself works out their order:
+# `systemd --test --user` builds the start-up transaction from a folder of
+# units and prints it, starting nothing. The targets and services of other
+# packages around them are stand-ins.
 
 load ../test_helper
+
+setup_file() { install_tree "$BATS_FILE_TMPDIR/root"; }
 
 setup() {
   setup_scratch
   [[ -x /usr/lib/systemd/systemd ]] || needs systemd
   units=$SCRATCH/units
-  mkdir -p "$units/graphical-session.target.wants" "$units/app-.service.d" "$SCRATCH/run"
+  mkdir -p "$SCRATCH/run"
   chmod 700 "$SCRATCH/run"
-  cp "$REPO_ROOT/data/session/systemd/nova-session-guard.service" "$units/"
-  ln -s ../nova-session-guard.service "$units/graphical-session.target.wants/"
-  cp "$REPO_ROOT"/data/systemd/user/app-.service.d/*.conf "$units/app-.service.d/"
-  for target in graphical-session.target graphical-session-pre.target basic.target default.target shutdown.target; do
-    printf '[Unit]\nDescription=%s\n' "$target" >"$units/$target"
+  cp -a "$BATS_FILE_TMPDIR/root/usr/lib/systemd/user" "$units"
+  local target name
+  for target in graphical-session graphical-session-pre basic default shutdown; do
+    printf '[Unit]\nDescription=%s\n' "$target" >"$units/$target.target"
   done
-  # What systemd-xdg-autostart-generator makes of an autostart entry.
-  printf '[Unit]\nDescription=an autostart app\nPartOf=graphical-session.target\nAfter=graphical-session.target\n[Service]\nExecStart=/bin/true\n' \
-    >"$units/app-chat@autostart.service"
+  printf '[Unit]\nRefuseManualStart=yes\nWants=graphical-session-pre.target\n' >"$units/graphical-session.target"
+  # The stock units Nova's are ordered against, as their packages have them.
+  stock pipewire pipewire-pulse wireplumber wayland-session-waitenv
+  stock xdg-desktop-portal 'PartOf=graphical-session.target' 'After=graphical-session.target'
+  stock xdg-desktop-portal-hyprland 'PartOf=graphical-session.target' 'After=graphical-session.target'
+  # What uwsm starts: the session's own target and, with it, Nova's.
+  printf '[Unit]\nDescription=a login\nWants=graphical-session.target nova-session.target xdg-desktop-portal.service\n' \
+    >"$units/a-login.target"
 }
 
 teardown() { teardown_scratch; }
 
-# Sets $ordering to how systemd orders <unit> towards <other> ("After:",
-# "Before:", or nothing) in the transaction that starts <unit>.
-ordering_of() { # unit other
-  local transaction
-  if ! transaction=$(env -i HOME="$SCRATCH" XDG_RUNTIME_DIR="$SCRATCH/run" SYSTEMD_UNIT_PATH="$units" \
-    timeout 30 /usr/lib/systemd/systemd --test --user --unit="$1" --no-pager 2>"$SCRATCH/systemd.log") ||
-    [[ $transaction != *"Unit $1:"* ]]; then
-    # What systemd said, for a run that fails here (CI's, as
-    # NOVA_STRICT_TESTS has it); a skip shows none.
-    cat "$SCRATCH/systemd.log" >&2
-    needs "a systemd that makes a test run here, and prints it as this reads it"
+stock() { # unit [lines of [Unit]], or units alone
+  local unit
+  if [[ ${2:-} != *=* ]]; then
+    for unit; do stock "$unit" Description=stock; done
+    return
   fi
-  # systemd breaks a cycle by dropping a job and says so; the orderings stay
-  # in what it prints.
-  if grep -i 'ordering cycle' "$SCRATCH/systemd.log"; then return 1; fi
-  # A unit's block starts with a tab, an arrow and "Unit <name>:"; its orderings
-  # are indented by two tabs.
-  ordering=$(awk -v unit="$1" -v other="$2" '
-    $2 == "Unit" && NF == 3 { here = ($3 == unit ":") }
-    here && /^\t\t(After|Before): / && $2 == other { print $1 }' <<<"$transaction")
+  unit=$1
+  shift
+  { printf '[Unit]\n'; printf '%s\n' "$@"; printf '[Service]\nExecStart=/bin/true\n'; } >"$units/$unit.service"
 }
 
-@test "the session's target does not wait for the lock: the desktop portal, ordered after it, starts at once" {
-  # A target waits for a oneshot it wants unless told otherwise, and the guard
-  # is done only when the lock is secure; a shell that asked the portal as it
-  # started then waited on the guard, which waited on the shell.
-  ordering_of graphical-session.target nova-session-guard.service
-  [ -z "$ordering" ]
+# The transaction of a login, and what systemd said of it.
+transaction() {
+  env -i HOME="$SCRATCH" XDG_RUNTIME_DIR="$SCRATCH/run" SYSTEMD_UNIT_PATH="$units" \
+    timeout 30 /usr/lib/systemd/systemd --test --user --unit=a-login.target --no-pager \
+    >"$SCRATCH/transaction" 2>"$SCRATCH/said" || true
+  starts a-login.target || {
+    cat "$SCRATCH/said" >&2
+    needs "a systemd that makes a test run here, and prints it as this reads it"
+  }
 }
 
-@test "the guard starts with the session, not once every unit the session wants has started" {
-  ordering_of nova-session-guard.service graphical-session.target
-  [ -z "$ordering" ]
-  ordering_of nova-session-guard.service graphical-session-pre.target
-  [ "$ordering" = "After:" ]
+# Whether the transaction has a job that starts <unit>.
+starts() { grep -qF "Action: $1 -> start" "$SCRATCH/transaction"; }
+
+@test "a login starts every unit of Nova's that hangs from its session, in an order with no cycle" {
+  transaction
+  fails grep -iE 'ordering cycle|deleted to break' "$SCRATCH/said"
+  local link count=0
+  for link in "$units"/nova-session.target.wants/*; do
+    starts "${link##*/}" || { echo "not started: ${link##*/}"; cat "$SCRATCH/said"; false; }
+    count=$((count + 1))
+  done
+  [ "$count" -ge 5 ]
 }
 
-@test "an autostart app waits for the lock, so that no window shows before it on an autologin boot" {
-  ordering_of app-chat@autostart.service nova-session-guard.service
-  [ "$ordering" = "After:" ]
+@test "systemd reads every one of Nova's units without a complaint" {
+  transaction
+  fails grep -E '/nova-[^:]*:[0-9]+: ' "$SCRATCH/said"
 }
 
-@test "the whole session, started together, has no ordering cycle" {
-  # Each test above starts one unit; this one starts them all in one
-  # transaction, as a session does, so that a cycle through three of them
-  # shows (ordering_of fails on one).
-  printf '[Unit]\nDescription=the desktop portal\nPartOf=graphical-session.target\nAfter=graphical-session.target\n[Service]\nExecStart=/bin/true\n' \
-    >"$units/xdg-desktop-portal.service"
-  printf '[Unit]\nDescription=a session\nWants=graphical-session-pre.target graphical-session.target nova-session-guard.service xdg-desktop-portal.service app-chat@autostart.service\n' \
-    >"$units/the-session.target"
-  ordering_of the-session.target app-chat@autostart.service
-  [ "$ordering" = "After:" ]
-  ordering_of the-session.target xdg-desktop-portal.service
-  [ "$ordering" = "After:" ]
+# The screen's portal has to be Nova's own before the portal looks for it, or
+# the stock one would start, which reads its settings in the home.
+@test "the screen's portal is up before the desktop portal asks for it, and is the only one" {
+  transaction
+  starts nova-portal-hyprland.service
+  starts xdg-desktop-portal.service
+  fails starts xdg-desktop-portal-hyprland.service
+  awk '/Unit / { here = /Unit nova-portal-hyprland\.service:/ }
+    here && $1 == "Before:" && $2 == "xdg-desktop-portal.service" { found = 1 } END { exit !found }' "$SCRATCH/transaction"
+}
+
+@test "another desktop's login starts nothing of Nova's" {
+  sed -i 's/ nova-session\.target//' "$units/a-login.target"
+  transaction
+  fails grep -E 'Action: nova-.* -> start' "$SCRATCH/transaction"
+}
+
+@test "the session's end is the end of every unit that started with it" {
+  local file
+  grep -qx 'BindsTo=graphical-session.target' "$units/nova-session.target"
+  for file in "$units"/nova-session.target.wants/*; do
+    grep -qE '^(PartOf|BindsTo)=.*(nova|graphical)-session\.target' "$file" || { echo "${file##*/} outlives it"; false; }
+  done
 }

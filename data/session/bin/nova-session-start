@@ -20,7 +20,7 @@ export NOVA_LOGIN=${NOVA_LOGIN:-password}
 # edits, all comments and examples, and the mark that opens the welcome.
 first_login() {
   mkdir -p -- "$config/hypr" "$state"
-  cp -n -- "$share"/first-login/hypr/*.lua "$config/hypr/"
+  cp -- "$share"/first-login/hypr/*.lua "$config/hypr/"
   : >"$state/welcome-pending"
 }
 
