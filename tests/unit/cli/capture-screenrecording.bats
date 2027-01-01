@@ -25,6 +25,7 @@ while [[ ! -e $SCRATCH/stop || -e $SCRATCH/hangs ]]; do sleep 0.05; done'
   stub nova-session-pgrep '[[ $1 != --signal ]] || echo "signal $2" >>"$CALLS"
 exec "$REPO_ROOT/src/cli/bin/nova-session-pgrep" "$@"'
   stub systemd-run 'echo "systemd-run $*" >>"$CALLS"; while [[ $1 != -- ]]; do shift; done; shift; exec "$@"'
+  stub stat 'if [[ $1 == -f && -e $SCRATCH/full ]]; then echo "65536*4096"; else exec /usr/bin/stat "$@"; fi'
   stub nova-shell 'echo "shell $*" >>"$CALLS"'
   stub nova-notification-send 'echo "notify $*" >>"$CALLS"'
   export PATH="$SCRATCH/bin:$PATH"
@@ -132,6 +133,17 @@ streams() { ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$1" | 
   wait "$service"
   grep -q '^signal KILL' "$CALLS"
   [ -f "$(echo "$videos"/Recording*.mp4)" ]
+}
+
+# The recorder only said so to itself, and went on with nothing written.
+@test "a disk that fills up ends it, and what there is, is saved" {
+  begin --start eDP-1 ''
+  touch "$SCRATCH/full"
+  wait "$service"
+  grep -q '^notify -u critical -- The recording ended: the disk is nearly full' "$CALLS"
+  # An MP4 of it would need as much room again.
+  [ -f "$(echo "$videos"/Recording*.mkv)" ]
+  [ -z "$(ls -A "$work")" ]
 }
 
 @test "the desktop left: what there is, is saved at once" {

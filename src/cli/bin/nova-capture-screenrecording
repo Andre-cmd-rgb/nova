@@ -39,8 +39,11 @@ stop() {
 
 # ---- in the service ----------------------------------------------------------
 
+# What can still be written beside <file>, in bytes.
+room() { echo "$(($(stat -f -c '%a*%S' -- "$1")))"; }
+
 record() { # screen region
-  local own file recorder leaving=false
+  local own file recorder watcher leaving=false
   local -a what=(-w "$1")
   if [[ $2 =~ ^(-?[0-9]+,-?[0-9]+)\ ([0-9]+x[0-9]+)$ ]]; then
     what=(-w region -region "${BASH_REMATCH[2]}+${BASH_REMATCH[1]/,/+}")
@@ -60,8 +63,16 @@ record() { # screen region
   trap 'leaving=true; kill -INT "$recorder" 2>/dev/null || true' TERM INT
   while kill -0 "$recorder" 2>/dev/null && [[ ! -s $file ]]; do sleep 0.1; done
   nova-shell -q nova.indicators refresh || true
+  # On a full disk it would go on, with nothing written.
+  {
+    while (($(room "$own") > 512 << 20)); do sleep 5; done
+    : >"$own/full"
+    kill -INT "$recorder"
+  } >/dev/null 2>&1 &
+  watcher=$!
   # A signal ends a wait before the recorder has.
   while kill -0 "$recorder" 2>/dev/null; do wait "$recorder" || true; done
+  kill "$watcher" 2>/dev/null || true
   nova-shell -q nova.indicators refresh || true
 
   cat -- "$own/said" >&2
@@ -70,6 +81,7 @@ record() { # screen region
     rm -rf -- "$own"
     exit 1
   fi
+  [[ ! -e $own/full ]] || say "The recording ended: the disk is nearly full" "Make room on it, then start another."
   save "$own" "$leaving"
   $leaving || cut_short
 }
@@ -105,9 +117,11 @@ save() { # folder leaving
 # which the recorder starts. Its sound is brought to -14 LUFS, and is silent
 # for 400 ms, where the microphone pops as it opens; loudnorm makes it
 # 192 kHz, which few players take. Behind the apps, in background.slice: this
-# service weighs more than they do, so that no picture is dropped.
+# service weighs more than they do, so that no picture is dropped. On a disk
+# that is nearly full it stays as it is.
 finish() { # recording video
   local -a sound=()
+  (($(room "$1") > $(stat -c %s -- "$1") + (256 << 20))) || return 1
   # lint-patterns: decoder the recording gpu-screen-recorder has just made
   if [[ $(ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$1") == *audio* ]]; then
     sound=(-af "volume=enable='lt(t,0.4)':volume=0,afade=t=in:st=0.4:d=0.05,loudnorm=I=-14:TP=-1.5:LRA=11" -c:a aac -ar 48000)
