@@ -20,7 +20,8 @@ Item {
 
     Text {
       anchors.centerIn: parent
-      text: tile.name.charAt(0).toUpperCase()
+      // A whole character: an emoji is two of a string's.
+      text: tile.name.trim() ? String.fromCodePoint(tile.name.trim().codePointAt(0)).toUpperCase() : ""
       color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
       font.family: Style.font.family
       font.pixelSize: Math.max(1, Math.round(tile.width * 0.5))

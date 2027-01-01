@@ -116,6 +116,7 @@ Popup {
         x: Style.spacing.md
         width: option.width - 2 * x
         textFormat: Text.PlainText
+        horizontalAlignment: Text.AlignLeft
         text: Options.labelOf(option.modelData)
         color: popup.owner.foreground
         font.family: popup.owner.fontFamily

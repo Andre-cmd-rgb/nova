@@ -79,6 +79,7 @@ Item {
       x: Style.spacing.controlPaddingX
       width: chevron.x - x - Style.spacing.md
       textFormat: Text.PlainText
+      horizontalAlignment: Text.AlignLeft
       text: dropdown.currentLabel()
       color: dropdown.foreground
       font.family: dropdown.fontFamily

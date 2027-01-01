@@ -48,6 +48,7 @@ Item {
       visible: text !== ""
       text: header.title
       textFormat: Text.PlainText
+      horizontalAlignment: Text.AlignLeft
       elide: Text.ElideRight
       color: header.ink
       font.family: header.family
@@ -61,6 +62,7 @@ Item {
       visible: text !== ""
       text: header.note.toUpperCase()
       textFormat: Text.PlainText
+      horizontalAlignment: Text.AlignLeft
       elide: Text.ElideRight
       color: Commons.Color.quieter(header.ink, Commons.Color.popups.background, 0.7)
       font.family: header.family

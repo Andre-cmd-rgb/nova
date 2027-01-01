@@ -142,6 +142,8 @@ ControlFace {
       width: parent.width
       text: row.label
       textFormat: row.labelFormat
+      // Beside its icon also in Arabic or Hebrew, which would go to the far side.
+      horizontalAlignment: Text.AlignLeft
       elide: Text.ElideRight
       color: row.ink
       font.family: Style.font.family
@@ -155,6 +157,7 @@ ControlFace {
       visible: text !== ""
       text: row.detail
       textFormat: Text.PlainText
+      horizontalAlignment: Text.AlignLeft
       wrapMode: Text.Wrap
       color: Commons.Color.quieter(row.ink, row._behind, 0.6)
       font.family: Style.font.family
