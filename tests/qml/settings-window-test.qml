@@ -101,6 +101,9 @@ ShellRoot {
       same([ids.indexOf("bluetooth"), ids.indexOf("battery"), ids.indexOf("power") > 0], [-1, -1, true], "only the pages this computer has a use for")
       same(row("Transparent").checked, true, "with what is set")
       same(readCount().every(line => line === "state has bar"), true, "and only its sections are read")
+      const pages = shown(item => item.follow !== undefined)
+      same(window().contentItem.height - pages.mapToItem(window().contentItem, 0, pages.height).y, pages.mapToItem(window().contentItem, 0, 0).x,
+        "the last page in sight keeps off the window's edge, as from its side")
       again()
     })
   }
