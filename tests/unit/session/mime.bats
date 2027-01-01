@@ -123,6 +123,7 @@ on_kde() {
   app org.kde.gwenview 'inode/directory;image/avif;image/gif;image/heif;image/jpeg;image/jxl;image/png;image/bmp;image/tiff;image/webp;image/svg+xml;'
   app satty 'image/png;image/jpeg;'
   app org.kde.okular 'application/pdf;'
+  app okularapplication_md 'text/markdown;'
   app mpv 'video/mp4;video/webm;video/x-matroska;audio/mpeg;audio/flac;audio/ogg;'
   app org.kde.haruna 'video/mp4;video/webm;video/x-matroska;audio/mpeg;audio/flac;audio/ogg;'
   app com.visualstudio.code 'text/plain;inode/directory;' flatpak

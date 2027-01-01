@@ -1,10 +1,12 @@
 # In Nova alone (nova-look.service), which apps do not take a file by its kind:
 # a list for one desktop may not say so. Code opens in the text editor you
 # chose, and not in one for the terminal that CachyOS brings, nor JSON in the
-# browser: these name each kind, which counts before the choice for all text.
+# browser, nor Markdown in Okular: these name each kind, which counts before
+# the choice for all text.
 # Who chose one of them for text has it for all of these as well.
 [Removed Associations]
 application/json=firefox.desktop;
+text/markdown=okularapplication_md.desktop;
 text/x-python=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
 text/x-csrc=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
 text/x-chdr=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
