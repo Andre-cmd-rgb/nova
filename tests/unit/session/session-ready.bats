@@ -28,22 +28,26 @@ ready() { # [name=value...]
 @test "the environment goes out before Nova's units start, and uwsm is told the same names last" {
   ready 'MINE=two words' $'LINES_OF=a\nb=c'
   mapfile -t calls <"$SCRATCH/calls"
-  [ "${#calls[@]}" -eq 3 ]
+  [ "${#calls[@]}" -eq 5 ]
   [[ ${calls[0]} == "dbus-update-activation-environment --systemd "* ]]
   [ "${calls[1]}" = "systemctl --user start --no-block nova-session.target" ]
-  [[ ${calls[2]} == "uwsm finalize "* ]]
-  [ "${calls[0]#*--systemd }" = "${calls[2]#*finalize }" ]
-  [ "$(tr ' ' '\n' <<<"${calls[2]#*finalize }" | LC_ALL=C sort | paste -sd' ')" = \
+  [[ ${calls[4]} == "uwsm finalize "* ]]
+  [ "${calls[0]#*--systemd }" = "${calls[4]#*finalize }" ]
+  [ "$(tr ' ' '\n' <<<"${calls[4]#*finalize }" | LC_ALL=C sort | paste -sd' ')" = \
     "DE DISPLAY LINES_OF MINE PATH WAYLAND_DISPLAY XDG_STATE_HOME" ]
 }
 
-@test "at the login that shows Nova's welcome, CachyOS's does not open over it" {
-  rm "$SCRATCH/state/nova/welcomed"
+# Before uwsm says the desktop is up, which is what they wait for. systemctl
+# stops none of several units where it does not know one, and hardly a computer
+# has all three.
+@test "no second network or Bluetooth icon starts, and CachyOS's welcome not at the login that shows Nova's" {
+  stopped() { sed -n 's/^systemctl --user stop --no-block //p' "$SCRATCH/calls" | paste -sd'|'; }
   ready
-  # Before uwsm says the desktop is up, which is what the apps that start by
-  # themselves wait for.
-  [ "$(sed -n 3p "$SCRATCH/calls")" = 'systemctl --user stop --no-block app-cachyos\x2dhello@autostart.service' ]
-  [[ $(sed -n 4p "$SCRATCH/calls") == "uwsm finalize "* ]]
+  [ "$(stopped)" = 'app-nm\x2dapplet@autostart.service|app-blueman@autostart.service' ]
+  rm "$SCRATCH/state/nova/welcomed" "$SCRATCH/calls"
+  ready
+  [ "$(stopped)" = 'app-nm\x2dapplet@autostart.service|app-blueman@autostart.service|app-cachyos\x2dhello@autostart.service' ]
+  [[ $(tail -n 1 "$SCRATCH/calls") == "uwsm finalize "* ]]
 }
 
 # Any of them in the user manager would be every later unit's.
