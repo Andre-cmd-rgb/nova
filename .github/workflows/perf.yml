@@ -4,7 +4,7 @@ name: perf
 
 on:
   push:
-    branches: [nova2-check, n2/perf, n2/all/perf]
+    branches: [nova2-check, n2/all/x-speed]
   workflow_dispatch:
 
 permissions:
@@ -35,9 +35,9 @@ jobs:
         run: ci/perf/prepare
       - name: Measure
         env: { GITHUB_TOKEN: '${{ github.token }}' }
-        run: ci/perf/measure /tmp/perf ${{ github.ref == 'refs/heads/n2/all/perf' && 120 || 300 }}
+        run: ci/perf/measure /tmp/perf ${{ github.ref == 'refs/heads/n2/all/x-speed' && 120 || 300 }}
       - name: Which lines of the shell take the time
-        if: always() && github.ref == 'refs/heads/n2/all/perf'
+        if: always() && github.ref == 'refs/heads/n2/all/x-speed'
         run: ci/perf/profile /tmp/perf
       - if: "!cancelled()"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
