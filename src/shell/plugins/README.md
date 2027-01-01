@@ -167,6 +167,8 @@ and the picture is cut out of them. The purpose is `screenshot`, `record` or
 `text`. Its command (`nova-capture-screenshot`, `-text`) is handed the folder and
 what was picked, and takes the folder away; `nova.capture show <still> <file>`
 puts what was saved in the corner. A recording starts once the stills are gone.
+The pick ends, and the stills go, when the screen locks or a screen comes, goes
+or moves.
 
 ### Image picker
 
