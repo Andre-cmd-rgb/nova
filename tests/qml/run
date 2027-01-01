@@ -116,14 +116,6 @@ start_compositor() {
   return 1
 }
 
-stop_compositor() {
-  [[ -n $compositor ]] || return 0
-  kill "$compositor" 2>/dev/null || true
-  wait "$compositor" 2>/dev/null || true
-  rm -f "$work"/sway/wayland-* "$work"/sway/sway-ipc.*
-  socket='' ipc='' compositor=''
-}
-
 skip() {
   if [[ -n ${NOVA_STRICT_TESTS:-} ]]; then
     echo "FAIL $1 (needs $2)"
@@ -154,15 +146,6 @@ for test in "${tests[@]}"; do
       ;;
   esac
   platform=$(sed -n 's#^// platform: ##p' "$test" | head -n 1)
-  scale=$(sed -n 's#^// scale: ##p' "$test" | head -n 1)
-  if [[ -n $scale ]] && ! [[ ${platform:-offscreen} == wayland && $scale =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-    echo "FAIL $name (bad scale: $scale, a number, for a test on platform: wayland)"
-    failed=1
-    continue
-  fi
-  # Its own sway. With one for all, windows now and then never came up at the
-  # next scale.
-  [[ -z $scale ]] || stop_compositor
   display=()
   if [[ ${platform:-offscreen} == wayland ]]; then
     if ! command -v sway >/dev/null; then
@@ -178,6 +161,12 @@ for test in "${tests[@]}"; do
     display=(QT_QPA_PLATFORM=wayland WAYLAND_DISPLAY="$work/sway/$socket" SWAYSOCK="$ipc" LIBGL_ALWAYS_SOFTWARE=1)
   else
     display=(QT_QPA_PLATFORM=offscreen)
+  fi
+  scale=$(sed -n 's#^// scale: ##p' "$test" | head -n 1)
+  if [[ -n $scale ]] && ! [[ ${platform:-offscreen} == wayland && $scale =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "FAIL $name (bad scale: $scale, a number, for a test on platform: wayland)"
+    failed=1
+    continue
   fi
   # Every stub's line is checked before any is made: none is left on PATH for
   # the tests after a bad one.
@@ -227,7 +216,19 @@ for test in "${tests[@]}"; do
       NOVA_POWER_SOURCE="$power" NOVA_SANDBOXED="$work/default/nova-sandboxed" TEST_PLUGINS="$plugins" TEST_PLUGIN_COUNT="$plugin_count" \
       timeout 60 "${session[@]}" env "${preload[@]}" "$qs" --no-color -p "$work/shell/$name.qml" >"$said" 2>&1 || status=$?
   fi
-  [[ -z $scale ]] || stop_compositor
+  if [[ -n $scale ]] && ! swaymsg -s "$ipc" output HEADLESS-1 scale 1 >/dev/null 2>&1; then
+    echo "FAIL sway's screen not back at a scale of 1" >>"$said"
+    status=1
+  fi
+  # A test that unplugged sway's screen leaves one with another name and size:
+  # the next test gets a sway of its own.
+  if [[ -n $compositor ]] && ! swaymsg -s "$ipc" -r -t get_outputs 2>/dev/null | jq -e 'map(.name) == ["HEADLESS-1"]' >/dev/null; then
+    kill "$compositor" 2>/dev/null || true
+    wait "$compositor" 2>/dev/null || true
+    rm -rf "$work/sway"
+    mkdir -m 700 "$work/sway"
+    socket='' ipc='' compositor=''
+  fi
   if [[ -n ${NOVA_QML_TIMES:-} ]]; then
     took=$((${EPOCHREALTIME//[!0-9]/} - started))
     printf '%d.%d tests/qml/%s.qml\n' $((took / 1000000)) $((took % 1000000 / 100000)) "$name" >>"$NOVA_QML_TIMES"

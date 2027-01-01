@@ -45,6 +45,8 @@ IFS=: read -ra data_dirs <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
 desktop_file=
 for dir in "$user_dir" "${data_dirs[@]/%//applications}"; do
+  # The app's own entry, not the session's copy (nova-launch --sign-ins).
+  [[ $dir != */nova/sign-ins/* ]] || continue
   ! find_in "$dir" "$file_name" || break
 done
 [[ -n $desktop_file ]] || failed "The launcher entry no longer exists."

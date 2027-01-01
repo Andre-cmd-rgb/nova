@@ -7,6 +7,8 @@
   tour       a CachyOS with no desktop: Nova put on it, and everything in it once
   hyprland   beside a stock Hyprland with CachyOS's settings, then removed
   plasma     beside KDE Plasma, which must not notice, then removed
+  gnome      beside GNOME, likewise
+  both       Plasma and Nova in turn, five times, with apps signed in in both
   update     the packages before these, with the installer stopped half way by hand
              and by the plug; then these, while somebody is logged in; then removed
   accidents  on a computer in use: the plug pulled in the middle of an update, a full
@@ -18,6 +20,7 @@ Out come index.html, shots/ and texts/. Ends with 1 where something does not hol
 import sys
 import time
 
+import beside as in_turn
 import computer
 import login
 import scenes
@@ -226,7 +229,7 @@ def beside(vm, session, name, log_out):
     alone = other_desktop(vm, session, name, log_out)
     before = vm.state("computer")
     vm.install(picture=False)
-    vm.check("the login screen is still the one it was", "" if vm.login_screen() in ("sddm", "plasmalogin") else vm.login_screen())
+    vm.check("the login screen is still the one it was", "" if vm.login_screen() in ("sddm", "plasmalogin", "gdm") else vm.login_screen())
     vm.choose("nova")
     vm.reboot()
     vm.log_in(picture="login screen with Nova")
@@ -241,7 +244,9 @@ def beside(vm, session, name, log_out):
 
     vm.nothing_of_nova(name, alone, other_desktop(vm, session, name, log_out))
     kept = [rf"^/home/{USER}/\.(config|local/state|local/share)/nova(/|$)"]  # nova remove says it leaves these
-    vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), kept, includes=True)
+    # Made for the files with Nova's line in them, and a file that is that line alone.
+    made = rf"^/home/{USER}/\.config/(gtk-4\.0|fontconfig(/conf\.d(/50-nova-monospace\.conf)?)?)$"
+    vm.compare(f"{name} after Nova was used", before_home(before), before_home(vm.state("computer")), [*kept, made], includes=True)
 
     vm.console("nova remove --yes")
     time.sleep(2)
@@ -265,6 +270,11 @@ def hyprland(vm):
 
 def plasma(vm):
     beside(vm, "plasma", "Plasma", "busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout")
+
+
+def gnome(vm):
+    in_turn.gnome(vm)
+    beside(vm, "gnome", "GNOME", in_turn.LOG_OUT["GNOME"])
 
 
 # Updates, and accidents
@@ -510,7 +520,8 @@ def pictures(vm):
 BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
 
 TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "update": (BARE, update), "login": (BARE, login.login), "accidents": (BARE, accidents), "pictures": (BARE, pictures)}
+         "gnome": (BARE, gnome), "both": ("kde", in_turn.both), "update": (BARE, update),
+         "login": (BARE, login.login), "accidents": (BARE, accidents), "pictures": (BARE, pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:
