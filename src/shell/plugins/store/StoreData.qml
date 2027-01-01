@@ -87,7 +87,7 @@ Item {
   }
 
   function installHelper() {
-    ask("install", { id: "paru", name: "paru" }, { kind: "repo", package: "paru" })
+    ask("install", { id: "paru", name: "paru" }, { kind: "repo", package: "paru", with: ["base-devel"] })
   }
 
   function launch(app) {

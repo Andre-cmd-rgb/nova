@@ -103,7 +103,7 @@ ShellRoot {
       ["", () => true, () => scene.sh("echo '{\"flatpak\":[],\"pacman\":{},\"helper\":\"\",\"browser\":false}' >\"$HOME/installed.json\"")],
       ["", () => scene.ran, () => store.readInstalled()],
       ["without a helper, the way to one", () => scene.button("Install paru") && !scene.button("Build…"), () => scene.press("Install paru")],
-      ["which can need the system's update first", () => scene.button("Software Update") && scene.called("nova-apps-job install paru paru repo paru"), () => store.open('{"app":"org.kde.krita"}')],
+      ["which can need the system's update first", () => scene.button("Software Update") && scene.called("nova-apps-job install paru paru repo paru base-devel"), () => store.open('{"app":"org.kde.krita"}')],
       ["a page that cannot be read still offers the app", () => store.shownId === "org.kde.krita" && scene.button("Get") && scene.says("Sandboxed"), () => store.open('{"app":"no-such-app"}')],
       ["an app nobody knows is searched for", () => store.searched === "no-such-app" && store.shownId === "", () => store.open('{"page":"create"}')],
       ["opened at a page", () => store.page === "create" && store.searched === "" && scene.listed().join() === "GIMP,Inkscape,Blender,Krita", null],
