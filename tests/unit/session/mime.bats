@@ -22,13 +22,14 @@ setup() {
     command -v "$tool" >/dev/null || needs "$tool"
   done
   setup_scratch
-  mkdir -p "$SCRATCH/share/applications" "$SCRATCH/config" "$SCRATCH/home" "$SCRATCH/data" "$SCRATCH/bin"
+  mkdir -p "$SCRATCH"/{share,look,flatpak}/applications "$SCRATCH/config" "$SCRATCH/home" "$SCRATCH/data" "$SCRATCH/bin"
   # An app, when it is started, writes down its name and what it was given.
   printf '#!/bin/sh\necho "$*" >>"%s/opened"\n' "$SCRATCH" >"$SCRATCH/bin/opened-by"
   chmod +x "$SCRATCH/bin/opened-by"
   : >"$SCRATCH/opened"
   ln -s "$BATS_FILE_TMPDIR/mime" "$SCRATCH/share/mime"
   cp "$REPO_ROOT/data/mime/nova-mimeapps.list" "$SCRATCH/share/applications/"
+  cp "$REPO_ROOT/data/mime/mimeapps.list" "$SCRATCH/look/applications/"
   # The apps, with the types their own desktop entries claim: Nova's, and
   # those of the KDE Plasma beside it, which alone has a list for everyone.
   app org.gnome.TextEditor 'text/plain;application/x-zerosize;'
@@ -44,19 +45,22 @@ setup() {
 
 # The desktop database GIO reads the apps' types from, mimeinfo.cache, as
 # pacman's hook makes it on a real system.
-apps_changed() { update-desktop-database "$SCRATCH/share/applications"; }
+apps_changed() { update-desktop-database "$SCRATCH/share/applications" "$SCRATCH/flatpak/applications"; }
 
 teardown() { teardown_scratch; }
 
-app() { # id types
+app() { # id types [folder]
   printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s %s %%U\nMimeType=%s\n' "$1" "$SCRATCH/bin/opened-by" "$1" "$2" \
-    >"$SCRATCH/share/applications/$1.desktop"
+    >"$SCRATCH/${3:-share}/applications/$1.desktop"
 }
 
-# The app GLib opens a type in, in Nova unless another desktop is named.
+# The app GLib opens a type in, in Nova unless another desktop is named. In Nova
+# a folder of its own comes first (nova-look.service), then Flatpak's.
 default_for() { # type [desktops]
+  local dirs=$SCRATCH/flatpak:$SCRATCH/share
+  [[ -n ${2:-} ]] || dirs=$SCRATCH/look:$dirs
   env -i HOME="$SCRATCH/home" XDG_CONFIG_HOME="$SCRATCH/config" XDG_CONFIG_DIRS="$SCRATCH/none" \
-    XDG_DATA_HOME="$SCRATCH/data" XDG_DATA_DIRS="$SCRATCH/share" XDG_CURRENT_DESKTOP="${2:-Nova:Hyprland}" \
+    XDG_DATA_HOME="$SCRATCH/data" XDG_DATA_DIRS="$dirs" XDG_CURRENT_DESKTOP="${2:-Nova:Hyprland}" \
     PATH=/usr/bin gio mime "$1" | sed -n 's/^Default application for .*: //p'
 }
 
@@ -103,7 +107,66 @@ default_for() { # type [desktops]
 @test "an app that is not installed is passed over" {
   rm "$SCRATCH/share/applications/org.gnome.TextEditor.desktop"
   apps_changed
+  [ "$(default_for text/plain)" = org.kde.kate.desktop ]
+  rm "$SCRATCH/share/applications/org.kde.kate.desktop"
+  apps_changed
   [ "$(default_for text/plain)" = com.microsoft.VSCode.desktop ]
+}
+
+# What CachyOS with KDE has, by what each claims, and VS Code from Flathub, whose
+# folder comes before the system's. KDE's own list is not read in Nova.
+on_kde() {
+  rm "$SCRATCH"/share/applications/{org.gnome.TextEditor,org.gnome.Nautilus,com.microsoft.VSCode,org.example.Browser}.desktop
+  app firefox 'application/json;application/pdf;audio/flac;audio/ogg;audio/webm;image/avif;image/gif;image/jpeg;image/png;image/svg+xml;image/webp;text/html;video/ogg;video/webm;x-scheme-handler/http;x-scheme-handler/https;'
+  app micro 'text/plain;text/x-chdr;text/x-csrc;text/x-c++hdr;text/x-c++src;text/x-java;text/x-python;application/x-php;text/html;text/css;text/x-sql;text/x-diff;'
+  app vim 'text/plain;text/x-makefile;text/x-c++hdr;text/x-c++src;text/x-chdr;text/x-csrc;text/x-java;text/x-tcl;text/x-tex;application/x-shellscript;'
+  app org.kde.gwenview 'inode/directory;image/avif;image/gif;image/heif;image/jpeg;image/jxl;image/png;image/bmp;image/tiff;image/webp;image/svg+xml;'
+  app satty 'image/png;image/jpeg;'
+  app org.kde.okular 'application/pdf;'
+  app okularApplication_md 'text/markdown;'
+  app mpv 'video/mp4;video/webm;video/x-matroska;audio/mpeg;audio/flac;audio/ogg;'
+  app org.kde.haruna 'video/mp4;video/webm;video/x-matroska;audio/mpeg;audio/flac;audio/ogg;'
+  app com.visualstudio.code 'text/plain;inode/directory;' flatpak
+  apps_changed
+}
+
+@test "beside KDE, where nothing was chosen, files open in KDE's apps and not in the browser, a terminal or VS Code" {
+  on_kde
+  local type
+  for type in image/png image/jpeg image/gif image/webp image/avif image/heic image/svg+xml; do
+    [ "$(default_for "$type")" = org.kde.gwenview.desktop ]
+  done
+  for type in text/plain text/markdown text/x-python text/x-csrc text/x-chdr text/x-java text/css application/json application/sql application/x-shellscript; do
+    [ "$(default_for "$type")" = org.kde.kate.desktop ]
+  done
+  for type in video/mp4 video/webm audio/mpeg audio/flac; do
+    [ "$(default_for "$type")" = org.kde.haruna.desktop ]
+  done
+  [ "$(default_for inode/directory)" = org.kde.dolphin.desktop ]
+  [ "$(default_for application/pdf)" = org.kde.okular.desktop ]
+  [ "$(default_for text/html)" = firefox.desktop ]
+}
+
+@test "an editor for the terminal, chosen for text, has code too" {
+  on_kde
+  printf '[Default Applications]\ntext/plain=micro.desktop;\n' >"$SCRATCH/config/mimeapps.list"
+  local type
+  for type in text/plain text/x-python text/x-csrc application/json; do
+    [ "$(default_for "$type")" = micro.desktop ]
+  done
+}
+
+@test "a browser that was installed, and not chosen, takes no links" {
+  on_kde
+  app com.google.Chrome 'text/html;image/png;application/pdf;x-scheme-handler/http;x-scheme-handler/https;' flatpak
+  app brave-browser 'text/html;x-scheme-handler/http;x-scheme-handler/https;'
+  apps_changed
+  [ "$(default_for x-scheme-handler/https)" = firefox.desktop ]
+  printf '[Default Applications]\nx-scheme-handler/https=com.google.Chrome.desktop;\n' >"$SCRATCH/config/mimeapps.list"
+  [ "$(default_for x-scheme-handler/https)" = com.google.Chrome.desktop ]
+  rm "$SCRATCH/share/applications/firefox.desktop" "$SCRATCH/config/mimeapps.list"
+  apps_changed
+  [ "$(default_for x-scheme-handler/https)" = com.google.Chrome.desktop ]
 }
 
 # LocalSearch's setting as GLib reads it, with Nova's override compiled beside

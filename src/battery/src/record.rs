@@ -34,13 +34,16 @@ pub struct Row {
     /// Seconds since the reading before, if the computer was on and awake
     /// for all of them; else 0.
     pub awake: i64,
+    /// On battery with every screen off: its state's letter is a small one.
+    pub dark: bool,
 }
 
 impl Row {
     fn parse(line: &str) -> Option<Row> {
         let mut words = line.split('\t');
         let time = words.next()?.parse().ok()?;
-        let state = State::from_letter(words.next()?)?;
+        let letter = words.next()?;
+        let state = State::from_letter(&letter.to_uppercase())?;
         let mut number = || words.next()?.parse::<i64>().ok();
         Some(Row {
             time,
@@ -51,19 +54,18 @@ impl Row {
             power: number()?,
             // A line cut off runs into the next one's time.
             awake: number().filter(|awake| *awake < time)?,
+            dark: letter.starts_with(char::is_lowercase),
         })
     }
 
     fn line(&self) -> String {
+        let mut letter = self.state.letter();
+        if self.dark {
+            letter.make_ascii_lowercase();
+        }
         format!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            self.time,
-            self.state.letter(),
-            self.percent,
-            self.energy,
-            self.full,
-            self.power,
-            self.awake
+            self.time, letter, self.percent, self.energy, self.full, self.power, self.awake
         )
     }
 }
@@ -154,10 +156,12 @@ impl Record {
     }
 
     /// Notes a reading taken at <time>, with <awake> on the clock that
-    /// stands still in sleep. <keep> puts it on the disk at once.
+    /// stands still in sleep, and every screen off or not. <keep> puts it on
+    /// the disk at once.
     pub fn note(
         &self,
         battery: &Battery,
+        dark: bool,
         counters: Times,
         time: i64,
         awake: i64,
@@ -181,6 +185,7 @@ impl Record {
             full: battery.full,
             power: battery.power,
             awake: if slept { 0 } else { since.max(0) },
+            dark: dark && battery.state == State::Discharging,
         };
         let before = live.rows.last().cloned().or_else(|| self.last(time));
         let turned = before.is_none_or(|before| before.state != row.state);
@@ -304,6 +309,18 @@ mod tests {
         for cut in 0..=line.len() {
             let row = Row::parse(&format!("{}{line}", &line[..cut]));
             assert!(row.is_none_or(|row| row.awake == 60), "cut at {cut}");
+        }
+    }
+
+    #[test]
+    fn a_reading_keeps_whether_the_screens_were_off() {
+        for line in [
+            "1796299200\td\t50\t20000000\t40000000\t1600000\t60\n",
+            "1796299200\tD\t50\t20000000\t40000000\t7000000\t60\n",
+        ] {
+            let row = Row::parse(line.trim_end()).unwrap();
+            assert_eq!(row.state, State::Discharging);
+            assert_eq!(row.line(), line);
         }
     }
 }

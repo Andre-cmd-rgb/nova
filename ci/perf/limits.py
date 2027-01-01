@@ -27,6 +27,11 @@ def megabytes(rows):
     return sum(row["mb"] for row in nova(rows))
 
 
+def pictures(still):
+    """Times a minute the display was given a new picture: each costs the compositor, the GPU and the panel."""
+    return len(still["pictures"]) * 60 / still["seconds"]
+
+
 def started(still):
     return len(still["started"])
 
@@ -63,6 +68,10 @@ LIMITS = [
      lambda found: wakes(found["night"])),
     ("Wake-ups of everything, left alone", "a second", 7.5, "most are Hyprland's own and its portal's, and two its asking the open window whether it hangs",
      lambda found: all_wakes(found["quiet"])),
+    ("Pictures drawn, left alone", "a minute", 2, "a still screen changes with its clock, once a minute",
+     lambda found: pictures(found["quiet"])),
+    ("Pictures drawn, locked and dark", "a minute", 0, "nobody sees them",
+     lambda found: pictures(found["night"])),
     ("Programs started, left alone", "", 0, "nothing happens, so nothing has to start",
      lambda found: started(found["quiet"])),
     ("Programs started, locked and dark", "", 0, "nothing happens, so nothing has to start",

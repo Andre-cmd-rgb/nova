@@ -1,0 +1,11 @@
+[Unit]
+Description=Say what the snapshots in the boot menu have to tell
+ConditionPathExists=/usr/bin/limine-snapper-sync
+PartOf=nova-session.target
+
+[Service]
+# The session does not wait for it: it waits for the shell.
+Type=exec
+# The session may end first, which is no failure.
+SuccessExitStatus=SIGTERM
+ExecStart=/usr/lib/nova/nova-snapshots

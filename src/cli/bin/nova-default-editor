@@ -1,68 +1,99 @@
 #!/bin/bash
 
-# nova:summary=Say or set the default editor, which nova-launch-editor opens
+# nova:summary=Say or set the default editor, which text files open in
 # nova:args=[--installed | code|codium|cursor|zed|sublime_text|kate|gnome-text-editor|helix|nvim|vim|micro|emacs]
 
 set -euo pipefail
 
-# Kept as the command, on the first line.
+# Kept by its name here, on the first line.
 choice=${XDG_STATE_HOME:-$HOME/.local/state}/nova/defaults/editor
 
-# The name given here, the command, the icon and the name shown. Without a
-# choice it is the first one installed that has a window; those in a terminal,
-# after Text Editor, are only ever chosen.
+# The name given here, the command, the desktop entries of its packages and of
+# Flathub's app, the icon and the name shown. Without a choice it is the first
+# one installed that has a window; those in a terminal, after Text Editor, are
+# only ever chosen.
 editors=(
-  "code code  VSCode"
-  "codium codium  VSCodium"
-  "cursor cursor  Cursor"
-  "zed zeditor  Zed"
-  "sublime_text sublime_text  Sublime Text"
-  "kate kate  Kate"
-  "gnome-text-editor gnome-text-editor  Text Editor"
-  "helix helix  Helix"
-  "nvim nvim  Neovim"
-  "vim vim  Vim"
-  "micro micro  Micro"
-  "emacs emacs  Emacs"
+  "code code code,code-oss,com.visualstudio.code  VSCode"
+  "codium codium codium,vscodium,com.vscodium.codium  VSCodium"
+  "cursor cursor cursor,com.cursor.Cursor  Cursor"
+  "zed zeditor dev.zed.Zed  Zed"
+  "sublime_text sublime_text sublime_text,com.sublimetext.three  Sublime Text"
+  "kate kate org.kde.kate  Kate"
+  "gnome-text-editor gnome-text-editor org.gnome.TextEditor  Text Editor"
+  "helix helix Helix  Helix"
+  "nvim nvim nvim  Neovim"
+  "vim vim vim  Vim"
+  "micro micro micro  Micro"
+  "emacs emacs emacs,org.gnu.emacs  Emacs"
 )
 
-installed() { command -v -- "$1" >/dev/null 2>&1; }
-
-# The installed ones, by name, for Settings to offer.
-if [[ ${1:-} == --installed ]]; then
-  for editor in "${editors[@]}"; do
-    read -r short command _ <<<"$editor"
-    if installed "$command"; then echo "$short"; fi
-  done
-  exit 0
-fi
-
-# Without one: the command of the editor that opens, nano where there is none.
-if (($# == 0)); then
-  editor=''
-  if [[ -f $choice ]]; then read -r editor <"$choice" || true; fi
-  if [[ -z $editor ]] || ! installed "$editor"; then
-    for entry in "${editors[@]}"; do
-      read -r short editor _ <<<"$entry"
-      ! installed "$editor" || break
-      editor=nano
-      [[ $short != gnome-text-editor ]] || break
+# The first of an editor's entries that is there.
+entry_of() { # entries
+  local entry folder folders
+  IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  for entry in ${1//,/ }; do
+    for folder in "${folders[@]}"; do
+      if [[ -f $folder/applications/$entry.desktop ]]; then echo "$entry.desktop" && return; fi
     done
-  fi
-  echo "$editor"
-  exit 0
-fi
+  done
+  return 1
+}
+
+# What starts an editor: its command, or the entry of Flathub's, which has
+# none. Nothing where it is not installed.
+start_of() { # command entries
+  if command -v -- "$1" >/dev/null 2>&1; then echo "$1"; else entry_of "$2"; fi
+}
+
+# The editor that opens, in $short, and what starts it, in $start.
+default() {
+  local kept='' editor command entries
+  if [[ -f $choice ]]; then read -r kept <"$choice" || true; fi
+  for editor in "${editors[@]}"; do
+    read -r short command entries _ <<<"$editor"
+    [[ -n $kept && ($kept == "$short" || $kept == "$command") ]] || continue
+    ! start=$(start_of "$command" "$entries") || return 0
+  done
+  for editor in "${editors[@]}"; do
+    read -r short command entries _ <<<"$editor"
+    ! start=$(start_of "$command" "$entries") || return 0
+    [[ $short != gnome-text-editor ]] || break
+  done
+  short=nano start=nano
+}
+
+case ${1:-} in
+  # The installed ones, by name, for Settings to offer.
+  --installed)
+    for editor in "${editors[@]}"; do
+      read -r short command entries _ <<<"$editor"
+      ! start_of "$command" "$entries" >/dev/null || echo "$short"
+    done
+    exit 0
+    ;;
+  # For nova-launch-editor.
+  --start) default && echo "$start" && exit 0 ;;
+  '') default && echo "$short" && exit 0 ;;
+esac
 
 for editor in "${editors[@]}"; do
-  read -r short command glyph name <<<"$editor"
-  # By its command too, which is what the choice is kept as.
-  [[ $short != "$1" && $command != "$1" ]] || break
+  read -r short command entries glyph name <<<"$editor"
+  [[ $short != "$1" ]] || break
 done
-if [[ $short != "$1" && $command != "$1" ]]; then
+if [[ $short != "$1" ]]; then
   echo "Usage: nova-default-editor [--installed | code|codium|cursor|zed|sublime_text|kate|gnome-text-editor|helix|nvim|vim|micro|emacs]" >&2
   exit 2
 fi
+start_of "$command" "$entries" >/dev/null || { echo "nova-default-editor: $name is not installed" >&2; exit 1; }
 
 mkdir -p "${choice%/*}"
-printf '%s\n' "$command" >"$choice"
+printf '%s\n' "$short" >"$choice"
+# What opens from Files opens in it too, in every desktop, as with the browser.
+list=${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list
+if entry=$(entry_of "$entries") && nova-home adopt "$list"; then
+  for type in text/plain application/x-shellscript; do
+    LC_ALL=C gio mime "$type" "$entry" >/dev/null || true
+  done
+  nova-home wrote "$list"
+fi
 nova-notification-send -g "$glyph" -- "$name is now the default editor" ""

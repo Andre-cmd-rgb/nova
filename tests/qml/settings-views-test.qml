@@ -64,7 +64,7 @@ ShellRoot {
         id: apps
         width: parent.width
         run: test.run
-        info: ({ browser: "firefox", browsers: ["firefox"], editor: "zeditor", editors: ["code", "zed"], terminal: "foot", terminals: [] })
+        info: ({ browser: "org.example.Browser.desktop", browsers: ["firefox", "org.example.Browser.desktop Example Browser"], editor: "zed", editors: ["code", "zed"], terminal: "foot", terminals: [] })
       }
       Settings.AboutView {
         id: about
@@ -126,6 +126,8 @@ ShellRoot {
 
     same(control(apps, "Editor").options.map(one => one.label), ["VS Code", "Zed"], "Default Apps: the editors by name, Zed once")
     same([control(apps, "Editor").value, control(apps, "Terminal").options.map(one => one.label)], ["zed", ["Foot"]], "and the one set, listed or not")
+    same([control(apps, "Web browser").currentLabel(), control(apps, "Web browser").options.map(one => one.label)], ["Example Browser", ["Firefox", "Example Browser"]],
+      "a browser Nova has no name for, by its own")
     apps.info = { browsers: [], terminals: ["foot"] }
     same([control(apps, "Web browser").currentLabel(), control(apps, "Terminal").currentLabel()], ["None installed", "Not set"], "or that there is none")
     test.ran = []

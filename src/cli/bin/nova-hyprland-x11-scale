@@ -12,9 +12,10 @@ set -euo pipefail
 # in the X resources. No Xft/DPI in the XSETTINGS: Qt would follow it, and draw
 # a window open through the change wrong.
 #
-# One X server serves every display, so there is one scale, a whole number, as
-# GTK takes no other: the built-in panel's while it is on, else the largest.
-# The theme goes the same way, as GSettings holds it for Wayland apps.
+# One X server serves every display, so there is one scale: the built-in panel's
+# while it is on, else the largest. GTK takes only a whole number, and has what
+# is left of it in the size of its text and its pointer; the others take it as
+# it is. The theme goes the same way, as GSettings holds it for Wayland apps.
 #
 # Run as displays, their scales, the theme or the text size change. A GDK_SCALE
 # you set leaves the scale to you, and only the theme is told.
@@ -25,14 +26,18 @@ dir=$XDG_RUNTIME_DIR/nova
 config=$dir/xsettingsd.conf
 mkdir -p "$dir"
 
-scale=''
+scale='' whole=''
 if [[ -z ${GDK_SCALE:-} ]]; then
   scale=$(hyprctl monitors -j | jq -r '
     [.[] | select(.disabled != true)] as $on
     | first($on[] | select(.name | test("^(eDP|LVDS|DSI)-")) | .scale) // ([$on[].scale] | max) // 1
-    | round | if . < 1 then 1 else . end')
-  [[ $scale =~ ^[1-9]$ ]] || exit 1
+    | if . < 1 then 1 else . end')
+  [[ $scale =~ ^[1-9](\.[0-9]+)?$ ]] || exit 1
+  whole=$(awk -v scale="$scale" 'BEGIN { print int(scale + 0.5) }')
 fi
+
+# <number> times the scale, without the whole part GTK multiplies by itself.
+rest() { awk -v of="$1" -v scale="${scale:-1}" -v whole="${whole:-1}" 'BEGIN { print int(of * scale / whole + 0.5) }'; }
 
 # The theme, from GSettings: `gsettings list-recursively` lines, "schema key
 # value", a string value in single quotes. Nothing without a session bus.
@@ -51,7 +56,7 @@ look() {
   printf 'Net/ThemeName "%s"\n' "${g[gtk-theme]}"
   printf 'Net/IconThemeName "%s"\n' "${g[icon-theme]:-Adwaita}"
   printf 'Gtk/CursorThemeName "%s"\n' "${g[cursor-theme]:-default}"
-  [[ ! ${g[cursor-size]:-} =~ ^[0-9]+$ ]] || printf 'Gtk/CursorThemeSize %d\n' "${g[cursor-size]}"
+  [[ ! ${g[cursor-size]:-} =~ ^[0-9]+$ ]] || printf 'Gtk/CursorThemeSize %d\n' "$(rest "${g[cursor-size]}")"
   [[ -z ${g[font-name]:-} ]] || printf 'Gtk/FontName "%s"\n' "${g[font-name]}"
   [[ -z ${g[button-layout]+set} ]] || printf 'Gtk/DecorationLayout "%s"\n' "${g[button-layout]}"
   case ${g[font-antialiasing]:-grayscale} in
@@ -64,17 +69,16 @@ look() {
     *) printf 'Xft/Hinting 1\nXft/HintStyle "hint%s"\n' "${g[font-hinting]:-slight}" ;;
   esac
   # A DPI in 1024ths: 96, GTK's own, times the text size.
-  [[ -z $scale ]] ||
-    awk -v f="${g[text-scaling-factor]:-1}" \
-      'BEGIN { if (f + 0 < 0.5 || f + 0 > 3) f = 1; printf "Gdk/UnscaledDPI %d\n", 96 * 1024 * f + 0.5 }'
+  [[ -z $scale ]] || printf 'Gdk/UnscaledDPI %d\n' \
+    "$(rest "$(awk -v f="${g[text-scaling-factor]:-1}" 'BEGIN { if (f + 0 < 0.5 || f + 0 > 3) f = 1; print 96 * 1024 * f }')")"
 }
 
 settings=$(
-  [[ -z $scale ]] || printf 'Gdk/WindowScalingFactor %d\n' "$scale"
+  [[ -z $scale ]] || printf 'Gdk/WindowScalingFactor %d\n' "$whole"
   look
 )
 if [[ -n $scale && $settings != *Gdk/UnscaledDPI* ]]; then
-  settings+=$'\n'"Gdk/UnscaledDPI $((96 * 1024))"
+  settings+=$'\n'"Gdk/UnscaledDPI $(rest $((96 * 1024)))"
 fi
 [[ -n $settings ]] || exit 0
 if [[ ! -f $config || $(<"$config") != "$settings" ]] || ! systemctl --user -q is-active nova-xsettings.service; then
@@ -84,4 +88,4 @@ if [[ ! -f $config || $(<"$config") != "$settings" ]] || ! systemctl --user -q i
 fi
 # Every time, as an XWayland started again begins with none; merged, so that
 # whatever else is in the resources stays.
-[[ -z $scale ]] || printf 'Xft.dpi:\t%d\n' $((96 * scale)) | xrdb -nocpp -merge
+[[ -z $scale ]] || awk -v scale="$scale" 'BEGIN { printf "Xft.dpi:\t%d\n", 96 * scale + 0.5 }' | xrdb -nocpp -merge

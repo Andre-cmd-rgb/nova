@@ -22,7 +22,7 @@ It is the same system as everywhere else in CachyOS: `pacman`, `paru`, `flatpak`
 
 ## Apps you start with
 
-Settings → Default Apps chooses the browser, the editor and the terminal that the keys and the links open. The editor and the terminal are chosen for Nova alone. The browser is the same in KDE, as when a browser asks to be the default one.
+Settings → Default Apps chooses the browser, the editor and the terminal that the keys, the links and your text files open. The browser and the editor are KDE's too; the terminal is for Nova alone.
 
 ## Games
 
