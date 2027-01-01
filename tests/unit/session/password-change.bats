@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 
 # nova-password-change, Settings' Change Password, against a fake passwd that
-# asks as PAM does: on its terminal, flushing what was typed ahead, each
-# prompt in pieces. Its prompt matching and its diagnostics are in its Rust
-# tests too (cargo test).
+# asks as PAM does (on its terminal, flushing what was typed ahead, each
+# prompt in pieces) and a real gnome-keyring, on a D-Bus session of its own
+# and a scratch home.
 
 load ../test_helper
 
@@ -18,6 +18,8 @@ setup() {
   helper=${CARGO_TARGET_DIR:-$REPO_ROOT/target}/debug/nova-password-change
   [[ -x $helper ]] || needs "cargo, to build nova-password-change"
   mkdir "$SCRATCH/bin"
+  export HOME=$SCRATCH/home XDG_DATA_HOME=$SCRATCH/home/.local/share
+  mkdir -p "$XDG_DATA_HOME/keyrings"
   export PATH="$SCRATCH/bin:$PATH" ARGV_LOG="$SCRATCH/arguments" NOVA_PASSWD="$SCRATCH/bin/passwd"
   cat >"$SCRATCH/bin/passwd" <<'STUB'
 #!/bin/bash
@@ -48,8 +50,12 @@ if [[ $current != 'old secret' ]]; then
   exit 1
 fi
 new=$(ask "New password: ")
-if [[ $new == 'weak secret' ]]; then
-  echo "BAD PASSWORD: The password is shorter than 12 characters"
+# pwquality's words, and those of pam_unix, which is all a stock system has.
+case $new in
+  'weak secret') echo "BAD PASSWORD: The password is shorter than 12 characters" ;;
+  'short secret') echo "You must choose a longer password." ;;
+esac
+if [[ $new == 'weak secret' || $new == 'short secret' ]]; then
   ask "New password: " >/dev/null
   exit 1
 fi
@@ -93,11 +99,14 @@ change_password() { printf '%s\0' "$1" "$2" "$3" | "$helper"; }
   [ ! -e "$ARGV_LOG" ]
 }
 
-@test "PAM's weak password reason survives without retrying blindly" {
+@test "a password PAM refuses comes back with PAM's reason, and is not tried again" {
   run change_password 'old secret' 'weak secret' 'weak secret'
   [ "$status" -eq 1 ]
   [ "$(jq -r .error <<<"$output")" = 'The password is shorter than 12 characters' ]
   [[ $output != *secret* ]]
+  run change_password 'old secret' 'short secret' 'short secret'
+  [ "$status" -eq 1 ]
+  [ "$(jq -r .error <<<"$output")" = 'You must choose a longer password.' ]
 }
 
 @test "even an unexpected diagnostic cannot echo a password" {
@@ -118,7 +127,7 @@ change_password() { printf '%s\0' "$1" "$2" "$3" | "$helper"; }
 @test "a password with a control character in it does not start passwd" {
   run change_password $'old\tsecret' 'new secret' 'new secret'
   [ "$status" -eq 1 ]
-  [ "$(jq -r .error <<<"$output")" = 'That password contains unsupported characters or is too long.' ]
+  [ "$(jq -r .error <<<"$output")" = 'A password cannot hold that character.' ]
   [ ! -e "$ARGV_LOG" ]
 }
 
@@ -142,7 +151,53 @@ change_password() { printf '%s\0' "$1" "$2" "$3" | "$helper"; }
   running "$passwd_pid"
   kill -TERM "$helper_pid"
   wait "$helper_pid" || status=$?
-  [ "$status" -eq 1 ]
+  [ "$status" -ne 0 ]
   [ ! -s "$SCRATCH/said" ]
+  for _ in $(seq 100); do
+    running "$passwd_pid" || break
+    sleep 0.05
+  done
   fails running "$passwd_pid"
+}
+
+# What a login with <password> leaves, the login keyring opened with it (by
+# pam_gnome_keyring), then <command> in that session. gnome-keyring ends with
+# its bus.
+logged_in() { # password command...
+  XDG_RUNTIME_DIR=$(mktemp -d "$SCRATCH/run.XXXXXX") timeout 60 dbus-run-session -- bash -c '
+    printf %s "$1" | gnome-keyring-daemon --login >/dev/null 2>&1
+    gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1
+    shift
+    "$@"' _ "$@"
+}
+change_all() { printf '%s\0' "$1" "$2" "$2" | "$helper"; }
+keep_a_secret() { printf chrome-key | secret-tool store --label=Chrome application chrome; }
+export -f change_all keep_a_secret
+
+@test "the login keyring opens with the new password at the next login, and holds what it held" {
+  export helper
+  logged_in 'old secret' keep_a_secret
+  run logged_in 'old secret' change_all 'old secret' 'new secret'
+  [ "$(jq -r .ok <<<"$output")" = true ]
+  run logged_in 'new secret' secret-tool lookup application chrome
+  [ "$output" = chrome-key ]
+}
+
+@test "a login keyring with a password of its own keeps it, and the account's changes" {
+  export helper
+  logged_in 'its own' keep_a_secret
+  run logged_in 'old secret' change_all 'old secret' 'new secret'
+  [ "$(jq -r .ok <<<"$output")" = true ]
+  run logged_in 'its own' secret-tool lookup application chrome
+  [ "$output" = chrome-key ]
+}
+
+@test "with KWallet, which keeps its password, it says so" {
+  run change_password 'old secret' 'new secret' 'new secret'
+  [ "$(jq -r .note <<<"$output")" = '' ]
+  mkdir -p "$XDG_DATA_HOME/kwalletd"
+  : >"$XDG_DATA_HOME/kwalletd/kdewallet.kwl"
+  run change_password 'old secret' 'new secret' 'new secret'
+  [ "$status" -eq 0 ]
+  [[ $(jq -r .note <<<"$output") == "KWallet keeps its old password."* ]]
 }

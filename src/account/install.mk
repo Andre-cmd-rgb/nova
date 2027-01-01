@@ -1,18 +1,17 @@
-# The account's password and its keyring. nova-password-change is Settings'
-# Change Password: it answers passwd's prompts on a terminal of its own, so
-# that pwquality and the login keyring take part. nova-keyring-migrate moves
-# a keyring stored without a password into the login keyring, at the unlock
-# after nova doctor's fix (nova-keyring-migrate.service, in data/session);
-# with --check-login it says whether the login keyring is open, for
-# nova-session-first-unlock.
-# Rust, built by the root cargo workspace; the Secret Service is reached
-# through nova-sd. Tests live in tests/unit/session (password-change.bats,
-# keyring-migrate.bats) and in the crate (cargo test).
+# The account's password and its secrets (README.md): Settings' Change
+# Password (Rust, built by the root cargo workspace), and the store apps keep
+# their passwords in, opened as the session starts. And the target that keeps
+# another polkit agent out of it (src/shell/plugins/polkit). Tests live in
+# tests/unit/session (password-change.bats, keyring-start.bats) and
+# tests/unit/shell/prompts-wiring.bats.
 
 INSTALL_TARGETS += install-account
+SHELL_SOURCES   += src/account/nova-keyring-start
 
 .PHONY: install-account
 install-account:
-	install -Dm755 -t $(DESTDIR)$(NOVA_BIN) \
-	  $(or $(CARGO_TARGET_DIR),target)/release/nova-password-change \
-	  $(or $(CARGO_TARGET_DIR),target)/release/nova-keyring-migrate
+	install -Dm755 $(or $(CARGO_TARGET_DIR),target)/release/nova-password-change $(DESTDIR)$(NOVA_BIN)/nova-password-change
+	install -Dm755 src/account/nova-keyring-start $(DESTDIR)$(NOVA_LIB)/nova-keyring-start
+	install -Dm644 -t $(DESTDIR)$(SYSTEMD_USER) src/account/nova-keyring.service src/account/nova-polkit.target
+	install -d $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants
+	ln -sf -t $(DESTDIR)$(SYSTEMD_USER)/nova-session.target.wants ../nova-keyring.service ../nova-polkit.target

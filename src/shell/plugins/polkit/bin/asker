@@ -1,0 +1,30 @@
+#!/bin/bash
+
+# asker <action>: who asks polkit for <action>, in a few words, or nothing.
+#
+# polkit does not tell its agent. For pkexec it is the program that ran it,
+# past the shells and wrappers in between, by the file it runs, as a process
+# can call itself anything; one outside /usr is given with its path. For any
+# other action it is the service asked that is known, by its policy.
+
+set -euo pipefail
+
+proc=${NOVA_PROC:-/proc}
+
+policy=$(LC_ALL=C pkaction --verbose --action-id "${1:?asker: an action}" 2>/dev/null) || policy=''
+
+if [[ $1 == org.freedesktop.policykit.exec || $policy == *org.freedesktop.policykit.exec.path* ]]; then
+  pid=$(pgrep -nx pkexec) || exit 0
+  while pid=$(awk '$1 == "PPid:" { print $2 }' "$proc/$pid/status") && ((pid > 1)); do
+    file=$(readlink "$proc/$pid/exe") || exit 0
+    file=${file% (deleted)}
+    case ${file##*/} in
+      sh | bash | dash | zsh | fish | env | timeout | nice | setsid | xargs | sudo | pkexec) ;;
+      quickshell | qs) echo "by Nova"; exit 0 ;;
+      *) [[ $file != /usr/* ]] || file=${file##*/}; echo "by $file"; exit 0 ;;
+    esac
+  done
+  exit 0
+fi
+
+sed -n 's/^  vendor:  */through /p' <<<"$policy"
