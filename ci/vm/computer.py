@@ -1,5 +1,6 @@
 """A CachyOS with a person at it: installing Nova, logging in and out, and
 what must hold at each moment."""
+import difflib
 import html
 import json
 import pathlib
@@ -25,13 +26,15 @@ NOISE = re.compile("|".join([
 
 # What Hyprland says at every start: it first tries to run inside another
 # desktop, and there is no graphics card here (vm.py).
-HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) could not start|Implementation wayland failed|eglInitialize errored")
+HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) could not start|Implementation wayland failed|eglInitialize errored|get the gamma_size prop")
 
 # What does not hold yet, and whose it is to mend: told, but no failure. A line
 # goes when its area has landed.
 KNOWN = [(re.compile(pattern), whose) for pattern, whose in [
     (r"nova-speaker-tuning-auto\.service", "session: the unit is still there, and nova-audio-tuning, which it starts, is gone with panels-system"),
-    (r"/\.local/state/nova-batterylife$", "shell-core: Commons/Charge.qml writes it beside Nova's own folder, where nova remove leaves it"),
+    (r"/\.(config|local/state)/nova-batterylife(/|$)", "battery: src/battery/src/paths.rs keeps these beside Nova's own folders, where nova remove leaves them"),
+    (r"/\.config/hypr(/xdph\.conf)?$", "sessiond: share.rs writes it where the person's own Hyprland reads it, too"),
+    (r"XDG_DATA_DIRS: None => .*flatpak|/\.local/share/flatpak(/|$)", "install: flatpak comes with the old package; the new one does without"),
 ]]
 
 # Files that change on a computer without Nova's doing, each with why.
@@ -56,6 +59,7 @@ HOME_LIVES = [(re.compile(rf"^/home/{USER}/" + pattern), why) for pattern, why i
     (r"\.local/state/wireplumber(/|$)", "the sound server's memory"),
     (r"\.local/share/(hyprland|sddm)(/|$)", "Hyprland's and the login screen's own"),
     (r"\.config/cachyos(/|$|-hello\.json$)", "CachyOS's welcome, which starts in every desktop"),
+    (r"\.local/share/(kwalletd|kactivitymanagerd)(/|$)|\.local/state/(UserFeedback.*|.*staterc)$", "Plasma's memory"),
     (r"\.local/share/(keyrings|recently-used\.xbel|gvfs-metadata)(/|$)", "programs' own"),
 ]]
 
@@ -235,14 +239,16 @@ class Computer(VM):
     def compare(self, what, before, after, kept=()):
         """Two states of the whole computer."""
         lives = LIVES + HOME_LIVES + [(re.compile(pattern), "Nova's to keep") for pattern in kept]
-        changed = []
+        changed, details = [], []
         old, new = before["files"], after["files"]
         for path in sorted(old.keys() | new.keys()):
             if old.get(path) == new.get(path) or any(rule.search(path) for rule, _ in lives):
                 continue
-            changed.append(f"{'new    ' if path not in old else 'gone   ' if path not in new else 'changed'} {path}"
-                           + (f"   {old[path]} => {new[path]}" if path in old and path in new else ""))
-        self.text(f"files {what}.txt".replace(" ", "-"), "\n".join(changed))
+            changed.append(f"{'new    ' if path not in old else 'gone   ' if path not in new else 'changed'} {path}")
+            said = [state["texts"].get(path, "").splitlines() for state in (before, after)]
+            lines = [line for line in difflib.unified_diff(*said, lineterm="", n=0) if not re.match(r"---|\+\+\+|@@", line)]
+            details.append(changed[-1] + (f"   {old[path]} => {new[path]}" if path in old and path in new else "") + "".join("\n        " + line for line in lines[:60]))
+        self.text(f"files {what}.txt".replace(" ", "-"), "\n".join(details))
         self.check(f"{what}: every file as it was", "\n".join(changed))
         for part in ("packages", "asked for", "keys"):
             self.check(f"{what}: {part}", "\n".join([f"new   {name}" for name in sorted(set(after[part]) - set(before[part]))]
@@ -258,7 +264,7 @@ class Computer(VM):
         for part in ("environment", "manager"):
             old, new = before[part], after[part]
             odd = [f"{name}: {old.get(name)} => {new.get(name)}" for name in sorted(old.keys() | new.keys())
-                   if old.get(name) != new.get(name) and not re.match(r"(XDG_SESSION_ID|XDG_VTNR|INVOCATION_ID|JOURNAL_STREAM|MANAGERPID.*|SYSTEMD_EXEC_PID|.*PID|.*COOKIE|.*_SOCKET|SESSION_MANAGER|ICEAUTHORITY|XAUTHORITY|.*ACTIVATION.*|MEMORY_PRESSURE.*|WINDOWID|HYPRLAND_INSTANCE_SIGNATURE)$", name)]
+                   if old.get(name) != new.get(name) and not re.match(r"(XDG_SESSION_ID|XDG_SESSION_PATH|XDG_SEAT_PATH|XDG_VTNR|INVOCATION_ID|JOURNAL_STREAM|MANAGERPID.*|SYSTEMD_EXEC_PID|.*PID|.*COOKIE|.*_SOCKET|SESSION_MANAGER|ICEAUTHORITY|XAUTHORITY|.*ACTIVATION.*|MEMORY_PRESSURE.*|WINDOWID|HYPRLAND_INSTANCE_SIGNATURE)$", name)]
             self.check(f"{desktop}: the same {part}", "\n".join(odd))
         more = [f"new   {name}" for name in after["programs"] if name not in before["programs"]] + [f"gone  {name}" for name in before["programs"] if name not in after["programs"]]
         self.text(f"programs in {desktop}.txt".replace(" ", "-"), "\n".join(more))

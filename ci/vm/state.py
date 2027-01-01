@@ -44,6 +44,17 @@ def describe(path):
         return f"{about} {hashlib.sha256(file.read()).hexdigest()[:16]}"
 
 
+def text(path):
+    """What a small file of the person's says, so that a change can be read."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode) or os.path.getsize(path) > 16384:
+            return None
+        with open(path, encoding="utf-8") as file:
+            return file.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def files():
     found, left = {}, ["/"]
     while left:
@@ -62,8 +73,11 @@ def files():
 def computer():
     units = [line.split()[:2] for scope in ("--system", "--global")
              for line in run("systemctl", scope, "list-unit-files", "--no-legend", "--no-pager").splitlines()]
+    found = files()
+    texts = {path: text(path) for path in found if path.startswith(USER.pw_dir + "/")}
     return {
-        "files": files(),
+        "files": found,
+        "texts": {path: said for path, said in texts.items() if said is not None},
         "packages": sorted(run("pacman", "-Qq").split()),
         "asked for": sorted(run("pacman", "-Qqe").split()),
         "units": {name: state for name, state in units if state != "transient"},

@@ -107,7 +107,8 @@ def scenes(vm, opens, close_all):
         picture(vm, f"theme-{name}")
         parts.append(vm.work / "scenes" / f"theme-{name}.jpg")
         close_all(vm)
-    subprocess.run(["montage", *parts, "-tile", "2x2", "-geometry", "960x600+0+0", "-quality", "90", vm.work / "scenes" / "themes.jpg"], check=True)
+    rows = [["(", *pair, "-resize", "50%", "+append", ")"] for pair in (parts[:2], parts[2:])]
+    subprocess.run(["convert", *rows[0], *rows[1], "-append", "-quality", "90", vm.work / "scenes" / "themes.jpg"], check=True)
 
     theme("adaptive")
     vm.press("Lock screen")
