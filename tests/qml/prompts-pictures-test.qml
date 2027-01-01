@@ -18,7 +18,7 @@ ShellRoot {
 
   readonly property var questions: [
     { name: "administrator", from: "foot", title: "Authentication needed", accept: "Allow",
-      text: "/usr/lib/nova/bin/nova-update wants to run as root, with full control of this computer.",
+      text: "“/usr/bin/pacman -S --needed krita” wants to run as root, with full control of this computer.",
       fields: [{ id: "answer", label: "Password for anna", secret: true }] },
     { name: "wrong", says: "Asked through The systemd Project", title: "Authentication needed", accept: "Allow",
       text: "Authentication is required to manage system services or other units.",

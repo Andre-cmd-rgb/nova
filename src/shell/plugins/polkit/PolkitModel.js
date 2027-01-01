@@ -1,10 +1,12 @@
 .pragma library
 
-// What a request is for. pkexec names the program it runs and says little
-// else; any other message is its service's own.
+// What a request is for, on one line. pkexec gives the command it runs and
+// says little else; any other message is its service's own. The command is
+// in quotes, as its own words could go on as the card's do.
 function purpose(message) {
-  return String(message || "").replace(/^Authentication is (?:needed|required) to run [`']([^`']+)[`'] as the super user\.?\s*$/i,
-    "$1 wants to run as root, with full control of this computer.")
+  return String(message || "").replace(/\s+/g, " ").trim()
+    .replace(/^Authentication is (?:needed|required) to run [`']([^`'“”]+)[`'] as the super user\.?$/i,
+      "“$1” wants to run as root, with full control of this computer.")
 }
 
 // The account whose password is meant: the one polkit chose, "" for none, or

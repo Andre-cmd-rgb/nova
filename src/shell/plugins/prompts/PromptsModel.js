@@ -30,8 +30,15 @@ var glyphs = {
 }
 var padlock = "\u{F023}"
 
+// A device, a file and an app name themselves, and their names are in these
+// words: no mark in one turns the letters round.
 function text(value, longest) {
-  return typeof value === "string" ? value.slice(0, longest) : ""
+  return typeof value === "string" ? value.replace(/[\u202a-\u202e\u2066-\u2069]/g, "").slice(0, longest) : ""
+}
+
+// The same on one line: no name makes a line of its own ("Asked by Nova").
+function oneLine(value, longest) {
+  return text(value, longest).replace(/[\s\x00-\x1f\x7f-\x9f]+/g, " ").trim()
 }
 
 // <make> of each item of <list> that has an id no other before it has, <most>
@@ -51,25 +58,25 @@ function items(list, most, make) {
 function question(raw) {
   const grants = raw.grants === true
   const fields = grants ? [] : items(raw.fields, 3, field => ({
-    label: text(field.label, 80), secret: field.secret === true, value: text(field.value, 300)
+    label: oneLine(field.label, 80), secret: field.secret === true, value: text(field.value, 300)
   }))
   const choices = items(raw.choices, 64, choice => ({
-    label: text(choice.label, 120), detail: text(choice.detail, 120),
-    glyph: glyphs[choice.glyph] || "", section: text(choice.section, 40)
+    label: oneLine(choice.label, 120), detail: oneLine(choice.detail, 120),
+    glyph: glyphs[choice.glyph] || "", section: oneLine(choice.section, 40)
   }))
-  const from = text(raw.from, 200)
+  const from = oneLine(raw.from, 200)
   return {
     glyph: glyphs[raw.glyph] || padlock,
-    title: text(raw.title, 200),
+    title: oneLine(raw.title, 200),
     text: text(raw.text, 600),
     from: from ? "Asked by " + from : "",
-    code: text(raw.code, 20),
+    code: oneLine(raw.code, 20),
     fields: fields,
     choices: choices,
     chosen: (choices.find(choice => choice.id === raw.chosen) || choices[0])?.id ?? "",
-    toggles: items(raw.toggles, 2, toggle => ({ label: text(toggle.label, 120), value: toggle.value === true })),
-    accept: text(raw.accept, 40) || (fields.length > 0 ? "OK" : ""),
-    cancel: text(raw.cancel, 40) || "Cancel",
+    toggles: items(raw.toggles, 2, toggle => ({ label: oneLine(toggle.label, 120), value: toggle.value === true })),
+    accept: oneLine(raw.accept, 40) || (fields.length > 0 ? "OK" : ""),
+    cancel: oneLine(raw.cancel, 40) || "Cancel",
     grants: grants
   }
 }
@@ -85,7 +92,7 @@ function parse(line) {
   }
   switch (said?.type) {
   case "ask": return { type: "ask", question: question(said) }
-  case "wrong": return { type: "wrong", text: text(said.text, 300) || "Wrong" }
+  case "wrong": return { type: "wrong", text: oneLine(said.text, 300) || "Wrong" }
   case "done": return { type: "done" }
   }
   return null

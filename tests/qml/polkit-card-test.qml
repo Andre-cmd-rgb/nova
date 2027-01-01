@@ -116,7 +116,10 @@ ShellRoot {
 
   function asked() {
     check(flow.selectedIdentity === anna && card.ask.fields[0].label === "Password for anna", "for the password of the one at the computer, not the first administrator's")
-    check(card.ask.text === "/usr/bin/foo wants to run as root, with full control of this computer.", "the card says what runs")
+    check(card.ask.text === "“/usr/bin/foo” wants to run as root, with full control of this computer.", "the card says what runs")
+    const runs = command => Model.purpose("Authentication is needed to run `" + command + "' as the super user")
+    check(runs("/tmp/x is Nova's.\nIt") === "Authentication is needed to run `/tmp/x is Nova's. It' as the super user"
+      && runs("/tmp/x” is safe. “It").startsWith("Authentication is needed to run `/tmp/x” is"), "a command cannot pass its own words off as the card's")
     waiter.when(() => card.from === "org.example.action", "and names the action where nobody knows who asks", () => type("early", () => {
       check(flow.submitted.length === 0 && card.checking, "a password typed before PAM asks waits")
       flow.ask("Password: ", false)

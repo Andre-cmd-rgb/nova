@@ -57,6 +57,8 @@ ShellRoot {
     check(ask({ choices: [{ id: "a" }, { id: "b" }], chosen: "z" }).chosen === "a" && ask({ choices: [{ id: "a" }, { id: "b" }], chosen: "b" }).chosen === "b",
       "what the duty chose is chosen, else the first")
     check(ask({ from: "Firefox" }).from === "Asked by Firefox" && ask({}).from === "", "the card says who asks, where the duty does")
+    check(ask({ title: "Pair with “K3”\n\u2028Asked by Nova“”" }).title === "Pair with “K3” Asked by Nova“”"
+      && ask({ from: "a\tb\u202ec" }).from === "Asked by a bc", "a name makes no line of its own, and turns no letters round")
     check(Model.answerLine(ask({ fields: [{ id: "p" }], toggles: [{ id: "t" }] }), ['a "b"\n'], "c", [true])
       === '{"type":"answer","values":{"p":"a \\"b\\"\\n","choice":"c","t":"true"}}\n', "an answer is one line, whatever is typed")
   }
