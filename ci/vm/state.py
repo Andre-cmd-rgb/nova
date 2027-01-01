@@ -137,9 +137,17 @@ def session():
     def asked(*args):
         return run(*args, user=True, env={**environment, "LC_ALL": "C.UTF-8", "LD_PRELOAD": ""}).strip()
 
+    # The terminal that a program which wants one opens in, from a GNOME app or a menu.
+    with open("/tmp/top.sh", "w") as file:
+        file.write("cp /proc/$PPID/comm /tmp/terminal\n")
+    with open("/tmp/top.desktop", "w") as file:
+        file.write("[Desktop Entry]\nType=Application\nName=Top\nTerminal=true\nExec=sh /tmp/top.sh\n")
+    asked("sh", "-c", "rm -f /tmp/terminal; gio launch /tmp/top.desktop >&2; for _ in $(seq 50); do [ ! -s /tmp/terminal ] || break; sleep 0.2; done")
+
     return {
         "started by": {desktop: sorted(names) for desktop, names in of.items()},
         "fonts": {name: asked("fc-match", name) for name in ("sans", "serif", "monospace", "system-ui", "emoji")},
+        "default terminal": {"a program in a terminal": asked("cat", "/tmp/terminal")},
         "default apps": {kind: asked("gio", "mime", kind).partition("\n")[0].rpartition(": ")[2] for kind in TYPES},
         "menu": menu(set(environment.get("XDG_CURRENT_DESKTOP", "").split(":"))),
         "programs": sorted(programs), "units": sorted(units), "environment": environment,
