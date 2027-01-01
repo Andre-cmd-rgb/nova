@@ -20,6 +20,7 @@ setup() {
 trap "kill $! 2>/dev/null; exit 0" TERM
 while sleep 0.05; do :; done'
   stub agreety 'echo "$*" >"$SCRATCH/agreety"'
+  stub systemctl ''
   stub nova-greeter-list 'echo "{\"last\":\"ada\"}"' "$NOVA_LIB"
 }
 
@@ -53,6 +54,14 @@ ada	wayland-sessions/plasma	1" ]
   # No session of systemd's, whose units are the desktop's.
   [ "$(cat "$SCRATCH/hyprland")" = "1 --config $NOVA_PATH/greeter/hyprland.lua" ]
   [[ $output != *"Log in here"* ]]
+}
+
+@test "it starts no portals: Hyprland's would crash as the login screen ends" {
+  stub systemctl 'echo "$*" >>"$SCRATCH/systemctl"'
+  stub quickshell "$lets_in"
+  run timeout 20 "$greeter_session"
+  [ "$status" -eq 0 ]
+  grep -q 'user.*runtime.*mask xdg-desktop-portal.service' "$SCRATCH/systemctl"
 }
 
 @test "nothing on the screen in time: a text login, with a word on why" {
