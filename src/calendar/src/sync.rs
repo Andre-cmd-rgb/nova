@@ -11,7 +11,7 @@ use crate::digest::{hex, sha256, unique};
 use crate::http::{Http, Response};
 use crate::ical::{
     self, calendar_of, canon, groups, is_item, parse, parse_group, prop_name, same_group,
-    serialize, set_line, timezones, value, zone_ids, Component, Group, STAMPS,
+    serialize, set_line, split_line, timezones, value, zone_ids, Component, Group, STAMPS,
 };
 use crate::json::{string, Fields, Json};
 use crate::store::{load_state, read_file, save_state, swap_in, Entry, State};
@@ -64,6 +64,40 @@ fn recurrence_key(c: &Component) -> String {
     format!("{}|{}", c.name, at.unwrap_or_default())
 }
 
+/// Whether <line> is the times left out of a series, or added to it.
+fn is_times(line: &str) -> bool {
+    ["EXDATE", "RDATE"].contains(&prop_name(line).as_str())
+}
+
+/// A component's lines to merge, without its stamps: each time left out of a
+/// series, or added to it, on a line of its own.
+fn lines_of(c: &Component) -> Vec<String> {
+    let mut out = Vec::with_capacity(c.lines.len());
+    for line in &c.lines {
+        match split_line(line) {
+            Some(p) if is_times(line) => {
+                let name = &line[..line.len() - p.value.len()];
+                out.extend(p.value.split(',').map(|time| format!("{name}{time}")));
+            }
+            _ if STAMPS.contains(&prop_name(line).as_str()) => {}
+            _ => out.push(line.clone()),
+        }
+    }
+    out
+}
+
+/// What a line is merged as: two of one name cannot be changed apart. Each
+/// time left out or added is a name of its own, in whatever zone each side
+/// wrote it.
+fn merge_name(line: &str) -> String {
+    match split_line(line) {
+        Some(p) if is_times(line) => {
+            format!("{} {}", p.name, zone::instant(p.value, p.param("TZID")))
+        }
+        _ => prop_name(line),
+    }
+}
+
 /// Both sides changed the same thing differently.
 struct Conflict;
 
@@ -74,20 +108,21 @@ fn merge_lists<T: Clone>(
     name: impl Fn(&T) -> String,
     text: impl Fn(&T) -> String,
 ) -> Result<Vec<T>, Conflict> {
-    let of = |list: &[T], wanted: &str| -> Vec<T> {
-        let named = list.iter().filter(|item| name(item) == wanted);
-        named.cloned().collect()
+    let by_name = |list: &[T]| {
+        let mut out: BTreeMap<String, Vec<T>> = BTreeMap::new();
+        for item in list {
+            out.entry(name(item)).or_default().push(item.clone());
+        }
+        out
     };
     let same = |a: &[T], b: &[T]| a.iter().map(&text).eq(b.iter().map(&text));
-    let mut names: Vec<String> = Vec::new();
-    for item in remote.iter().chain(local) {
-        if !names.contains(&name(item)) {
-            names.push(name(item));
-        }
-    }
+    let mut versions = [base, local, remote].map(by_name);
     let mut out = Vec::new();
-    for name in names {
-        let [b, l, r] = [base, local, remote].map(|list| of(list, &name));
+    for name in remote.iter().chain(local).map(&name) {
+        // Nothing is left of a name met before.
+        let [b, l, r] = versions
+            .each_mut()
+            .map(|version| version.remove(&name).unwrap_or_default());
         if same(&l, &r) || same(&l, &b) {
             out.extend(r);
         } else if same(&r, &b) {
@@ -111,15 +146,14 @@ fn merge_component(versions: [Option<&Component>; 3]) -> Result<Option<Component
     let [Some(base), Some(local), Some(remote)] = versions else {
         return Err(Conflict);
     };
-    let lines = [base, local, remote].map(|c| {
-        let mut lines = c.lines.clone();
-        lines.retain(|l| !STAMPS.contains(&prop_name(l).as_str()));
-        lines
-    });
+    let lines = [base, local, remote].map(lines_of);
     let mut lines = merge_lists(
         [&lines[0], &lines[1], &lines[2]],
-        |l| prop_name(l),
-        String::clone,
+        |l| merge_name(l),
+        |l| match is_times(l) {
+            true => merge_name(l),
+            false => l.clone(),
+        },
     )?;
     let children = merge_lists(
         [&base.children, &local.children, &remote.children],
@@ -915,6 +949,25 @@ mod tests {
         // Deleted on one side and changed on the other is a conflict too.
         assert!(merge_item(&base, &[], &phone).is_err());
         assert!(merge_item(&base, &[], &base).is_ok_and(|g| g.is_empty()));
+    }
+
+    #[test]
+    fn two_times_left_out_of_a_series_at_once_are_both_left_out() {
+        let of = |left_out: &str| event(&format!("RRULE:FREQ=DAILY\n{left_out}"));
+        let base = of("EXDATE:20261103T090000Z");
+        let here = of("EXDATE:20261103T090000Z\nEXDATE;TZID=Europe/Rome:20261105T100000\nEXDATE:20261107T090000Z");
+        let phone = of("EXDATE:20261103T090000Z,20261104T090000Z,20261105T090000Z");
+        let both = merge_item(&base, &here, &phone).ok().expect("no conflict");
+        let left_out = |day: &str| both[0].lines.iter().filter(|l| l.contains(day)).count();
+        assert_eq!(
+            ["20261103", "20261104", "20261105", "20261107"].map(left_out),
+            [1, 1, 1, 1],
+            "{:?}",
+            both[0].lines
+        );
+        // One put back on one side stays so.
+        let put_back = merge_item(&base, &of("SUMMARY:x"), &phone).ok().unwrap();
+        assert!(!put_back[0].lines.iter().any(|l| l.contains("20261103")));
     }
 
     #[test]
