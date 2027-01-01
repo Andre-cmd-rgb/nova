@@ -48,22 +48,15 @@ function line(flow) {
   return LINES[flow] || ""
 }
 
-// UPower's guess at a time, in seconds, for when Nova's own record has none,
-// written as that is.
-function span(seconds) {
-  const minutes = Math.round(Number(seconds || 0) / 60)
-  if (minutes < 1) return ""
-  return [minutes >= 60 ? Math.floor(minutes / 60) + "h" : "", minutes % 60 ? minutes % 60 + "m" : ""].filter(Boolean).join(" ")
-}
-
 // The figures under the charge, each [name, value], of what nova-battery-info
 // printed; one it does not know is left out. What it printed before the
-// charger went in or out is a time and a power of the other way.
-function figures(facts, flow, guess) {
+// charger went in or out is a time and a power of the other way. Until it has
+// a time there is none: UPower's guess goes by the moment, and jumps about.
+function figures(facts, flow) {
   const moving = flow === "spending" || flow === "charging"
   const before = facts.state === (flow === "spending" ? "charging" : "discharging")
   return [
-    moving ? [flow === "spending" ? "Time left" : "Time to full", (before ? "" : facts.time) || span(guess) || "Not known yet"] : ["", ""],
+    moving ? [flow === "spending" ? "Time left" : "Time to full", (before ? "" : facts.time) || "Not known yet"] : ["", ""],
     [flow === "spending" ? "Using" : "Charging at", moving && !before && facts.rate !== "0W" ? facts.rate : ""],
     ["Battery size", facts.size],
     ["Charge cycles", facts.cycles]

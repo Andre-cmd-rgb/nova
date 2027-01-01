@@ -1,0 +1,14 @@
+#!/bin/sh
+# nova-battery-critical as the battery service runs it: each call is a line in
+# $HOME/stub-calls, each notice has the id 7, and sleep is refused once
+# $HOME/refuses is there.
+printf 'nova-battery-critical %s\n' "$*" >>"$HOME/stub-calls"
+case $1 in
+  soon) echo 7 ;;
+  now)
+    [ -e "$HOME/refuses" ] || exit 0
+    echo 'nova-battery-critical refused' >>"$HOME/stub-calls"
+    echo 7
+    exit 1
+    ;;
+esac

@@ -76,7 +76,7 @@ Column {
   }
 
   function charge(spell) {
-    return percent(spell.used) + " of a charge at " + power(spell.watts) + (spell.asleep >= 1 ? ", " + percent(spell.asleep) + " of it asleep" : "")
+    return percent(spell.used) + " of a charge at " + power(spell.watts) + (spell.asleep >= 1 ? ", " + percent(spell.asleep) + " while asleep" : "")
   }
 
   readonly property string doing: {
@@ -121,7 +121,7 @@ Column {
       color: Commons.Color.foreground
       font.family: Style.font.family
       font.pixelSize: Style.font.title
-      elide: Text.ElideRight
+      wrapMode: Text.WordWrap
       textFormat: Text.PlainText
     }
     Caption {
@@ -160,12 +160,20 @@ Column {
     visible: root.record.present === true
 
     Item {
+      id: head
+      // With large text the buttons go under the words, as in a Line.
+      readonly property real beside: width - picker.width - Style.space(16)
+      readonly property bool under: beside < wanted.advanceWidth
+
       width: parent.width
-      height: Math.max(picker.height, readout.height)
+      height: under ? readout.height + Style.spacing.md + picker.height : Math.max(picker.height, readout.height)
+
+      TextMetrics { id: wanted; text: chart.summary[1]; font: saidOf.font }
 
       Column {
         id: readout
-        anchors { left: parent.left; right: picker.left; rightMargin: Style.space(16); verticalCenter: parent.verticalCenter }
+        y: head.under ? 0 : (parent.height - height) / 2
+        width: head.under ? parent.width : head.beside
         spacing: Style.space(2)
 
         Text {
@@ -178,6 +186,7 @@ Column {
           textFormat: Text.PlainText
         }
         Caption {
+          id: saidOf
           width: parent.width
           text: chart.said[1]
           elide: Text.ElideRight
@@ -186,7 +195,8 @@ Column {
       }
       ButtonGroup {
         id: picker
-        anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+        anchors.right: parent.right
+        y: head.under ? parent.height - height : (parent.height - height) / 2
         options: [{ value: "today", label: "Today" }, { value: "week", label: "Week" }]
         value: root.range
         onChanged: value => {
@@ -223,7 +233,9 @@ Column {
         const awake = spells.reduce((sum, spell) => sum + (spell.awake || 0), 0)
         if (awake <= 0) return ["Not on battery", root.weekly ? "In the last 7 days" : "Today"]
         const used = spells.reduce((sum, spell) => sum + spell.used, 0)
-        return [root.duration(awake) + " on battery", root.weekly ? root.percent(used / 7) + " of a charge a day" : root.charge(root.spell)]
+        // Not of all seven: Nova may be new here.
+        const unplugged = spells.filter(spell => spell.awake > 0).length
+        return [root.duration(awake) + " on battery", root.weekly ? root.percent(used / unplugged) + " of a charge a day on battery" : root.charge(root.spell)]
       }
 
       function when(index) {
@@ -330,7 +342,7 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             width: Style.space(8)
             height: width
-            radius: Style.cornerRadius > 0 ? Style.space(2) : 0
+            radius: Style.smallRadius
             color: key.modelData.charged ? Commons.Color.accent : Commons.Color.foreground
             opacity: key.modelData.charged ? 1 : 0.5
           }
@@ -426,9 +438,22 @@ Column {
   component ModeLine: Line {
     id: modeLine
     required property string source
-    // Another mode picked for now, from the menu or the bar.
-    readonly property bool other: PowerModes.pluggedIn === (source === "plugged-in") && PowerModes.active !== ""
+    // Another mode picked for now, from the menu or the bar; said once it has
+    // stayed so, as one being set is another for a moment too.
+    readonly property bool differs: PowerModes.pluggedIn === (source === "plugged-in") && PowerModes.active !== ""
       && !!root.modes[source] && PowerModes.active !== root.modes[source] && !modeSetter.running
+    property bool other: false
+    onDiffersChanged: {
+      other = false
+      if (differs) settled.restart()
+      else settled.stop()
+    }
+
+    Timer {
+      id: settled
+      interval: 600
+      onTriggered: modeLine.other = true
+    }
 
     detail: other ? PowerModes.name(PowerModes.active) + " for now" : ""
 
@@ -467,8 +492,9 @@ Column {
       detail: root.limit.on && root.limit.start ? "Charges again below " + root.limit.start + "%" : ""
 
       ButtonGroup {
-        // A limit set elsewhere, in KDE say, has its place among them.
-        options: [60, 70, 80, 90, 100].concat(root.limit.limit).filter((at, i, all) => at > 0 && all.indexOf(at) === i)
+        // Those the battery takes, and one set elsewhere, in KDE say.
+        options: [60, 70, 80, 90].filter(at => at >= (root.limit.lowest || 50) && at <= (root.limit.highest || 99))
+          .concat(100, root.limit.limit).filter((at, i, all) => at > 0 && all.indexOf(at) === i)
           .sort((a, b) => a - b).map(at => ({ value: String(at), label: at + "%" }))
         value: String(root.limit.limit)
         onChanged: value => root.run(["nova-battery-limit", value],
@@ -511,7 +537,7 @@ Column {
   }
 
   Section {
-    title: root.record.present ? "SLEEP AND POWER BUTTON" : "POWER BUTTON"
+    title: root.record.present ? "SLEEP AND POWER BUTTON" : ""
     visible: !!root.run
 
     Line {

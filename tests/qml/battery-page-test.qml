@@ -59,13 +59,13 @@ echo "$*" >>"$HOME/stub-calls"
 
   FloatingWindow {
     implicitWidth: 720
-    implicitHeight: 1500
+    implicitHeight: 2400
     color: Commons.Color.background
 
     Rectangle {
       id: paper
       width: page.width + 56
-      height: 1120
+      height: page.height + 56
       color: Commons.Color.background
 
       // Settings at its narrowest, and wider once it shows the week.
@@ -76,9 +76,11 @@ echo "$*" >>"$HOME/stub-calls"
         x: 28
         y: 28
         width: 495
+        property int lowest: 50
+        property int highest: 99
         sourceComponent: BatteryLifeView {
           width: page.width
-          info: ({ present: true, limit: { kind: "threshold", limit: 85, on: true, start: 75 }, lid: "sleep", powerButton: "menu" })
+          info: ({ present: true, limit: { kind: "threshold", limit: 85, on: true, start: 75, lowest: page.lowest, highest: page.highest }, lid: "sleep", powerButton: "menu" })
           run: (argv, changes) => test.asked = test.asked.concat([{ argv: argv, changes: changes }])
         }
       }
@@ -105,17 +107,20 @@ echo "$*" >>"$HOME/stub-calls"
     running: true
     property int waited: 0
     onTriggered: {
-      const there = page.item && page.item.record.present && page.item.modes.battery
+      const there = page.item && page.item.record.present && page.item.modes.battery && Commons.PowerModes.active !== ""
       if (!there && ++waited < 100) return
       running = false
-      test.picture("today", test.look)
+      test.check(!test.shows("Balanced for now"), "another mode in use is not said at once: one being set is another for a moment")
+      test.picture("today", () => test.shows("Balanced for now"), test.look)
     }
   }
 
   Process { running: true; command: ["mkdir", "-p", "/tmp/nova-shots/battery"] }
 
-  // A picture once the page has come to rest, then what comes next.
-  function picture(name, then) {
+  // A picture once <ready> and the page has come to rest, then what comes next.
+  function picture(name, ready, then) {
+    rest.ready = ready
+    rest.looks = 0
     rest.then = () => paper.grabToImage(image => {
       image.saveToFile("/tmp/nova-shots/battery/" + name + ".png")
       then()
@@ -125,34 +130,50 @@ echo "$*" >>"$HOME/stub-calls"
 
   Timer {
     id: rest
-    interval: 700
+    interval: 50
+    repeat: true
+    property var ready
     property var then
-    onTriggered: then()
+    property string last
+    property int looks
+    onTriggered: {
+      const heights = test.items().map(item => item.height).join()
+      const still = heights === last
+      last = heights
+      if (!(still && ready()) && ++looks < 100) return
+      stop()
+      then()
+    }
   }
 
   function look() {
     check(shows("62%") && shows("3h 12m left"), "the charge, and the time left")
     check(shows("7.2 W  ·  1h 40m since 96%"), "the draw, and since when")
     check(shows("5h 30m") && shows("At your usual 7.1 W"), "how long a full charge lasts")
-    check(shows("2h 30m on battery") && shows("44% of a charge at 7.2 W, 2% of it asleep"), "today in a line")
+    check(shows("2h 30m on battery") && shows("44% of a charge at 7.2 W, 2% while asleep"), "today in a line")
 
     const chart = find(item => item.columns !== undefined && item.peak !== undefined)
     check(chart.columns.length === 24 && chart.words(9).join() === "09:00  ·  82%,57m on battery at 6.1 W", "an hour, read out")
     check(chart.words(8)[1] === "Plugged in" && chart.words(10)[1] === "Asleep or off" && chart.words(3)[0] === "03:00", "what else an hour may be")
     check(chart.activeFocusOnTab && chart.Accessible.name.indexOf("Today: 2h 30m on battery, 44%") === 0, "the chart is a Tab stop, and says what it shows")
 
-    check(shows("firefox") && shows("41%") && shows("Nova") && shows("org.example.Gone"), "what used it")
+    check((shows("Firefox") || shows("firefox")) && shows("41%") && shows("Nova") && shows("org.example.Gone"), "what used it")
     check(shows("74%") && shows("40.5 Wh, 54.7 when new") && shows("144"), "health and cycles")
     check(shows("Hibernates at 3%"), "what it does nearly empty")
 
     const modes = group("performance")
     check(modes.value === "power-saver" && items().filter(item => item.options !== undefined && item.options.length === 3 && item.value === "performance").length === 1,
       "each power source's mode")
+    check(shows("Balanced for now"), "  and another one in use for now")
     modes.changed("balanced")
     check(modes.value === "balanced", "  another shows at once")
 
     const limit = group("85")
     check(limit.options.map(option => option.value).join() === "60,70,80,85,90,100", "a limit KDE set stands among Nova's")
+    page.lowest = page.highest = 80
+    check(limit.options.map(option => option.value).join() === "80,85,100", "  and only those the battery takes are offered")
+    page.lowest = 50
+    page.highest = 99
     limit.changed("80")
     check(JSON.stringify(asked[0].argv) === '["nova-battery-limit","80"]' && asked[0].changes["limit.limit"] === 80, "another limit")
     group("lock").changed("lock")
@@ -161,12 +182,28 @@ echo "$*" >>"$HOME/stub-calls"
     group("week").changed("week")
     const week = find(item => item.columns !== undefined && item.peak !== undefined)
     check(week.columns.length === 7 && week.words(2).join() === "Thursday,Not on battery", "the week, a column a day")
+    check(shows("25h on battery") && shows("60% of a charge a day on battery"), "  the days plugged in all day count for none")
     check(!shows("Nova") && shows("38%"), "  and what used it then")
     page.width = 700
-    picture("week", end)
+    picture("week", () => true, light)
+  }
+
+  function light() {
+    Commons.Color.loadColors('background = "#ffffff"\nforeground = "#1a1a1a"\naccent = "#2f6fde"\n')
+    group("today").changed("today")
+    picture("light", () => shows("Balanced for now"), large)
+  }
+
+  // Text at 200%, on a screen 1280 wide.
+  function large() {
+    page.width = 670
+    Commons.Color.shellValues = Object.assign({}, Commons.Color.shellValues, { "font.base-size": "24" })
+    picture("large", () => true, end)
   }
 
   function end() {
+    const cut = items().filter(item => item.truncated === true).map(item => item.text)
+    check(cut.length === 0, "with text at twice its size nothing is cut off" + (cut.length ? ": " + cut.join(" | ") : ""))
     callsFile.reload()
     check(callsFile.text().indexOf("default battery balanced\n") >= 0, "the mode set is the battery's own")
     console.log("DONE")

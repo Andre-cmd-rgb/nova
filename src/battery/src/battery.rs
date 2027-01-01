@@ -60,6 +60,8 @@ pub struct Battery {
     pub cycles: Vec<i64>,
     /// Where charging starts again and where it stops, in percent.
     pub limit: Option<(i64, i64)>,
+    /// A limit of the firmware's own is on, which says no percentage.
+    pub long_life: bool,
     pub plugged: bool,
 }
 
@@ -72,11 +74,19 @@ fn number(dir: &Path, name: &str) -> Option<i64> {
     text(dir, name)?.parse().ok()
 }
 
+/// The voltage of a battery that counts charge: what it was made for, as
+/// UPower has it. The one now falls as it empties and as the computer works,
+/// and its size would with it.
+const VOLTAGES: [&str; 3] = ["voltage_max_design", "voltage_min_design", "voltage_now"];
+
 /// A figure in µWh or µW: the kernel's own, or for a battery that counts
 /// charge, that by its voltage.
 fn by_voltage(dir: &Path, energy: &str, charge: &str) -> Option<i64> {
     number(dir, energy).or_else(|| {
-        let volts = number(dir, "voltage_now").or_else(|| number(dir, "voltage_min_design"))?;
+        let volts = VOLTAGES
+            .iter()
+            .filter_map(|name| number(dir, name))
+            .find(|volts| *volts > 1_000_000)?;
         Some((number(dir, charge)? as i128 * volts as i128 / 1_000_000) as i64)
     })
 }
@@ -118,21 +128,22 @@ pub fn read(supply: &Path) -> Option<Battery> {
     if full <= 0 {
         return None;
     }
+    let plugged = supplies.iter().any(|dir| {
+        text(dir, "type").is_some_and(|t| t != "Battery")
+            && text(dir, "scope").as_deref() != Some("Device")
+            && number(dir, "online") == Some(1)
+    });
     let any = |word: &str| words.iter().any(|w| w == word);
     let state = if any("Charging") {
         State::Charging
-    } else if any("Discharging") {
+    } else if any("Discharging") || any("Unknown") && !plugged {
+        // Some firmware has no word for a battery nearly empty.
         State::Discharging
     } else if words.iter().all(|w| w == "Full") {
         State::Full
     } else {
         State::Waiting
     };
-    let plugged = supplies.iter().any(|dir| {
-        text(dir, "type").is_some_and(|t| t != "Battery")
-            && text(dir, "scope").as_deref() != Some("Device")
-            && number(dir, "online") == Some(1)
-    });
     // The one of them that fills the most says where charging stops.
     let limit = own
         .iter()
@@ -148,6 +159,10 @@ pub fn read(supply: &Path) -> Option<Battery> {
         })
         .max_by_key(|(_, end)| *end)
         .filter(|(_, end)| (1..100).contains(end));
+    let long_life = own.iter().all(|dir| {
+        let types = text(dir, "charge_types").unwrap_or_default();
+        types.contains("[Long_Life]")
+    });
 
     let gauge = match own[..] {
         [one] => number(one, "capacity"),
@@ -156,7 +171,7 @@ pub fn read(supply: &Path) -> Option<Battery> {
     let mut percent = gauge.unwrap_or((energy * 100 + full / 2) / full);
     // A charger fills a battery and lets it rest until it has lost a few
     // percent: full, to a person, as on the bar (ChargeRule.js).
-    if state == State::Full && plugged && limit.is_none() && percent >= 95 {
+    if state == State::Full && plugged && limit.is_none() && !long_life && percent >= 95 {
         percent = 100;
     }
     Some(Battery {
@@ -172,6 +187,7 @@ pub fn read(supply: &Path) -> Option<Battery> {
             .filter(|n| *n > 0)
             .collect(),
         limit,
+        long_life,
         plugged,
     })
 }
@@ -180,8 +196,11 @@ impl Battery {
     /// Kept from charging by its limit. Firmware says so in three ways: not
     /// charging, full short of full, or charging with nothing flowing in.
     pub fn held(&self) -> bool {
-        let Some((_, end)) = self.limit else {
-            return false;
+        let end = match self.limit {
+            Some((_, end)) => end,
+            // The firmware's own stops between 55 and 80%.
+            None if self.long_life => 55,
+            None => return false,
         };
         self.plugged
             && match self.state {
@@ -270,6 +289,32 @@ pub mod tests {
     }
 
     #[test]
+    fn a_battery_that_counts_charge_keeps_its_size_as_its_voltage_falls() {
+        let root = scratch("battery");
+        let charge = "type=Battery,status=Discharging,charge_now=2000000,charge_full=3572000,current_now=500000,voltage_min_design=15400000";
+        supply(&root, "BAT1", charge);
+        supply(&root, "BAT1", "voltage_now=17200000");
+        let before = read(&root).unwrap();
+        supply(&root, "BAT1", "voltage_now=15100000");
+        assert_eq!(read(&root).unwrap(), before);
+        assert_eq!(before.energy, 30_800_000);
+    }
+
+    #[test]
+    fn a_battery_of_which_nothing_is_known_drains_without_a_charger() {
+        let root = scratch("battery");
+        supply(&root, "AC", "type=Mains,online=0");
+        supply(
+            &root,
+            "BAT0",
+            "type=Battery,status=Unknown,energy_now=1000000,energy_full=40000000,capacity=3",
+        );
+        assert_eq!(read(&root).unwrap().state, State::Discharging);
+        supply(&root, "AC", "online=1");
+        assert_eq!(read(&root).unwrap().state, State::Waiting);
+    }
+
+    #[test]
     fn a_rested_battery_is_full_and_one_at_its_limit_is_held() {
         let root = scratch("battery");
         supply(&root, "AC", "type=Mains,online=1");
@@ -287,5 +332,19 @@ pub mod tests {
         );
         let b = read(&root).unwrap();
         assert_eq!((b.percent, b.limit, b.held()), (80, Some((75, 80)), true));
+    }
+
+    #[test]
+    fn an_ideapads_own_limit_holds_it_too() {
+        let root = scratch("battery");
+        supply(&root, "ADP1", "type=Mains,online=1");
+        supply(
+            &root,
+            "BAT0",
+            "type=Battery,status=Not charging,energy_now=32000000,energy_full=40000000,capacity=80,charge_types=Standard [Long_Life]",
+        );
+        assert!(read(&root).unwrap().held());
+        supply(&root, "BAT0", "charge_types=[Standard] Long_Life");
+        assert!(!read(&root).unwrap().held());
     }
 }
