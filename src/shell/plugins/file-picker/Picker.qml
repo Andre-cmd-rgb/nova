@@ -490,9 +490,9 @@ FloatingWindow {
   component Place: Entry {
     required property var modelData
     width: parent.width
-    text: modelData.label
+    label: modelData.label
     glyph: Model.glyph(modelData.glyph)
-    here: modelData.glyph !== "recent" && modelData.path === win.place
+    lit: modelData.glyph !== "recent" && modelData.path === win.place
     tooltipText: modelData.glyph === "recent" ? Model.tilde(modelData.path, win.home) : ""
     onClicked: win.navigate(modelData.path)
   }
@@ -601,7 +601,7 @@ FloatingWindow {
                 Layout.fillWidth: true
                 Layout.maximumWidth: implicitWidth
                 Layout.minimumWidth: Math.min(implicitWidth, Style.space(32))
-                text: modelData.label
+                label: modelData.label
                 strong: modelData.path === win.folder
                 quiet: !strong
                 onClicked: win.navigate(modelData.path)
@@ -688,11 +688,11 @@ FloatingWindow {
 
             component Heading: Entry {
               required property int field
-              property string label: ""
+              required property string title
               strong: win.sortField === field
               quiet: !strong
-              text: label + (strong ? " " + Model.glyph(win.sortReversed ? "up" : "down") : "")
-              Accessible.name: "Sort by " + label
+              label: title + (strong ? " " + Model.glyph(win.sortReversed ? "up" : "down") : "")
+              Accessible.name: "Sort by " + title
               onClicked: win.sortBy(field)
             }
 
@@ -700,14 +700,14 @@ FloatingWindow {
               Layout.fillWidth: true
               Layout.leftMargin: Style.space(8) + win.iconBox + Style.space(10) - Style.spacing.md
               field: Model.BY_NAME
-              label: "Name"
+              title: "Name"
             }
 
             Heading {
               Layout.preferredWidth: win.sizeWidth
               visible: files.sized
               field: Model.BY_SIZE
-              label: "Size"
+              title: "Size"
               align: Text.AlignRight
             }
 
@@ -715,7 +715,7 @@ FloatingWindow {
               Layout.preferredWidth: win.dateWidth
               visible: files.dated
               field: Model.BY_TIME
-              label: "Modified"
+              title: "Modified"
             }
           }
 
@@ -755,12 +755,12 @@ FloatingWindow {
               Accessible.selected: picked
               Accessible.onPressAction: win.open(index)
 
-              ControlFace {
+              // The border is the keys', whatever is chosen.
+              CursorSurface {
                 anchors.fill: parent
-                readonly property bool keyed: win.at === row.index && (list.activeFocus || findField.activeFocus)
-                radius: Style.cornerRadius
-                fillState: row.picked ? "selected" : keyed ? "focus" : mouse.containsMouse && !row.dim ? "hover-cursor" : ""
-                edgeState: keyed ? "focus" : ""
+                current: row.picked
+                hasCursor: mouse.containsMouse && !row.picked && !row.dim
+                edgeState: win.at === row.index && (list.activeFocus || findField.activeFocus) ? "focus" : ""
               }
 
               MouseArea {

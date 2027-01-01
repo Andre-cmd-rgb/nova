@@ -4,26 +4,24 @@ import qs.Commons as Commons
 import qs.Ui
 
 // A word of the file picker's to click: a place in the sidebar, a part of the
-// path, a column's title. With <here> it is the one in use.
-Pressable {
+// path, a column's title. A button, but for its words, which begin where the
+// words above and below do and are cut short where there is no room. <lit> is
+// the one in use.
+Button {
   id: entry
 
-  property string text: ""
+  property string label: ""
   property string glyph: ""
-  property bool here: false
-  property bool strong: here
+  property bool strong: lit
   property bool quiet: false
   property int align: Text.AlignLeft
 
   tabStop: true
-  fade: Style.motion.quick
-  fillState: _pointer.pressed ? "pressed" : _ringed ? "focus" : _pointer.containsMouse ? "hover-cursor" : here ? "selected" : ""
-  edgeState: _ringed ? "focus" : ""
   implicitWidth: Math.ceil(words.implicitWidth) + words.x + Style.spacing.md
   implicitHeight: Math.max(Style.spacing.controlHeight, words.implicitHeight)
 
   Accessible.role: Accessible.Button
-  Accessible.name: text
+  Accessible.name: label
   Accessible.onPressAction: clicked()
 
   Text {
@@ -35,7 +33,7 @@ Pressable {
     horizontalAlignment: Text.AlignHCenter
     text: entry.glyph
     textFormat: Text.PlainText
-    color: entry.here ? Commons.Color.accent : Commons.Color.foreground
+    color: entry.lit ? Commons.Color.accent : Commons.Color.foreground
     font.family: Style.font.family
     font.pixelSize: Style.font.icon
   }
@@ -46,7 +44,7 @@ Pressable {
     width: entry.width - x - Style.spacing.md
     anchors.verticalCenter: parent.verticalCenter
     horizontalAlignment: entry.align
-    text: entry.text
+    text: entry.label
     textFormat: Text.PlainText
     elide: Text.ElideRight
     maximumLineCount: 1
