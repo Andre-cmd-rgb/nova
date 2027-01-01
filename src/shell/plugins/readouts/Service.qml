@@ -11,7 +11,7 @@ Item {
 
   property var shell: null
 
-  // The tests' and the pictures' (NOVA_PROC, NOVA_SYS) have a made-up tree.
+  // A test's (NOVA_PROC, NOVA_SYS) have a made-up tree.
   property string procRoot: Quickshell.env("NOVA_PROC") || "/proc"
   property string drmRoot: (Quickshell.env("NOVA_SYS") || "/sys") + "/class/drm"
   property int interval: 2000
