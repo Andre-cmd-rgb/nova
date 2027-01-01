@@ -1,0 +1,419 @@
+//! What the record says: the time left, how long a charge lasts, each hour
+//! and day on battery, and what used it.
+
+use std::collections::BTreeMap;
+
+use crate::apps;
+use crate::battery::{Battery, State};
+use crate::clock;
+use crate::record::{Row, Use};
+
+/// Where Nova sleeps or hibernates, in percent: the time left is to there.
+/// The battery service's `actAt` (services/battery) is the same.
+pub const RESERVE: i64 = 3;
+/// How many days the usual draw is taken over.
+pub const USUAL_DAYS: i32 = 14;
+
+/// Two readings on battery, one after the other: the seconds awake between
+/// them, 0 where the computer slept or was off, and the µWh that went.
+fn drains(rows: &[Row]) -> impl Iterator<Item = (&Row, i64, i64)> {
+    rows.windows(2)
+        .filter(|pair| pair.iter().all(|row| row.state == State::Discharging))
+        // Another battery put in, or its gauge set right: no energy went.
+        .filter(|pair| (pair[0].full - pair[1].full).abs() <= pair[0].full / 33)
+        .map(|pair| {
+            let gone = (pair[0].energy - pair[1].energy).max(0);
+            (&pair[1], pair[1].awake, gone)
+        })
+}
+
+/// Watts, from µWh over seconds.
+fn watts(energy: i64, seconds: i64) -> f64 {
+    energy as f64 * 3600.0 / 1e6 / seconds.max(1) as f64
+}
+
+/// The draw or the charge going on, in watts: the last half hour's, what is
+/// five minutes old counting half. None until there is half a minute of it.
+pub fn rate(rows: &[Row], state: State, now: i64) -> Option<f64> {
+    let (mut energy, mut time) = (0.0, 0.0);
+    for pair in rows.windows(2) {
+        let (from, to) = (&pair[0], &pair[1]);
+        if from.state != state || to.state != state || to.awake <= 0 || to.time < now - 1800 {
+            continue;
+        }
+        let seconds = to.awake as f64;
+        let moved = (to.energy - from.energy) as f64;
+        let mut moved = match state {
+            State::Charging => moved.max(0.0),
+            _ => (-moved).max(0.0),
+        };
+        // A gauge that jumps or stands still is setting itself right: then
+        // the power it read says more than the energy it counted.
+        let read = (from.power + to.power) as f64 / 2.0 * seconds / 3600.0;
+        if from.power > 0 && to.power > 0 && (moved > 3.0 * read || 3.0 * moved < read) {
+            moved = read;
+        }
+        let age = (now - (from.time + to.time) / 2).max(0) as f64;
+        let weight = 0.5f64.powf(age / 300.0);
+        energy += weight * moved;
+        time += weight * seconds;
+    }
+    (time >= 30.0 && energy > 0.0).then(|| energy / time * 3600.0 / 1e6)
+}
+
+/// The draw of all the time awake on battery, in watts, once there is ten
+/// minutes of it.
+pub fn usual(rows: &[Row]) -> Option<f64> {
+    let (time, energy) = drains(rows)
+        .filter(|(_, awake, _)| *awake > 0)
+        .fold((0, 0), |(t, e), (_, awake, gone)| (t + awake, e + gone));
+    (time >= 600 && energy > 0).then(|| watts(energy, time))
+}
+
+/// Seconds to move so much energy at so many watts.
+fn seconds(energy: i64, watts: f64) -> i64 {
+    (energy.max(0) as f64 / 1e6 / watts * 3600.0) as i64
+}
+
+/// Right now.
+pub struct Now {
+    pub watts: f64,
+    /// Until Nova sleeps or hibernates, while the battery drains.
+    pub left: Option<i64>,
+    /// Until it is full, or at its limit, while it charges.
+    pub to_full: Option<i64>,
+}
+
+pub fn now(battery: &Battery, rows: &[Row], usual: Option<f64>, now: i64) -> Now {
+    let read = battery.power as f64 / 1e6;
+    let measured = rate(rows, battery.state, now);
+    match battery.state {
+        State::Discharging => {
+            let watts = measured.or(usual).unwrap_or(read);
+            let energy = battery.energy - battery.full * RESERVE / 100;
+            let left = (watts > 0.0 && energy > 0).then(|| seconds(energy, watts));
+            Now {
+                watts,
+                left,
+                to_full: None,
+            }
+        }
+        State::Charging if !battery.held() => {
+            let watts = measured.unwrap_or(read);
+            let top = battery.full * battery.limit.map_or(100, |(_, end)| end) / 100;
+            let to_go = top - battery.energy;
+            let to_full = (watts > 0.0 && to_go > 0).then(|| seconds(to_go, watts));
+            Now {
+                watts,
+                left: None,
+                to_full,
+            }
+        }
+        _ => Now {
+            watts: read,
+            left: None,
+            to_full: None,
+        },
+    }
+}
+
+/// How long a full charge lasts at so many watts.
+pub fn full_charge(full: i64, watts: f64) -> i64 {
+    seconds(full * (100 - RESERVE) / 100, watts)
+}
+
+/// The stretch on battery going on.
+pub struct Stretch {
+    pub start: i64,
+    pub percent: i64,
+    pub awake: i64,
+}
+
+pub fn stretch(rows: &[Row]) -> Option<Stretch> {
+    let mut first = rows.last().filter(|r| r.state == State::Discharging)?;
+    let mut awake = 0;
+    for pair in rows.windows(2).rev() {
+        // More charge than before: it was plugged in while nobody looked.
+        let charged = pair[1].energy > pair[0].energy + pair[0].full / 100;
+        if pair[0].state != State::Discharging || charged {
+            break;
+        }
+        awake += pair[1].awake;
+        first = &pair[0];
+    }
+    Some(Stretch {
+        start: first.time,
+        percent: first.percent,
+        awake,
+    })
+}
+
+/// Time on battery: seconds awake, and the percent of a full charge that
+/// went in them and while asleep.
+#[derive(Clone, Default)]
+pub struct Spell {
+    pub awake: i64,
+    energy: i64,
+    asleep: i64,
+    full: i64,
+}
+
+impl Spell {
+    fn add(&mut self, row: &Row, awake: i64, gone: i64) {
+        self.full = row.full;
+        if awake > 0 {
+            self.awake += awake;
+            self.energy += gone;
+        } else {
+            self.asleep += gone;
+        }
+    }
+
+    pub fn watts(&self) -> f64 {
+        watts(self.energy, self.awake)
+    }
+
+    pub fn used(&self) -> f64 {
+        (self.energy + self.asleep) as f64 * 100.0 / self.full.max(1) as f64
+    }
+
+    pub fn asleep(&self) -> f64 {
+        self.asleep as f64 * 100.0 / self.full.max(1) as f64
+    }
+}
+
+/// An hour of today: the charge at its end, whether a charger was in, and
+/// whether the computer was on at all.
+pub struct Hour {
+    pub percent: i64,
+    pub plugged: bool,
+    pub on: bool,
+    pub spell: Spell,
+}
+
+/// Today's hours up to this one; none before the first reading.
+pub fn hours(rows: &[Row], now: i64) -> Vec<Option<Hour>> {
+    let today = clock::date(now);
+    let mut spells = vec![Spell::default(); 24];
+    for (row, awake, gone) in drains(rows) {
+        if clock::date(row.time) == today {
+            spells[clock::hour(row.time)].add(row, awake, gone);
+        }
+    }
+    let mut last = rows
+        .iter()
+        .rev()
+        .find(|row| clock::date(row.time) < today)
+        .cloned();
+    let of_today: Vec<&Row> = rows
+        .iter()
+        .filter(|row| clock::date(row.time) == today)
+        .collect();
+    (0..=clock::hour(now))
+        .zip(spells)
+        .map(|(hour, spell)| {
+            let newest = of_today.iter().rev().find(|r| clock::hour(r.time) == hour);
+            if let Some(newest) = newest {
+                last = Some((*newest).clone());
+            }
+            last.as_ref().map(|row| Hour {
+                percent: row.percent,
+                plugged: row.state != State::Discharging,
+                on: newest.is_some(),
+                spell,
+            })
+        })
+        .collect()
+}
+
+pub fn days(rows: &[Row], dates: &[String]) -> Vec<Spell> {
+    let mut spells = vec![Spell::default(); dates.len()];
+    for (row, awake, gone) in drains(rows) {
+        let date = clock::date(row.time);
+        if let Some(day) = dates.iter().position(|d| *d == date) {
+            spells[day].add(row, awake, gone);
+        }
+    }
+    spells
+}
+
+/// The apps that used the processor most on <dates>, each with its share of
+/// all it did, in percent; those of one percent or more, eight at most.
+pub fn top_apps(used: &Use, dates: &[String]) -> Vec<(String, i64)> {
+    let mut times: BTreeMap<&str, i64> = BTreeMap::new();
+    for ((date, _, id), time) in used {
+        if dates.contains(date) {
+            *times.entry(id).or_default() += time;
+        }
+    }
+    let all = times.remove(apps::ALL).unwrap_or(0).max(1);
+    let mut shares: Vec<(String, i64)> = times
+        .into_iter()
+        .map(|(id, time)| (id.to_string(), ((time * 100 + all / 2) / all).min(100)))
+        .filter(|(_, share)| *share > 0)
+        .collect();
+    shares.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    shares.truncate(8);
+    shares
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2026-12-03 at noon in UTC, whatever the test's zone makes of it.
+    const NOON: i64 = 1_796_299_200;
+    const FULL: i64 = 40_000_000;
+
+    fn row(time: i64, state: State, energy: i64, awake: i64) -> Row {
+        Row {
+            time,
+            state,
+            percent: energy * 100 / FULL,
+            energy,
+            full: FULL,
+            power: 0,
+            awake,
+        }
+    }
+
+    /// On battery at <watts> from <energy> µWh, a reading a minute.
+    fn drain(from: i64, minutes: i64, energy: i64, watts: f64) -> Vec<Row> {
+        let step = (watts * 1e6 / 60.0) as i64;
+        (0..=minutes)
+            .map(|m| {
+                let awake = if m == 0 { 0 } else { 60 };
+                row(from + m * 60, State::Discharging, energy - m * step, awake)
+            })
+            .collect()
+    }
+
+    fn battery(state: State, energy: i64, power: i64) -> Battery {
+        Battery {
+            state,
+            percent: energy * 100 / FULL,
+            energy,
+            full: FULL,
+            design: FULL,
+            power,
+            cycles: vec![],
+            limit: None,
+            plugged: state != State::Discharging,
+        }
+    }
+
+    #[test]
+    fn the_time_left_is_to_where_nova_sleeps_at_the_measured_draw() {
+        let rows = drain(NOON, 30, 30_000_000, 8.0);
+        let last = rows.last().unwrap();
+        // The gauge's 20 W of this second does not count.
+        let now = now(
+            &battery(State::Discharging, last.energy, 20_000_000),
+            &rows,
+            None,
+            last.time,
+        );
+        assert!((now.watts - 8.0).abs() < 0.01, "{}", now.watts);
+        let energy = last.energy - FULL * RESERVE / 100;
+        assert_eq!(now.left.unwrap() / 60, energy * 60 / 8_000_000);
+    }
+
+    #[test]
+    fn the_draw_follows_a_change_within_minutes() {
+        let mut rows = drain(NOON, 30, 30_000_000, 5.0);
+        let (time, energy) = (rows[30].time, rows[30].energy);
+        rows.extend_from_slice(&drain(time, 10, energy, 20.0)[1..]);
+        let rate = rate(&rows, State::Discharging, time + 600).unwrap();
+        assert!((15.0..18.0).contains(&rate), "{rate}");
+    }
+
+    #[test]
+    fn a_gauge_that_jumps_goes_by_the_power_it_read() {
+        let mut rows = drain(NOON, 10, 30_000_000, 6.0);
+        for (i, row) in rows.iter_mut().enumerate() {
+            row.power = 6_000_000;
+            if i > 5 {
+                row.energy -= 5_000_000;
+            }
+        }
+        let rate = rate(&rows, State::Discharging, NOON + 600).unwrap();
+        assert!((rate - 6.0).abs() < 0.1, "{rate}");
+    }
+
+    #[test]
+    fn sleep_is_no_time_on_battery_and_its_drain_is_told_apart() {
+        let mut rows = drain(NOON, 60, 30_000_000, 6.0);
+        let (time, energy) = (rows[60].time, rows[60].energy);
+        rows.extend(drain(time + 3600, 60, energy - 400_000, 6.0));
+        assert!((usual(&rows).unwrap() - 6.0).abs() < 0.01);
+        let dates = clock::dates(time, 2);
+        let spell = &days(&rows, &dates)[1];
+        assert_eq!(spell.awake, 7200);
+        assert!((spell.used() - 31.0).abs() < 0.01, "{}", spell.used());
+        assert!((spell.asleep() - 1.0).abs() < 0.01);
+        let stretch = stretch(&rows).unwrap();
+        assert_eq!((stretch.start, stretch.percent), (NOON, 75));
+        assert_eq!(stretch.awake, 7200);
+    }
+
+    #[test]
+    fn a_charge_in_between_begins_a_new_stretch() {
+        let mut rows = drain(NOON, 10, 20_000_000, 6.0);
+        rows.extend(drain(NOON + 7200, 10, 38_000_000, 6.0));
+        assert_eq!(stretch(&rows).unwrap().percent, 95);
+        rows.push(row(NOON + 9000, State::Charging, 37_000_000, 60));
+        assert!(stretch(&rows).is_none());
+    }
+
+    #[test]
+    fn another_battery_put_in_used_no_energy() {
+        let mut rows = drain(NOON, 20, 30_000_000, 6.0);
+        let mut other = drain(NOON + 1260, 20, 10_000_000, 6.0);
+        for row in &mut other {
+            row.full = 20_000_000;
+        }
+        other[0].awake = 60;
+        rows.extend(other);
+        assert!((usual(&rows).unwrap() - 6.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn charging_counts_to_the_limit() {
+        let rows: Vec<Row> = (0..=10)
+            .map(|m| row(NOON + m * 60, State::Charging, 20_000_000 + m * 500_000, 60))
+            .collect();
+        let mut battery = battery(State::Charging, 25_000_000, 0);
+        let to_full = |b: &Battery| now(b, &rows, None, NOON + 600).to_full.unwrap() / 60;
+        assert_eq!(to_full(&battery), 30);
+        battery.limit = Some((75, 80));
+        assert_eq!(to_full(&battery), 14);
+    }
+
+    #[test]
+    fn an_hour_keeps_the_charge_it_ended_on_and_one_asleep_the_one_before() {
+        let rows = drain(NOON, 90, 30_000_000, 6.0);
+        let first = clock::hour(NOON);
+        // Three hours on, unless the test's zone has midnight in between.
+        if first > 20 {
+            return;
+        }
+        let hours = hours(&rows, NOON + 3 * 3600);
+        assert_eq!(hours.len(), first + 4);
+        assert!(hours[..first].iter().all(Option::is_none));
+        let at = |h: usize| hours[first + h].as_ref().unwrap();
+        assert_eq!((at(1).percent, at(1).on), (rows[90].percent, true));
+        assert_eq!((at(2).percent, at(2).on), (rows[90].percent, false));
+    }
+
+    #[test]
+    fn apps_are_shares_of_all_that_ran() {
+        let day = "2026-12-03".to_string();
+        let used: Use = [(9, apps::ALL, 1000), (9, "firefox", 300), (10, "firefox", 200)]
+            .into_iter()
+            .chain([(9, "foot", 4), (10, apps::ALL, 1000), (10, "zed", 250)])
+            .map(|(hour, id, time)| ((day.clone(), hour, id.to_string()), time))
+            .collect();
+        let shares = top_apps(&used, &[day]);
+        assert_eq!(shares, [("firefox".into(), 25), ("zed".into(), 13)]);
+    }
+}
