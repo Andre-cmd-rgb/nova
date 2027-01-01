@@ -25,6 +25,8 @@ Column {
   component ScreenOff: ButtonGroup {
     required property string key
     required property string side
+    // Two rows have the same words.
+    name: "Turn off the screen after" + (root.battery ? side === "battery" ? ", on battery" : ", plugged in" : "")
     readonly property int seconds: IdleTimes.seconds(root.info[key], key)
     options: IdleTimes.choices([1, 2, 5, 10], seconds)
     value: IdleTimes.chosen(seconds)
