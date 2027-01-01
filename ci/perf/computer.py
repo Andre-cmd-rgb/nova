@@ -2,6 +2,7 @@
 real Hyprland on a display the kernel makes up (vkms) and a keyboard it makes
 up too (uinput). The runner has no GPU, so Mesa draws on the processor.
 """
+import atexit
 import fcntl
 import json
 import os
@@ -94,6 +95,7 @@ class Computer:
         self.keyboard = Keyboard(self.name)
         log = open(f"/tmp/perf-{self.name}.log", "w")
         boot = subprocess.Popen([here / "boot", self.name, display(self.name), self.keyboard.node], stdout=log, stderr=log)
+        atexit.register(boot.kill)
         self.started = time.monotonic()
         for _ in range(100):
             children = pathlib.Path(f"/proc/{boot.pid}/task/{boot.pid}/children").read_text().split()
@@ -302,6 +304,7 @@ class Computer:
     def save(self, out):
         """What a failure leaves to look at."""
         (out / f"{self.name}-journal.txt").write_text(self.root("journalctl", "--no-pager", "-o", "short-monotonic", check=False))
+        (out / f"{self.name}-devices.txt").write_text(self.user("hyprctl devices; hyprctl configerrors", check=False))
         (out / f"{self.name}-events.txt").write_text("".join(f"{moment - self.started:.3f} {event}\n" for moment, event in self.events))
         try:
             self.shot(out / f"{self.name}.png")

@@ -31,7 +31,7 @@ class Trace:
             (self.dir / "events" / event / "enable").write_text("1")
 
     def start(self):
-        threads = [name.name for pid, _, _ in self.computer.processes() for name in pathlib.Path(f"/proc/{pid}/task").glob("*")]
+        threads = [str(thread) for thread in self.computer.names()]
         for i in range(0, len(threads), 200):
             with open(self.dir / "set_event_pid", "w" if i == 0 else "a") as file:
                 file.write(" ".join(threads[i:i + 200]))
