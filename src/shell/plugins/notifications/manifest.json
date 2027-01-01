@@ -14,6 +14,6 @@
   "barWidget": {
     "switchable": true,
     "defaultSection": "right",
-    "description": "A bell that opens the list of notifications."
+    "description": "A bell that opens the list of notifications, there while the list has any."
   }
 }

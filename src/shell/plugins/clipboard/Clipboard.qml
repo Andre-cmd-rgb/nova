@@ -164,7 +164,7 @@ Item {
     opened: clipboard.opened
     query: clipboard.query
     placeholder: "Search the clipboard"
-    cardWidth: bare ? look.width : Style.space(880)
+    cardWidth: bare ? look.wide : Style.space(880)
     // Eight rows, and a peek at the ninth.
     contentHeight: bare ? Style.space(140) : look.rowHeight * 8 + look.rowGap * 7 + (history.entries.length > 8 ? look.rowGap + look.peek : 0)
     empty: rows.count === 0

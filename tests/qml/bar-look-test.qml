@@ -101,7 +101,7 @@ ShellRoot {
       registry: null,
       serviceFor: id => ({
         "nova.indicators": test.recorder, "nova.system-update": test.updates, "nova.keyboard-layout": test.keyboard,
-        "nova.nightlight": { enabled: false }, "nova.notifications": { doNotDisturb: true }, "nova.idle": { caffeine: false }
+        "nova.nightlight": { enabled: false }, "nova.notifications": { doNotDisturb: true, waiting: true }, "nova.idle": { caffeine: false }
       })[id] ?? null
     })
     widgets: ({

@@ -50,6 +50,9 @@ Item {
   property string chosenId: ""
   property var toggleStates: []
   property bool leaving: false
+  readonly property bool up: ask !== null && !leaving
+  onUpChanged: Asking.cards += up ? 1 : -1
+  Component.onDestruction: if (up) Asking.cards -= 1
   property bool capsLock: false
   property int shake: 0
 

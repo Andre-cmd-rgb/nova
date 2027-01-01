@@ -20,6 +20,7 @@ function purpose(message) {
   }
   const other = /^Authentication is (?:needed|required) to (?!run [`'"])(.+?)\.?$/i.exec(said)
   if (other) return "To " + other[1] + "."
+  if (said === "Privileges are required to enroll or delete fingerprints.") return "To add or remove a fingerprint."
   if (said === "Authentication is needed to run `/usr/bin/systemctl enable --now cups.socket' as the super user")
     return "Turn printing on."
   return said.replace(/^Authentication is (?:needed|required) to run [`']([^`'“”]+)[`'] as the super user\.?$/i,

@@ -122,9 +122,9 @@ ShellRoot {
     service = maker.createObject(stage)
     steps = [
       ["a notification comes up, and counts as not seen", () => one = send("one", { actions: [{ identifier: "default", text: "", invoke: () => one.end("opened") }] }),
-        () => up() === "one" && service.unread === 1 && one.tracked],
+        () => up() === "one" && service.unread === 1 && !service.waiting && one.tracked],
       ["a second from the app is on top of its pile", () => two = send("two", {}), () => up() === "two one" && service.windows.every(window => window.visible)],
-      ["its time up, it goes to the list, its sender none the wiser", () => runOut("one"), () => up() === "two" && said(service.rows) === "two one" && one.told === ""],
+      ["its time up, it goes to the list, its sender none the wiser", () => runOut("one"), () => up() === "two" && said(service.rows) === "two one" && service.waiting && one.told === ""],
       ["under the pointer, none leaves", () => {
         pointAt(service.windows[0].width - 100, service.windows[0].top + 20)
         service.ends[row("two").key].at = Date.now() + 20
@@ -135,7 +135,7 @@ ShellRoot {
         moment = service.ends[row("two").key].at
       }, () => up() === "" && Date.now() >= moment],
       ["a click in the list still opens it", () => service.invoke(row("one").key), () => one.told === "opened" && said(service.rows) === "two"],
-      ["closed by its sender, it is gone", () => two.closed(3), () => service.rows.length === 0 && service.unread === 0],
+      ["closed by its sender, it is gone", () => two.closed(3), () => service.rows.length === 0 && service.unread === 0 && !service.waiting],
 
       ["dismissed, it is in the list and seen", () => {
         one = send("one", {})

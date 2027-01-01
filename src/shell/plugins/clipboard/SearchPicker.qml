@@ -20,7 +20,7 @@ PanelWindow {
   property string query: ""
   property string placeholder: ""
   // The card's width, and the room under the search, where the screen has it.
-  property int cardWidth: look.width
+  property int cardWidth: look.wide
   property int contentHeight: 0
   property bool empty: false
   property string emptyGlyph: ""

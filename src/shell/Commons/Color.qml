@@ -46,6 +46,11 @@ QtObject {
     return foreground
   }
 
+  // The accent for the words under the cursor. A grey one is fainter than the
+  // words beside them, which would look like the one that is switched off: the
+  // text's own colour, then.
+  readonly property color accentInk: accent.hsvSaturation < 0.15 && Util.contrast(accent, background) < Util.contrast(foreground, background) ? foreground : accent
+
   // Text in <ink> on <behind>, quieter: <alpha> of the way from <behind> to
   // <ink>, or as much more as it takes to read.
   function quieter(ink, behind, alpha) {
@@ -191,7 +196,7 @@ QtObject {
     property color border: colors.paint("menu", "border", colors.accent, 1.0)
     property color scrim: colors.paint("menu", "scrim", colors.background, 0.5)
     property color selectedBackground: colors.paint("menu", "selected-background", colors.foreground, 0.08)
-    property color selectedText: colors.ink("menu", "selected-text", colors.accent)
+    property color selectedText: colors.ink("menu", "selected-text", colors.accentInk)
     property color selectedBorder: colors.paint("menu", "selected-border", colors.foreground, 0.0)
   }
 
