@@ -223,7 +223,9 @@ Column {
         const awake = spells.reduce((sum, spell) => sum + (spell.awake || 0), 0)
         if (awake <= 0) return ["Not on battery", root.weekly ? "In the last 7 days" : "Today"]
         const used = spells.reduce((sum, spell) => sum + spell.used, 0)
-        return [root.duration(awake) + " on battery", root.weekly ? root.percent(used / 7) + " of a charge a day" : root.charge(root.spell)]
+        // Not of all seven: Nova may be new here.
+        const unplugged = spells.filter(spell => spell.awake > 0).length
+        return [root.duration(awake) + " on battery", root.weekly ? root.percent(used / unplugged) + " of a charge a day on battery" : root.charge(root.spell)]
       }
 
       function when(index) {

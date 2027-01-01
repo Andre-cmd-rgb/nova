@@ -169,6 +169,7 @@ echo "$*" >>"$HOME/stub-calls"
     group("week").changed("week")
     const week = find(item => item.columns !== undefined && item.peak !== undefined)
     check(week.columns.length === 7 && week.words(2).join() === "Thursday,Not on battery", "the week, a column a day")
+    check(shows("25h on battery") && shows("60% of a charge a day on battery"), "  the days plugged in all day count for none")
     check(!shows("Nova") && shows("38%"), "  and what used it then")
     page.width = 700
     picture("week", end)
