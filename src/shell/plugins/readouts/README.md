@@ -2,7 +2,7 @@
 
 `nova.cpu`, `nova.graphics` and `nova.memory`: a glyph and a percentage on the
 bar, for how busy the processor and the graphics card are and how much memory
-is in use. Each is off until it is switched on, in Settings → Menu Bar or
+is in use. Each is off until it is switched on, in Settings → Bar or
 with `nova bar put nova.cpu`; a click opens `btop`, Nova's system monitor, in
 a terminal (or goes to its window).
 

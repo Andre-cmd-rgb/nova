@@ -46,12 +46,23 @@ This is the contract. Every part follows it, and a change that cannot says why h
 
 Nova's look is the one it has: dark, flat, thin bar, JetBrains Mono and Inter, round corners, one accent, drawn from the wallpaper when the theme is adaptive. What "perfect" means here:
 
-- Everything lines up to the 4 px grid, at scales 1, 1.25, 1.5, 1.6 and 2. Icons are optically centred. Text is never cut off without an ellipsis, and never overlaps at 200% text size.
+- Everything lines up to the 4 px grid, at scales 1, 1.25, 1.5, 1.6 and 2. Icons are optically centered. Text is never cut off without an ellipsis, and never overlaps at 200% text size.
 - One way to do each thing: the same row, the same switch, the same spacing everywhere. If two screens differ, one is wrong.
-- Motion explains: things grow from where they were opened and leave faster than they came (about 200 ms in, 130 ms out). Nothing bounces, nothing blocks a key press, and everything honours reduced motion.
+- Motion explains: things grow from where they were opened and leave faster than they came (about 200 ms in, 130 ms out). Nothing bounces, nothing blocks a key press, and everything honors reduced motion.
 - No text that says all is well. Empty places say what to do, in a few words.
 - Every control works by keyboard, shows its focus, and has a name for a screen reader.
 - Windows tile. Super+T floats one. There are no title bars, no dock and no window buttons.
+
+## The words
+
+Every text a person reads sounds as if one person wrote it. `tests/unit/tools/words.py` checks what a program can:
+
+- Sentence case, everywhere: "Lock screen", "Add printer…". Names keep their capitals: Nova, App Center, Do Not Disturb, Caffeine, Quick Look, Wi-Fi, Bluetooth.
+- Short and plain, the thing to do first. A failure says what to do next: "The looks could not be read. Choose one in Settings later." No blame, no jargon, no "please", no "successfully".
+- One name for one thing: the bar, a display (the screen is what it shows), sound, the wallpaper, an app, a folder, space on the disk, a user name. Lock, sleep, restart, shut down, log out; sign in is for accounts. Join a Wi-Fi network, connect a device.
+- American spelling, no contractions, a straight ' and curly “quotes”.
+- Keys are written Super+Shift+R, figures 10%, 8.4 W and 1.2 GB. A command is written as it is typed: `nova battery`.
+- All of it is in English, the names of days and months too, in the order the region writes them (`ClockFormat.dayOf()`), and a time has the hours of the bar's clock (`ClockFormat.timeOf()`).
 
 ## Code
 

@@ -31,7 +31,7 @@ build collects them into `index.json` and refuses a wrong one
 | `enabledByDefault: false` | off until `shell.json` names it, in the bar or in `plugins` |
 | `alwaysOn: true` | no off |
 | `barWidget.defaultSection` | where the widget goes when switched on, if Nova's default layout does not have it; else the center |
-| `barWidget.switchable: true` | Settings → Menu Bar has a switch for the widget; any other widget is always on the bar |
+| `barWidget.switchable: true` | Settings → Bar has a switch for the widget; any other widget is always on the bar |
 
 Settings lists a widget by `barWidget.displayName` (else `name`) and
 `barWidget.description` (else `description`).
@@ -144,7 +144,7 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Network | `nova.network` | widget `panels/network/Panel.qml` | the network link, and its panel |
 | Power | `nova.power` | widget `panels/power/Panel.qml` | the battery's charge, and its panel |
 | Weather | `nova.weather` | service `panels/weather/Forecast.qml`, widget `panels/weather/BarWidget.qml` | the weather, and the forecast's card |
-| Polkit Agent | `nova.polkit` | service `polkit/PolkitAgent.qml` | the password card when an app needs root (below) |
+| Password card | `nova.polkit` | service `polkit/PolkitAgent.qml` | the password card when an app needs root (below) |
 | Prompts | `nova.prompts` | service `prompts/Prompts.qml` | the card nova-sessiond asks on: an encrypted drive's passphrase, a Bluetooth pairing's code, a network's password (below) |
 | [Readouts](readouts/README.md) | `nova.readouts`, `nova.cpu`, `nova.graphics`, `nova.memory` | service `readouts/Service.qml`, widgets `readouts/Cpu.qml`, `Graphics.qml`, `Memory.qml` | how busy the processor and graphics card are and how much memory is in use, on the bar (off until switched on) |
 | Battery | `nova.battery` | service `services/battery/Service.qml` | the low-battery warning, the power mode, and the record of how long the battery lasts (`nova battery`), which `settings/BatteryLifeView.qml` shows |

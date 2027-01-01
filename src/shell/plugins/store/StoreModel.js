@@ -10,7 +10,7 @@ var pages = [
   { id: "play", label: "Play", icon: "󰊗" },
   { id: "develop", label: "Develop", icon: "󰅩" },
   { id: "internet", label: "Internet", icon: "󰖟" },
-  { id: "media", label: "Music & Video", icon: "󰝚" },
+  { id: "media", label: "Music & video", icon: "󰝚" },
   { id: "learn", label: "Learn", icon: "󰑴" },
   { id: "utilities", label: "Utilities", icon: "󰒓" },
   { id: "installed", label: "Installed", icon: "󰄬", group: true },
