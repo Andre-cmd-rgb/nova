@@ -26,6 +26,8 @@ teardown() { teardown_scratch; }
     icon: "Not Shown"
     password.failure = "Too Many Tries"
     {"label": "The accent", "aliases": ["highlight colour"]}
+    text: "Welcome to Nova 2"
+    text: "Nova 2.1.0 is ready"
 QML
   run python3 "$BATS_TEST_DIRNAME/words.py" "$SCRATCH/View.qml"
   [ "$status" -eq 1 ]
@@ -34,7 +36,8 @@ QML
 3: contraction
 4: word
 5: word
-9: capitals" ]
+9: capitals
+11: word" ]
   printf '%s\n' "folder=\$(nova-file-picker --title 'Add a Folder' --directory)" >"$SCRATCH/folders.sh"
   run python3 "$BATS_TEST_DIRNAME/words.py" "$SCRATCH/folders.sh"
   [ "$status" -eq 1 ]
