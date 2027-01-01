@@ -48,14 +48,17 @@ class Trial:
         """Counts to <most>, or as far as it gets in <seconds>, and says how
         far, and the shell's memory along the way: what leaks keeps rising."""
         began, along = time.monotonic(), []
+
+        def far(words):
+            self.note(words + (f"; the shell's memory along the way: {', '.join(along)} MB" if along else ""))
         for done in range(most):
             if most >= 40 and done % (most // 4) == 0:
                 along.append(f"{nova.pss(self.desk.shell()):.0f}")
             if time.monotonic() - began > seconds:
-                self.note(f"{done} of {most} rounds in {seconds} s")
+                far(f"{done} of {most} rounds in {seconds} s")
                 return
             yield done
-        self.note(f"{most} rounds in {time.monotonic() - began:.0f} s" + (f"; the shell's memory along the way: {', '.join(along)} MB" if along else ""))
+        far(f"{most} rounds in {time.monotonic() - began:.0f} s")
 
     def picture(self, desk, name):
         self.pictures += 1

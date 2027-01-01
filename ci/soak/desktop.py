@@ -98,6 +98,12 @@ def pss(pid):
     return int(found[1]) / 1024 if found else 0
 
 
+def ticks(pid):
+    """The processor time a process has used, in hundredths of a second."""
+    fields = read(f"/proc/{pid}/stat").rpartition(")")[2].split()
+    return int(fields[11]) + int(fields[12]) if len(fields) > 12 else 0
+
+
 def gdb(*args):
     return run("gdb", "-batch", "-nx", *args, timeout=90, env={**os.environ, "DEBUGINFOD_URLS": ""}).stdout
 
@@ -340,13 +346,8 @@ class Desktop:
 
     @staticmethod
     def work():
-        """The processor time the person's processes have used, in ticks."""
-        total = 0
-        for pid in processes():
-            fields = read(f"/proc/{pid}/stat").rpartition(")")[2].split()
-            if len(fields) > 12:
-                total += int(fields[11]) + int(fields[12])
-        return total
+        """The processor time the person's processes have used."""
+        return sum(map(ticks, processes()))
 
     def type(self, text, enter=True):
         for key in [*text, *(["Return"] if enter else [])]:

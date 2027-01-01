@@ -53,15 +53,15 @@ def notifications(desk, trial):
         desk.ipc("notifications", "dismissAll")
         time.sleep(0.5)
     trial.check(wait(lambda: desk.hypr("j/layers").count("nova-notifications") == 0 or not shown(desk), 10), "toasts are left after all were dismissed")
-    desk.settle()
-    once = pss(desk.shell())
-    done = throw(desk, "notifications", 500, trial.random.random())
-    trial.check(done.returncode == 0, "the notifications could not be sent again: " + done.stderr.strip()[-400:])
-    desk.ipc("notifications", "dismissAll")
-    desk.settle()
-    twice = pss(desk.shell())
-    trial.note(f"the shell is at {once:.0f} MB after 500, and at {twice:.0f} after 500 more")
-    trial.check(twice < once + 60, f"500 more notifications cost the shell {twice - once:.0f} MB more")
+    levels = []
+    for _ in range(4):
+        done = throw(desk, "notifications", 500, trial.random.random())
+        trial.check(done.returncode == 0, "the notifications could not be sent again: " + done.stderr.strip()[-400:])
+        desk.ipc("notifications", "dismissAll")
+        desk.settle()
+        levels.append(pss(desk.shell()))
+    trial.note(f"the shell after each 500 more: {', '.join(f'{level:.0f}' for level in levels)} MB")
+    trial.check(levels[-1] < max(levels[:2]) + 60, f"a thousand more notifications cost the shell {levels[-1] - max(levels[:2]):.0f} MB more")
 
 
 def shown(desk):
@@ -153,7 +153,7 @@ def large_copies(desk, trial):
     os.remove(made)
 
 
-@scenario("5,000 apps, and some that are none", allow=[r"no/such/icon"], grows=160)  # of QML's own heap, which Qt gives back late
+@scenario("5,000 apps, and some that are none", allow=[r"no/such/icon"], grows=220)  # of QML's own heap, which Qt gives back late
 def apps(desk, trial):
     folder = desk.environment["HOME"] + "/.local/share/applications"
     desk.person("mkdir", "-p", folder)

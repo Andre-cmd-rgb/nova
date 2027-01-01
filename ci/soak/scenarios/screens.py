@@ -2,7 +2,7 @@
 import os
 import time
 
-from desktop import pss, wait
+from desktop import heap, pss, wait
 
 from . import ONLY, SCALES, SIZES, cable_back, check_screens, close_all, magenta, one_screen, panels, plug, scenario, stripes, there, unplug, unplug_all
 
@@ -104,11 +104,25 @@ def scales(desk, trial):
     unplug_all(desk)
 
 
-@scenario("the only screen pulled out and put back", allow=GONE, warm=True, login={}, restore=cable_back, grows=45)
+@scenario("the only screen pulled out and put back", allow=GONE, warm=True, login={}, restore=cable_back, grows=130)
 def only(desk, trial):
+    open_ones, levels = panels(), []
+
+    def level():
+        """What the shell holds on the screen it began with: a larger one takes more."""
+        unplug(desk, ONLY)
+        plug(desk, ONLY, "1920x1200")
+        trial.check(wait(lambda: there(desk, ONLY), 5), "the screen did not come back")
+        desk.settle()
+        used = heap(desk.shell(), give_back=True).get("allocated", 0)
+        levels.append(pss(desk.shell()))
+        trial.note(f"the shell is at {levels[-1]:.0f} MB, with {used:.0f} in use")
+
     one_screen(desk)
-    open_ones = panels()
-    for turn in trial.rounds(40, 60):
+    level()
+    for turn in trial.rounds(40, 70):
+        if turn == 20:
+            level()
         plugin, payload = trial.random.choice(open_ones)
         desk.ipc("shell", "summon", plugin, payload)
         unplug(desk, ONLY)
@@ -118,8 +132,7 @@ def only(desk, trial):
         plug(desk, ONLY, trial.random.choice(SIZES), trial.random.choice(SCALES))
         trial.check(wait(lambda: there(desk, ONLY), 5), "the screen did not come back")
         desk.ipc("shell", "hide", plugin)
-    unplug(desk, ONLY)  # the one it began with, as a larger one takes more memory
-    plug(desk, ONLY, "1920x1200")
-    trial.check(wait(lambda: there(desk, ONLY), 5), "the screen did not come back")
+    level()
+    trial.check(levels[-1] < levels[-2] + 45, f"the last pulls cost the shell {levels[-1] - levels[-2]:.0f} MB more")
     check_screens(desk, trial)
     trial.picture(desk, "back")

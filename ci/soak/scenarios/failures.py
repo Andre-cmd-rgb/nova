@@ -5,7 +5,7 @@ import signal
 import subprocess
 import time
 
-from desktop import CORES, PASSWORD, PERSON, crash, processes, read, run, wait
+from desktop import CORES, PASSWORD, PERSON, crash, processes, read, run, ticks, wait
 from services import SERVICES, Service
 
 from . import close_all, scenario
@@ -276,6 +276,19 @@ def clock(desk, trial):
         run("timedatectl", "set-timezone", name)
 
     try:
+        # The hour that comes twice as summer time ends, in its second turn;
+        # the clocks look at it as the minute they wait for is over.
+        zone("Europe/Rome")
+        time.sleep((57 - time.time()) % 60)
+        run("date", "-u", "-s", "2027-10-31 01:30:10")
+        time.sleep(5)
+        shell = desk.shell()
+        used = ticks(shell)
+        time.sleep(4)
+        used = (ticks(shell) - used) / 4
+        trial.note(f"in the hour that comes twice the shell takes {used:.0f} % of a processor")
+        trial.check(used < 15, f"the shell takes {used:.0f} % of a processor in the hour that comes twice")
+        trial.picture(desk, "twice")
         for name in ("America/St_Johns", "Pacific/Apia", "Asia/Kathmandu", "Europe/Rome"):
             zone(name)
             time.sleep(0.6)
