@@ -34,6 +34,9 @@ OPENS_IN = {
     "video/mp4": "haruna|mpv", "audio/mpeg": "haruna|mpv", "audio/flac": "haruna|mpv",
     "text/html": "firefox", "x-scheme-handler/https": "firefox",
 }
+# The same where Nova brought its own.
+OPENS_ALONE = {kind: {"gwenview": "loupe", "kate": "texteditor", "kate|calc": "texteditor", "ark": "nautilus", "dolphin": "nautilus", "haruna|mpv": "mpv"}.get(wanted, wanted)
+               for kind, wanted in OPENS_IN.items() if wanted != "okular"}
 
 # What CachyOS starts in every desktop and Nova does itself (nova-session-ready).
 THEIRS = {
@@ -158,6 +161,17 @@ def ready(vm, packages, in_plasma=None):
     scenes.sharp(vm)
 
 
+def opens(vm, apps):
+    """Each kind of file and link, in the app for it."""
+    wrong = []
+    for kind, wanted in apps.items():
+        said = vm.me(f"LC_ALL=C gio mime {shlex.quote(kind)} | head -1", check=False).strip()
+        found = said.rpartition(": ")[2].lower()
+        if not any(name in found for name in wanted.split("|")):
+            wrong.append(f"{kind} opens in {found or 'nothing'}, not {wanted}")
+    vm.check("files open in the app for them", "\n".join(wrong))
+
+
 def apps(vm):
     beside = []
     ready(vm, "okular libreoffice-fresh code alacritty kdeconnect haruna gwenview kate ark cachy-update cachyos-hello",
@@ -171,13 +185,7 @@ def apps(vm):
     vm.me("/usr/lib/nova/nova-snapshots")
     see(vm, "a snapshot the boot menu could not take")
     vm.text("entries.txt", vm.run("ls /usr/share/applications; pacman -Q", check=False))
-    wrong = []
-    for kind, wanted in OPENS_IN.items():
-        said = vm.me(f"LC_ALL=C gio mime {shlex.quote(kind)} | head -1", check=False).strip()
-        found = said.rpartition(": ")[2].lower()
-        if not any(name in found for name in wanted.split("|")):
-            wrong.append(f"{kind} opens in {found or 'nothing'}, not {wanted}")
-    vm.check("files open in the app for them", "\n".join(wrong))
+    opens(vm, OPENS_IN)
     vm.text("nova apps.txt", vm.me("nova-settings state apps 2>&1; nova default browser; nova default editor; nova default terminal", check=False))
 
     one(vm, "dolphin", f"org.kde.dolphin.desktop {HOME}", then=[("properties", "alt+enter"), ("its menu", "alt+m"), ("settings", "ctrl+shift+comma")])
@@ -229,6 +237,7 @@ def apps(vm):
 def flathub(vm):
     ready(vm, "firefox steam lib32-vulkan-virtio flatpak cachy-update cachyos-hello")
     vm.check("nothing of CachyOS's starts that Nova does itself", "\n".join(sorted(theirs(vm)[0])))
+    opens(vm, OPENS_ALONE)
     vm.run("/usr/lib/nova/nova-apps-apply setup", 180, check=False)
     vm.run("flatpak install -y --noninteractive --system flathub com.google.Chrome com.discordapp.Discord com.spotify.Client com.visualstudio.code", 900)
     vm.text("flatpak.txt", vm.run("flatpak list; df -h /", check=False))
