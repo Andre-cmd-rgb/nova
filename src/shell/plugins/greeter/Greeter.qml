@@ -13,8 +13,9 @@ import "../../Commons/IdleTimes.js" as IdleTimes
 //
 // nova-greeter-session runs it, and gives it a folder (NOVA_GREETER) with
 // greeter.json, what there is to show (src/login/nova-greeter-list), and a pipe,
-// `say`, for the word that it shows. What the person chose goes to `choice`
-// there. It ends cleanly only once greetd has taken a desktop to start.
+// `say`, for two words: "ready" once it shows, and "launched" once greetd has
+// taken a desktop to start and the screen is black, which ends it. What the
+// person chose goes to `choice` there.
 Scope {
   id: root
 
@@ -78,9 +79,13 @@ Scope {
   function drawn() {
     if (told || folder === "") return
     told = true
-    Quickshell.execDetached(["sh", "-c", 'echo ready >"$1/say"', "sh", folder])
+    say("ready")
   }
   property bool told: false
+
+  function say(word) {
+    Quickshell.execDetached(["sh", "-c", 'echo "$1" >"$2/say"', "sh", word, folder])
+  }
 
   function read(path) {
     file.path = path
@@ -120,7 +125,7 @@ Scope {
   Timer {
     id: gone
     interval: Style.motion.quick
-    onTriggered: Qt.quit()
+    onTriggered: root.say("launched")
   }
 
   Layouts { id: keyboards }
@@ -177,7 +182,7 @@ Scope {
     }
     pick(people.find(known => known.id === found.last) || people[0])
     // Nobody to log in, or nothing to start: a text login can do more.
-    if (!person || !desktop) Qt.exit(1)
+    if (!person || !desktop) Qt.quit()
     // No display yet: nothing will be drawn, and nothing is wrong.
     else if (Quickshell.screens.length === 0) drawn()
   }

@@ -100,7 +100,7 @@ Item {
     }
 
     Plate {
-      visible: battery.visible || layout.visible
+      visible: battery.device.isPresent || layout.text !== ""
       anchors { top: parent.top; right: parent.right; margins: view.margin }
 
       Button {

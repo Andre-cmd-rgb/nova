@@ -94,7 +94,7 @@ server() {
   exec 3<>"$runtime/say"
   trap '[[ -z $hyprland ]] || kill -TERM "$hyprland"; exit 143' TERM HUP INT
   [[ -w $home ]] || { home=$runtime/home; mkdir -- "$home"; }
-  export HOME="$home" XDG_CACHE_HOME="$home/cache" XDG_CONFIG_HOME="$home/config" XDG_STATE_HOME="$home/state"
+  export HOME="$home"
   "$library/nova-greeter-list" "$runtime/looks" >"$runtime/greeter.json" || true
 
   deadline=$((SECONDS + patience))
@@ -122,15 +122,14 @@ server() {
 }
 
 client() {
-  local said=failed
   export NOVA_GREETER=$runtime
   NOVA_THEME_DIR=$runtime/looks/$(jq -r '.last' "$runtime/greeter.json" 2>/dev/null || true)
   export NOVA_THEME_DIR
-  # Quickshell exits cleanly only once greetd has taken the desktop to start.
+  # It says "launched" itself, and is then ended: where it ends, it has failed.
   # A crash is this script's to handle, not its reporter's window.
-  if QT_QPA_PLATFORM=wayland QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-    quickshell --no-color --no-detailed-logs -p "$share/shell/greeter.qml"; then said=launched; fi
-  echo "$said" >"$runtime/say"
+  QT_QPA_PLATFORM=wayland QS_DISABLE_CRASH_HANDLER=1 QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+    quickshell --no-color --no-detailed-logs -p "$share/shell/greeter.qml" || true
+  echo failed >"$runtime/say"
 }
 
 case ${1:-} in

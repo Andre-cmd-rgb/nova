@@ -36,7 +36,8 @@ stub() { # name body [folder]
 # A login screen that shows, and lets ada in to Plasma.
 lets_in='printf "ada\twayland-sessions/plasma\t1\n" >"$NOVA_GREETER/choice"
 echo "$NOVA_THEME_DIR" >"$SCRATCH/theme"
-echo ready >"$NOVA_GREETER/say"'
+echo ready >"$NOVA_GREETER/say"
+echo launched >"$NOVA_GREETER/say"'
 
 @test "a login ends it cleanly, for greetd to start the desktop, and the choice is kept" {
   printf 'bob\twayland-sessions/nova\t0\nada\twayland-sessions/nova\t0\n' >"$NOVA_LOGIN_STATE/greeter/last"
@@ -55,7 +56,7 @@ ada	wayland-sessions/plasma	1" ]
 }
 
 @test "nothing on the screen in time: a text login, with a word on why" {
-  stub quickshell 'exec sleep 60'
+  stub quickshell 'exec sleep 15 >/dev/null 2>&1 3>&-'
   SECONDS=0
   run timeout 20 "$greeter_session"
   [ "$status" -eq 0 ]
@@ -113,7 +114,7 @@ $lets_in"
 }
 
 @test "ended by greetd, it takes its Hyprland along" {
-  stub quickshell 'echo ready >"$NOVA_GREETER/say"; exec sleep 60'
+  stub quickshell 'echo ready >"$NOVA_GREETER/say"; exec sleep 15 >/dev/null 2>&1 3>&-'
   stub Hyprland 'echo $$ >"$SCRATCH/pid"
 "$greeter_session" --client &
 trap "kill $!; exit 0" TERM
