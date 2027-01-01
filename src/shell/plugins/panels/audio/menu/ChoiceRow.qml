@@ -55,9 +55,10 @@ Stop {
     font.pixelSize: Style.font.bodySmall
   }
 
+  // Its ink ends where a slider does: the glyph is wider than its advance.
   Words {
     id: tick
-    anchors { right: parent.right; rightMargin: Style.space(6) }
+    anchors { right: parent.right; rightMargin: Style.space(8) }
     width: Style.space(16)
     horizontalAlignment: Text.AlignRight
     text: row.chosen ? "󰄬" : ""

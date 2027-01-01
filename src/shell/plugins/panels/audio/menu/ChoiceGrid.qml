@@ -49,7 +49,11 @@ Grid {
       required property var modelData
       required property int index
 
-      width: Math.floor((grid.width - grid.spacing * (grid.across - 1)) / grid.across)
+      // Whole pixels, and the last one ends where the grid does.
+      width: {
+        const cell = (grid.width + grid.spacing) / grid.across, column = index % grid.across
+        return Math.round((column + 1) * cell) - Math.round(column * cell) - grid.spacing
+      }
       text: modelData.text
       iconText: modelData.icon || ""
       iconSize: Style.font.title

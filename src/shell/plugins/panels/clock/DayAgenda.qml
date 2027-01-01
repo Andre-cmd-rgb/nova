@@ -60,7 +60,8 @@ Column {
     Button {
       id: openButton
       anchors.right: parent.right
-      anchors.rightMargin: -Style.space(8)
+      // Its words, not its button, end at the month's edge.
+      anchors.rightMargin: -(padX + Style.spacing.hairline)
       anchors.verticalCenter: parent.verticalCenter
       text: "Open Calendar"
       foreground: agenda.ink

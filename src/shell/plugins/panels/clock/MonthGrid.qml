@@ -36,7 +36,9 @@ Row {
       color: startPointer.containsMouse ? Style.hoverFillFor(grid.ink, Commons.Color.accent) : "transparent"
 
       Heading {
-        anchors.centerIn: parent
+        anchors.fill: parent
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
         text: "W"
         color: startPointer.containsMouse ? Style.hoverStateColor(grid.ink, Commons.Color.accent) : Commons.Color.quieter(grid.ink, Commons.Color.popups.background, 0.53)
       }

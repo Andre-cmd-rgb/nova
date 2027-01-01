@@ -280,6 +280,9 @@ ShellRoot {
   }
 
   function driveDisplays(panel, keys) {
+    const grid = under(cardIn(surfaceOf(panel)), item => item.across > 1)
+    const last = Array.from(grid.children).filter(button => button.lit !== undefined).pop()
+    check("displays: the scales fill their row", last.x + last.width, grid.width)
     keys.stepped(0, 0)
     keys.stepped(-1, 0)
     check("displays: left turns the brightness down", lamp.level, 55)
