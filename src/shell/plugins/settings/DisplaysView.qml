@@ -180,7 +180,7 @@ Column {
       Caption {
         anchors.centerIn: parent
         visible: !desk.drawn
-        text: "Reading the displays…"
+        text: "Loading the displays…"
       }
 
       Repeater {

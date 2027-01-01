@@ -61,7 +61,7 @@ time_() { "$REPO_ROOT/src/cli/bin/nova-time" "$@"; }
   rm "$SHOW"
   run time_ --json
   [ "$status" -eq 1 ]
-  [ "$output" = "nova-time: systemd-timedated does not answer" ]
+  [ "$output" = "nova-time: the clock service (systemd-timedated) does not answer; restart the computer" ]
 }
 
 @test "the zones to choose from: each country's, and UTC, by city" {

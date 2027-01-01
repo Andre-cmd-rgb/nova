@@ -73,5 +73,5 @@ case $choice:$# in
   Custom:[1-4]) ;;
   *) usage ;;
 esac
-link || fail "there is no network to set DNS servers for"
+link || fail "connect to a network first: there is none to set DNS servers for"
 use "$@"

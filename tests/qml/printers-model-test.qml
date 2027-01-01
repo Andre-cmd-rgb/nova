@@ -24,7 +24,7 @@ ShellRoot {
     check(say(Object.assign({}, idle, { reasons: ["toner-empty-error"] })), "Out of ink or toner", "toner-empty")
     check(Printers.status(Object.assign({}, idle, { reasons: ["toner-low-warning"] })), { text: "Low on ink or toner", tone: "warning" }, "low on toner is a warning")
     check(say(Object.assign({}, idle, { reasons: ["media-low-warning"] })), "Low on paper", "low on paper")
-    check(say(Object.assign({}, idle, { reasons: ["offline-report"] })), "Can’t be reached", "offline is not reached")
+    check(say(Object.assign({}, idle, { reasons: ["offline-report"] })), "Cannot be reached", "offline is not reached")
     check(Printers.status(Object.assign({}, idle, { state: 5, reasons: ["paused"] })), { text: "Paused", tone: "quiet" }, "stopped and paused is paused")
     check(say(Object.assign({}, idle, { state: 5 })), "Stopped", "stopped with no reason is stopped")
     check(say(Object.assign({}, idle, { accepting: false })), "Not accepting documents", "not accepting")

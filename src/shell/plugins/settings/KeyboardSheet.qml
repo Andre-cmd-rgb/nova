@@ -134,7 +134,7 @@ SettingsSheet {
     Caption {
       anchors.centerIn: parent
       visible: sheet.found.length === 0
-      text: sheet.known.length === 0 ? "Could not load layouts." : "No layouts found"
+      text: sheet.known.length === 0 ? "The layouts could not be read. Open this page again." : "No results"
     }
   }
 

@@ -130,7 +130,7 @@ function restorable(listing) {
 // What a row says under its name.
 function detail(shortcut, refusal) {
   if (refusal) return refusal
-  if (shortcut.taken === false) return "Hyprland has not taken these keys"
+  if (shortcut.taken === false) return "Hyprland did not take these keys. Choose others."
   if (shortcut.state === "changed") return "Default: " + capsText(shortcut.defaultCaps)
-  return shortcut.state === "removed" ? "Unbound in your Hyprland config" : ""
+  return shortcut.state === "removed" ? "Off in your Hyprland config" : ""
 }

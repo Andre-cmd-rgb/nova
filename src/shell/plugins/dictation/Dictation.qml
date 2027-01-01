@@ -133,7 +133,7 @@ Item {
   function failed(what) {
     if (what === "no-model") offer("Dictation needs a " + modelSize + " speech model", "Super+D downloads it")
     else if (what === "no-microphone") say("󰍭", "No microphone", "Connect one, and press Super+D again")
-    else if (what === "stopped") say("󰍭", "The microphone stopped")
+    else if (what === "stopped") say("󰍭", "The microphone stopped", "Super+D tries again")
     else if (what.startsWith("muted ")) say("󰍭", what.slice(6) + " is muted", "Unmute it in Settings → Sound")
     else say("󰀦", "Dictation did not work", "Super+D tries again")
   }

@@ -52,7 +52,7 @@ for code in NON_LATIN:gmatch("%S+") do
 end
 
 -- Hyprland matches keys against the first layout, whichever is in use, so with
--- a non-Latin one first SUPER + W would do nothing. US goes first then: the one
+-- a non-Latin one first Super+W would do nothing. US goes first then: the one
 -- among them, else one more.
 local function latin_first(layouts, variants)
   if not non_latin[layouts[1]] then return end

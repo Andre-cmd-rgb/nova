@@ -70,7 +70,7 @@ Section {
     id: starter
     stderr: StdioCollector { id: complaint }
     onExited: code => {
-      if (code !== 0 && command[1] === "install") root.trouble = Util.failureText(complaint.text, "The firmware update could not be started.")
+      if (code !== 0 && command[1] === "install") root.trouble = Util.failureText(complaint.text, "The firmware update did not start. Try again.")
     }
   }
 

@@ -130,7 +130,7 @@ two_printers() {
   run --separate-stderr "$helper" list
   [ "$status" -eq 1 ]
   [ -z "$output" ]
-  [[ $stderr == *"CUPS cannot be reached"* ]]
+  [[ $stderr == *"the print service (CUPS) does not answer"* ]]
 }
 
 @test "CUPS that is not on is no error: no printers, and the service said to be off" {

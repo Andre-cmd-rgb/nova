@@ -99,9 +99,9 @@ function withCustom(offered, current) {
 // The keys that go to the next layout.
 function switches(current) {
   return withCustom([
-    { value: "alts", label: "Left Alt + Right Alt" },
-    { value: "alt-shift", label: "Alt + Shift" },
-    { value: "ctrl-shift", label: "Ctrl + Shift" },
+    { value: "alts", label: "Both Alt keys" },
+    { value: "alt-shift", label: "Alt+Shift" },
+    { value: "ctrl-shift", label: "Ctrl+Shift" },
     { value: "none", label: "None" }
   ], current)
 }

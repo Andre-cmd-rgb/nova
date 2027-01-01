@@ -83,7 +83,7 @@ Column {
         root.listing = JSON.parse(listed.text)
         unlisted.text = ""
       } catch (none) {
-        unlisted.text = Util.failureText(listErrors.text, "Could not reach the print service.")
+        unlisted.text = Util.failureText(listErrors.text, "The print service does not answer. Open this page again.")
       }
       root.loaded = true
       if (root.names.indexOf(root.wantName) >= 0) {
@@ -153,7 +153,7 @@ Column {
     stderr: StdioCollector { id: actErrors }
     onExited: code => {
       if (code !== 0) {
-        failure.text = Util.failureText(actErrors.text, "That did not work.")
+        failure.text = Util.failureText(actErrors.text, "That did not work. Try again.")
         root.queue = []
         root.chosenNow = ({})
       }

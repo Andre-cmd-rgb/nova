@@ -184,8 +184,8 @@ Column {
     }
     Line {
       visible: root.nearby.length === 0
-      label: "Searching…"
-      detail: "Put the device in pairing mode: most have a button to hold"
+      label: "Looking for devices…"
+      detail: "Put yours in pairing mode: most have a button to hold"
     }
   }
 }

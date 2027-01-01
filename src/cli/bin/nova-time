@@ -35,7 +35,7 @@ read_show() {
   while IFS='=' read -r key value; do
     [[ -z $key ]] || shown[$key]=$value
   done < <(timedatectl show 2>/dev/null)
-  ((${#shown[@]})) || fail "systemd-timedated does not answer"
+  ((${#shown[@]})) || fail "the clock service (systemd-timedated) does not answer; restart the computer"
 }
 
 # UTC and each country's zones, as "zone<TAB>city<TAB>country" by city; or
@@ -116,7 +116,7 @@ zone() {
   if [[ $zone != "${shown[Timezone]:-}" ]]; then
     # Nobody is there to type a password for the weather.
     if $from_weather && ! pkcheck --action-id org.nova.time-zone --process $$ >/dev/null 2>&1; then exit 75; fi
-    pkexec "$APPLY" "$zone" || fail "could not set the time zone"
+    pkexec "$APPLY" "$zone" || fail "could not set the time zone; try again"
     # The bar's clock shows the new hours now, not at its next minute.
     nova-shell -q nova.clock refresh || true
     ! $from_weather ||
@@ -134,8 +134,8 @@ network() {
   case ${1:-} in
     '') [[ ${shown[NTP]:-} == yes ]] && echo on || echo off ;;
     on | off)
-      [[ ${shown[CanNTP]:-yes} == yes ]] || fail "no network time service is installed"
-      timedatectl set-ntp "$([[ $1 == on ]] && echo true || echo false)" || fail "could not turn network time $1"
+      [[ ${shown[CanNTP]:-yes} == yes ]] || fail "this computer has no network time service"
+      timedatectl set-ntp "$([[ $1 == on ]] && echo true || echo false)" || fail "could not turn network time $1; try again"
       echo "Network time is $1."
       ;;
     *) fail "network is on or off, not '$1'" ;;
@@ -148,7 +148,7 @@ set_clock() { # day time
   [[ $2 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || fail "a time is HH:MM, as 22:40, not '$2'"
   read_show
   [[ ${shown[NTP]:-} != yes ]] || fail "network time sets the clock; turn it off first: nova time network off"
-  timedatectl set-time "$1 $2:00" || fail "could not set the clock"
+  timedatectl set-time "$1 $2:00" || fail "could not set the clock; try again"
   nova-shell -q nova.clock refresh || true
   echo "The clock is set to $1 $2."
 }

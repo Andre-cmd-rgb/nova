@@ -83,7 +83,7 @@ SettingsSheet {
     onExited: code => {
       sheet.devices = sheet.parsed(discovered.text, "devices")
       sheet.searched = true
-      if (code !== 0) sheet.failure = Util.failureText(discoverErrors.text, "Could not look for printers.")
+      if (code !== 0) sheet.failure = Util.failureText(discoverErrors.text, "Could not look for printers. Close this and try again.")
     }
   }
 
@@ -100,7 +100,7 @@ SettingsSheet {
       }
       sheet.looksForDriver = false
       if (!sheet.driver) sheet.driver = Model.recommended(device, sheet.parsed(fitting.text, "drivers"))
-      if (code !== 0) sheet.failure = Util.failureText(fittingErrors.text, "Could not look for a driver.")
+      if (code !== 0) sheet.failure = Util.failureText(fittingErrors.text, "Could not look for a driver. Choose one from the list.")
     }
   }
 
@@ -112,7 +112,7 @@ SettingsSheet {
     stderr: StdioCollector { id: everyErrors }
     onExited: code => {
       sheet.drivers = sheet.parsed(every.text, "drivers").map(one => ({ value: one.id, name: one.name }))
-      failure = code === 0 ? "No drivers found" : Util.failureText(everyErrors.text, "Could not list the drivers.")
+      failure = code === 0 ? "No drivers found" : Util.failureText(everyErrors.text, "Could not list the drivers. Close this and try again.")
     }
   }
 
@@ -225,7 +225,7 @@ SettingsSheet {
     footer: Caption {
       width: parent.width
       visible: nameField.text !== "" && !Model.validName(nameField.text)
-      text: "A name has no spaces, slashes or number signs."
+      text: "A name cannot have spaces, slashes or number signs."
       color: Commons.Color.urgent
     }
   }

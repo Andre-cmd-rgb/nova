@@ -80,7 +80,7 @@ SettingsSheet {
       if (running || !root.enrolling) return
       root.enrolling = false
       root.hint = ""
-      root.error = "The finger could not be added."
+      root.error = "The finger could not be added. Try again."
     }
   }
 

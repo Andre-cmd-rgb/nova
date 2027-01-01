@@ -121,7 +121,7 @@ Column {
         required property int index
         readonly property var movers: [up, down, out]
         label: Model.nameOf(root.known, modelData)
-        detail: root.layouts.length > 1 && !out.enabled ? "Stays for Nova’s keys, which need Latin letters" : ""
+        detail: root.layouts.length > 1 && !out.enabled ? "Stays for Nova's shortcuts, which need Latin letters" : ""
 
         Row {
           spacing: Style.space(8)

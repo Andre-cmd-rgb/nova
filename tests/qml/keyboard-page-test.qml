@@ -103,7 +103,7 @@ ShellRoot {
     check("and closes", sheet.opened, false)
     all(adding, item => item.text === "Add layout…")[0].clicked()
     search.text = "greek"
-    check("none found says so", all(sheet, item => item.text === "No layouts found")[0].visible, true)
+    check("none found says so", all(sheet, item => item.text === "No results")[0].visible, true)
 
     sent = []
     check("no touchpad, no section for one", all(view, item => item.title === "TOUCHPAD")[0].visible, false)

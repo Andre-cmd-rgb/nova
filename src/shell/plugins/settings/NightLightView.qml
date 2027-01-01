@@ -45,7 +45,7 @@ Section {
   Line {
     label: "Schedule"
     detail: root.schedule !== "sunset" ? ""
-      : !root.place ? "No location. Set one in the weather card."
+      : !root.place ? "Needs a place. Set your town in the weather on the bar."
       : !root.sun ? "No sunset or sunrise in " + root.place.name + " today"
       : root.clock(root.sun.set) + " to " + root.clock(root.sun.rise) + " in " + root.place.name
     ButtonGroup {

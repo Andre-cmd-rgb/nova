@@ -90,7 +90,7 @@ record() { # screen region
     exit 1
   fi
   if [[ -e $own/full ]]; then
-    say "The recording ended: the disk is nearly full" "Make room on it, then start another."
+    say "The recording ended: the disk is nearly full" "Free some space on it, then start another."
   elif ((status)) && ! $leaving; then
     why="gpu-screen-recorder said: $(tail -n 1 "$own/said")"
     ((status < 128)) || why="The recorder was killed: memory may have run out."
@@ -119,7 +119,7 @@ save() { # folder
     $leaving || ffmpeg -v error -y -i "$made" -frames:v 1 -vf "scale='min(960,iw)':-2" "$shown" || true
     if ! file=$(nova-user-dir --publish "$made" "$dir" "${made##*/}"); then
       [[ $made == "$raw" ]] || rm -f -- "$made"
-      say "The recording could not be saved in $dir" "It is in $1, and is tried again at the next login. See that there is room on the disk."
+      say "The recording could not be saved in $dir" "It is in $1, and is moved there at the next login. Free some space on the disk."
       return 0
     fi
     rm -rf -- "$1"

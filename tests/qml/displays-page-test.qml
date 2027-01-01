@@ -197,7 +197,7 @@ ShellRoot {
   function clash() {
     rereads = 0
     view.info = listing({}, 0)
-    same([box("DP-2"), all(view, item => item.text === "Reading the displays…")[0].visible], [null, true], "one listed over the other is not drawn")
+    same([box("DP-2"), all(view, item => item.text === "Loading the displays…")[0].visible], [null, true], "one listed over the other is not drawn")
     waiter.when(() => rereads === 1, "they are read again", () => {
       view.info = listing()
       same(box("DP-2") !== null, true, "and drawn once they read right")

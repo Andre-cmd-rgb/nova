@@ -110,7 +110,7 @@ update() { "$REPO_ROOT/src/update/nova-update-run" "$@"; }
   write_file "$NOVA_SYS/class/power_supply/BAT1/capacity" 19
   run update --json-progress
   [ "$status" -eq 1 ]
-  [ "$(jq -r .text <<<"$output")" = "Plug in the charger first: the battery is at 19 %, and an update must not be cut off." ]
+  [ "$(jq -r .text <<<"$output")" = "Plug in the charger first: the battery is at 19%, and an update must not be cut off." ]
   echo 20 >"$NOVA_SYS/class/power_supply/BAT1/capacity"
   run update --json-progress
   [ "$status" -eq 0 ]

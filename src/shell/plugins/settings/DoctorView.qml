@@ -69,7 +69,7 @@ Column {
     id: fixer
     stdout: SplitParser { onRead: line => { if (line.trim() !== "") root.said = line.trim() } }
     stderr: StdioCollector { id: complaint }
-    onExited: code => root.fixed(code === 0 ? "" : Util.failureText(complaint.text, root.said || "That did not work."))
+    onExited: code => root.fixed(code === 0 ? "" : Util.failureText(complaint.text, root.said || "That did not work. Try again."))
     // A command that cannot start is never heard to exit.
     onRunningChanged: if (!running) root.fixed("Could not run " + command[0] + ".")
   }
@@ -80,9 +80,9 @@ Column {
     stderr: StdioCollector { id: reportComplaint }
     onExited: code => {
       if (code === 0) root.report = written.text.trim()
-      else root.reportFailure = Util.failureText(reportComplaint.text, "The report could not be written.")
+      else root.reportFailure = Util.failureText(reportComplaint.text, "The report could not be written. Try again.")
     }
-    onRunningChanged: if (!running && root.report === "" && root.reportFailure === "") root.reportFailure = "The report could not be written."
+    onRunningChanged: if (!running && root.report === "" && root.reportFailure === "") root.reportFailure = "The report could not be written. Try again."
   }
 
   Section {

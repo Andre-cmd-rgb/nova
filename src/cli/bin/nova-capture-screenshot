@@ -50,7 +50,7 @@ dir=$(nova-user-dir PICTURES)/Screenshots
 mkdir -p -- "$dir" 2>/dev/null || true
 if ! file=$(nova-user-dir --publish "$own/$name" "$dir" "$name"); then
   say "The screenshot could not be saved in $dir" \
-    "It is $($copied && echo 'on the clipboard, and ')in $own until you log out. See that there is room on the disk." \
+    "It is $($copied && echo 'on the clipboard, and ')in $own until you log out. Free some space on the disk, then move it from there." \
     --exec nova-capture-reveal "$own/$name"
   exit 1
 fi

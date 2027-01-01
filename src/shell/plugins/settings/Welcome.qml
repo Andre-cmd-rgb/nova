@@ -134,7 +134,7 @@ Item {
       if (name !== root.theme) {
         if (!resting.running) root.setTheme()
       } else if (code !== 0) {
-        root.failure = Util.failureText(settingSaid.text, "Could not change the look.")
+        root.failure = Util.failureText(settingSaid.text, "Could not change the look. Try again.")
         reading.running = true
       }
     }
@@ -150,7 +150,7 @@ Item {
           root.themes = look.themes || []
           if (!setting.running && !resting.running) root.theme = look.theme
         } catch (e) {
-          root.failure = "Could not read the themes."
+          root.failure = "The looks could not be read. Choose one in Settings later."
         }
       }
     }

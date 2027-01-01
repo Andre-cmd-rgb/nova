@@ -143,7 +143,7 @@ ShellRoot {
       same(row("Close window").detail, "Default: Super+W", "one changed says the keys it comes with")
       check(capsOf(row("Browser")).length === 3 && all(row("Browser"), item => item.faded === true).length === 3, "the keys of one turned off are dimmed")
       same(row("Float or tile window").detail, "", "one as Nova has it says nothing")
-      same(row("Editor").detail, "Hyprland has not taken these keys", "one whose keys Hyprland did not take says so")
+      same(row("Editor").detail, "Hyprland did not take these keys. Choose others.", "one whose keys Hyprland did not take says so")
       same([restoreOf(row("Close window")).enabled, restoreOf(row("Browser")).enabled, restoreOf(row("Terminal")).enabled],
         [true, true, false], "Restore default only where it is not as Nova has it")
       same([switchOf(row("Close window")).checked, switchOf(row("Browser")).checked], [true, false], "the switch shows whether it is on")
@@ -160,7 +160,7 @@ ShellRoot {
       same(found("super+q"), ["Close window"], "by its keys")
       same(found("apps"), ["Terminal", "Browser", "Editor"], "by its section")
       same(found("ssh"), ["SSH"], "and so are the user's own")
-      same([found("zzz"), all(page, item => item.text === "No shortcuts found")[0].visible], [[], true], "nothing found says so")
+      same([found("zzz"), all(page, item => item.text === "No results")[0].visible], [[], true], "nothing found says so")
       search.text = ""
 
       // Recording: a modifier alone is waited on, then the key is sent.

@@ -197,8 +197,8 @@ const NEEDS: [(&str, &[&str], &str, &str); 5] = [
     (
         "offline",
         &["offline"],
-        "Printer can’t be reached",
-        "can’t be reached. Check that it is on and connected.",
+        "Printer cannot be reached",
+        "cannot be reached. Check that it is on and connected.",
     ),
 ];
 

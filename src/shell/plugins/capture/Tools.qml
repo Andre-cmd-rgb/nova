@@ -83,7 +83,7 @@ BorderSurface {
         visible: tools.picker.able
         iconText: "\u{F0379}"
         text: "Whole screen"
-        tooltipText: "Ctrl + Return"
+        tooltipText: "Ctrl+Return"
         bordered: true
         height: purposes.height
         onClicked: tools.picker.take(tools.picker.focused)
@@ -93,7 +93,7 @@ BorderSurface {
         visible: tools.recording
         iconText: "\u{F04DB}"
         text: "Stop recording"
-        tooltipText: "Alt + Print"
+        tooltipText: "Alt+Print"
         bordered: true
         height: purposes.height
         onClicked: {
@@ -113,8 +113,8 @@ BorderSurface {
         if (tools.recording) return "A recording is running."
         if (!c.able) return c.purpose === "record" ? "Recording needs gpu-screen-recorder: sudo pacman -S gpu-screen-recorder"
           : "Copying text needs Tesseract: sudo pacman -S tesseract-data-eng"
-        if (c.purpose === "record") return "Click a window or drag an area to record it. Alt + Print stops the recording."
-        return c.purpose === "text" ? "Drag over the words to copy." : "Click a window or drag an area. Esc gives up."
+        if (c.purpose === "record") return "Click a window or drag an area to record it. Alt+Print stops the recording."
+        return c.purpose === "text" ? "Drag over the words to copy." : "Click a window or drag an area. Esc cancels."
       }
       textFormat: Text.PlainText
       color: Commons.Color.quieter(Commons.Color.popups.text, Commons.Color.popups.background, 0.7)

@@ -113,7 +113,7 @@ ShellRoot {
     { name: "displays-off", page: "displays", read: Object.assign(displays([panel(), display("DP-1", longName, { enabled: false, logicalWidth: 0, logicalHeight: 0 })]), hours),
       show: view => { view.chosen = "DP-1" }, long: [longName] },
     { name: "displays-keep", page: "displays", read: Object.assign(displays([panel(), upright], { pending: { until: Date.now() / 1000 + 3600 } }), hours), over: true },
-    { name: "displays-unread", page: "displays", read: hours, unread: { displays: "The displays: cannot reach Hyprland" } },
+    { name: "displays-unread", page: "displays", read: hours, unread: { displays: "The displays: Hyprland does not answer; log out and back in" } },
     { name: "sound", page: "sound", show: view => hear(view, [speakers, headset, microphone, muted, firefox, loud, nameless], speakers, microphone), ready: view => view.apps.length === 3 },
     { name: "sound-many", page: "sound", show: view => hear(view, [speakers, headset, muted, firefox, loud, nameless].concat(Array.from({ length: many.count }, (none, i) => many.objectAt(i))), headset, muted),
       ready: view => view.apps.length === 30, long: [longName] },

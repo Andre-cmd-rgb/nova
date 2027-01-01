@@ -124,7 +124,7 @@ Column {
         root.loaded = true
         root.unread = ""
       } catch (none) {
-        root.unread = Util.failureText(listErrors.text, "Could not read the shortcuts.")
+        root.unread = Util.failureText(listErrors.text, "Could not read the shortcuts. Open this page again.")
       }
       if (again) Qt.callLater(root.read)
       again = false
@@ -150,7 +150,7 @@ Column {
         return
       }
       if (code !== 0) {
-        const said = Util.failureText(changeErrors.text, "That did not work.")
+        const said = Util.failureText(changeErrors.text, "That did not work. Try again.")
         const tried = command
         // Keys that are the same by another name, which only the command knows.
         const other = tried[1] === "set" && !undo ? Model.named(root.listing, said) : null
@@ -203,7 +203,7 @@ Column {
   Caption {
     width: parent.width
     visible: search.text !== "" && root.sections.length === 0 && own.count === 0
-    text: "No shortcuts found"
+    text: "No results"
   }
 
   // The rows are by name, and stay as the list is read again: a row keeps

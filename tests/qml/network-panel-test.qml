@@ -475,7 +475,7 @@ ShellRoot {
   // the check offered.
   function asksForServer() {
     choose("eduroam")
-    when(() => field("Username, such as name@school.edu")?.activeFocus === true, "a school's network asks who it is", () => {
+    when(() => field("User name, such as name@school.edu")?.activeFocus === true, "a school's network asks who it is", () => {
       type("ana")
       press(Qt.Key_Return)
       type("secret")
@@ -487,7 +487,7 @@ ShellRoot {
         check("one that is none is said to be", [field("Server's domain, such as school.edu").selectedText, all(item => /has a dot in it/.test(item.text)).length], ["radius", 1])
         radio.networks = { values: [home, phone, cafe, next, far] }
         when(() => row("eduroam").faint, "the network drops out of reach", () => {
-          check("and what was typed stays", field("Username, such as name@school.edu")?.text, "ana")
+          check("and what was typed stays", field("User name, such as name@school.edu")?.text, "ana")
           radio.networks = { values: [home, phone, school, cafe, next, far] }
           picture("school", () => {
             press(Qt.Key_Escape)
@@ -692,7 +692,7 @@ ShellRoot {
     when(() => row("eduroam") !== null && row("University") !== null, "the rows are there, " + name, () => {
       picture(name, () => {
         choose("eduroam")
-        when(() => field("Username, such as name@school.edu")?.activeFocus === true, "a form, " + name, () => {
+        when(() => field("User name, such as name@school.edu")?.activeFocus === true, "a form, " + name, () => {
           type("ana")
           press(Qt.Key_Return)
           type("secret")

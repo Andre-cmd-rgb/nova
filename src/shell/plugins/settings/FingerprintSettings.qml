@@ -51,7 +51,7 @@ Section {
   Process {
     id: remover
     onExited: code => {
-      if (code !== 0) root.error = "The fingerprint could not be removed."
+      if (code !== 0) root.error = "The fingerprint could not be removed. Try again."
       root.read()
     }
   }
@@ -85,7 +85,7 @@ Section {
       onClicked: enrollment.open()
     }
   }
-  footer: Failure { text: root.error || (root.silent ? "The fingerprint reader does not answer." : "") }
+  footer: Failure { text: root.error || (root.silent ? "The fingerprint reader does not answer. Restart the computer to wake it." : "") }
 
   FingerprintSheet {
     id: enrollment

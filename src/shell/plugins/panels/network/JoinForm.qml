@@ -93,7 +93,7 @@ Column {
     id: identityField
     visible: form.kind === "enterprise"
     text: form.identity
-    placeholderText: "Username, such as name@school.edu"
+    placeholderText: "User name, such as name@school.edu"
     next: domainField.visible ? domainField : passwordField
   }
 

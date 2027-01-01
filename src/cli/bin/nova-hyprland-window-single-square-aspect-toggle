@@ -8,5 +8,5 @@ set -euo pipefail
 now=$(nova-hyprland-toggle single-window-aspect-ratio)
 case $now in
   on) nova-notification-send -g  "A lone window is square now" ;;
-  off) nova-notification-send -g  "A lone window has all the room again" ;;
+  off) nova-notification-send -g  "A lone window fills the screen again" ;;
 esac

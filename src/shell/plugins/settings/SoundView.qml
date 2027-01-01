@@ -98,7 +98,7 @@ Column {
     id: test
     property string failure: ""
     command: ["sh", "-c", "cd /usr/share/sounds/freedesktop/stereo && pw-play audio-channel-front-left.oga && pw-play audio-channel-front-right.oga"]
-    onExited: code => test.failure = code === 0 ? "" : "Could not play the test sound"
+    onExited: code => test.failure = code === 0 ? "" : "The test sound did not play. Choose another output, or try again."
   }
 
   // A node's volume: the slider and its mute.
