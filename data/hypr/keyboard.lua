@@ -1,38 +1,91 @@
--- The keyboard layout, from /etc/vconsole.conf. The session (input.lua) and
--- the login greeter both read it here, so a password is typed on the same keys
--- at both. nova-input uses M.chosen for the layouts chosen in Settings.
+-- The computer's keyboard layout, as its installer wrote it down. The session
+-- (input.lua) and the login greeter both read it here, so a password is typed
+-- on the same keys at both. nova-input uses M.chosen for the layouts chosen in
+-- Settings.
 
 local M = {}
 
--- A setting there, without its quotes and comment; nil where none sets it.
+-- The last line of <path> that <read> makes something of.
+local function last(path, read)
+  local found
+  local file = io.open(path)
+  for line in file and file:lines() or function() end do found = read(line) or found end
+  if file then file:close() end
+  return found
+end
+
+-- A setting in /etc/vconsole.conf, without its quotes and comment.
 local function vconsole(name)
-  local file = io.open("/etc/vconsole.conf")
-  if not file then return nil end
-  local set
-  for line in file:lines() do
+  return last("/etc/vconsole.conf", function(line)
     local value = line:match("^%s*" .. name .. "%s*=%s*(.-)%s*$")
-    if value then set = value:gsub("%s+#.*$", ""):gsub('^"(.*)"$', "%1"):gsub("^'(.*)'$", "%1") end
-  end
-  file:close()
-  return set
+    return value and value:gsub("%s+#.*$", ""):gsub('^"(.*)"$', "%1"):gsub("^'(.*)'$", "%1")
+  end)
+end
+
+-- The same for X11, where CachyOS's installer for the terminal writes the
+-- layout alone: XKBLAYOUT is XkbLayout there.
+local function x11(name)
+  return last("/etc/X11/xorg.conf.d/00-keyboard.conf", function(line)
+    local option, value = line:match('^%s*[Oo]ption%s+"(%w+)"%s+"(.-)"')
+    return option and option:upper() == name and value or nil
+  end)
+end
+
+-- What systemd takes the console's own keymap for, where nothing else is said.
+local function from_keymap()
+  local keymap, found = vconsole("KEYMAP"), {}
+  last("/usr/share/systemd/kbd-model-map", function(line)
+    local words = {}
+    for word in line:gmatch("%S+") do words[#words + 1] = word end
+    if words[1] == keymap then
+      found = { XKBLAYOUT = words[2], XKBVARIANT = words[4]:gsub("^%-$", ""), XKBOPTIONS = words[5]:gsub("^%-$", "") }
+    end
+  end)
+  return function(name) return found[name] end
 end
 
 -- Layouts that cannot type Latin letters. nova input reads this line too.
-local NON_LATIN = "af am ara bd bg by et ge gr il in iq ir kg kh kz la lk mk mm mn mv np rs ru sy th tj ua"
+local NON_LATIN = "af am ara bd bg bt by eg et ge gn gr il in iq ir kg kh kz la lk ma mk mm mn mv my np pk rs ru sy th tj tz ua uz"
 local non_latin = {}
 for code in NON_LATIN:gmatch("%S+") do
   non_latin[code] = true
 end
 
--- { layout, variant, options }. Hyprland matches keys against the first layout,
--- whichever is in use, so with a non-Latin one first SUPER + W would do nothing.
--- US goes first then, and Left Alt + Right Alt switches.
-function M.layout()
-  local layout, variant = vconsole("XKBLAYOUT") or "us", vconsole("XKBVARIANT") or ""
-  if non_latin[layout:match("^[^,]*")] then
-    return { layout = "us," .. layout, variant = "," .. variant, options = "grp:alts_toggle" }
+-- Hyprland matches keys against the first layout, whichever is in use, so with
+-- a non-Latin one first SUPER + W would do nothing. US goes first then: the one
+-- among them, else one more.
+local function latin_first(layouts, variants)
+  if not non_latin[layouts[1]] then return end
+  local variant = ""
+  for i, layout in ipairs(layouts) do
+    if layout == "us" then
+      table.remove(layouts, i)
+      variant = table.remove(variants, i)
+      break
+    end
   end
-  return { layout = layout, variant = variant, options = "" }
+  table.insert(layouts, 1, "us")
+  table.insert(variants, 1, variant)
+end
+
+local function split(list)
+  local out = {}
+  for word in (list .. ","):gmatch("([^,]*),") do out[#out + 1] = word:match("^%s*(.-)%s*$") end
+  return out
+end
+
+-- { layout, variant, options }. Two layouts are switched as the installer has
+-- it, else with Left Alt + Right Alt.
+function M.layout()
+  local read = (vconsole("XKBLAYOUT") or "") ~= "" and vconsole or (x11("XKBLAYOUT") or "") ~= "" and x11 or from_keymap()
+  local layouts, variants = split(read("XKBLAYOUT") or "us"), split(read("XKBVARIANT") or "")
+  for i = 1, #layouts do variants[i] = variants[i] or "" end
+  latin_first(layouts, variants)
+  local options = read("XKBOPTIONS") or ""
+  if #layouts > 1 and not ("," .. options):find(",grp:", 1, true) then
+    options = options .. (options ~= "" and "," or "") .. "grp:alts_toggle"
+  end
+  return { layout = table.concat(layouts, ","), variant = table.concat(variants, ",", 1, #layouts), options = options }
 end
 
 -- Hyprland's input settings for the layouts chosen in Settings (nova input): a
@@ -40,19 +93,7 @@ end
 -- between them ("" for none, nil for what is set already, else both Alts). US
 -- goes ahead of a non-Latin first one, as above; other options are kept.
 function M.chosen(layouts, variants, switch)
-  if non_latin[layouts[1]] then
-    local at
-    for i, layout in ipairs(layouts) do
-      if layout == "us" then
-        at = i
-        break
-      end
-    end
-    local variant = at and table.remove(variants, at) or ""
-    if at then table.remove(layouts, at) end
-    table.insert(layouts, 1, "us")
-    table.insert(variants, 1, variant)
-  end
+  latin_first(layouts, variants)
   local options, kept = {}, nil
   for option in tostring(hl.get_config("input.kb_options") or ""):gmatch("[^,]+") do
     if option:match("^grp:") then
