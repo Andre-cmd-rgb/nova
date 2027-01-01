@@ -33,7 +33,7 @@ Mark {
   bottomLeftRadius: topLeftRadius
   topRightRadius: goes ? 0 : radius
   bottomRightRadius: topRightRadius
-  color: bar ? Qt.alpha(tint, hot ? 0.36 : 0.24) : hot ? Style.hoverFill : "transparent"
+  color: bar ? Qt.tint(Commons.Color.background, Qt.alpha(tint, hot ? 0.36 : 0.24)) : hot ? Style.hoverFill : "transparent"
 
   Rectangle {
     visible: !chip.isTask && !chip.bar

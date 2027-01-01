@@ -26,7 +26,7 @@ FocusScope {
   anchors.fill: parent
   z: 20
   enabled: opened
-  visible: opacity > 0
+  visible: opened || opacity > 0
   opacity: opened ? 1 : 0
   Behavior on opacity { NumberAnimation { duration: root.opened ? Style.motion.pop : Style.motion.quick; easing.type: Easing.OutCubic } }
 

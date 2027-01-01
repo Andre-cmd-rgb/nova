@@ -14,8 +14,9 @@ Item {
 
   readonly property var days: calendar.days
   readonly property var occs: calendar.occs
-  readonly property int hourHeight: Style.space(44)
-  readonly property int gutter: width < Style.space(560) ? Style.space(44) : Style.space(58)
+  // The whole day where there is room for it.
+  readonly property int hourHeight: Math.max(Style.space(44), Math.ceil(grid.height / 24))
+  readonly property int gutter: width < Style.space(560) ? Style.space(52) : Style.space(60)
   readonly property real columnWidth: Math.max(0, (width - gutter) / Math.max(1, days.length))
 
   // The all-day part shows three lines, or all of them once asked.

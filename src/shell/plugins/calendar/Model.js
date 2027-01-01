@@ -583,10 +583,15 @@ function undatedTasks(list) {
 
 // ---- searching
 
+// Whether an occurrence is over by <now>: a task is once it is done.
+function isOver(o, now) {
+  return o.item.kind === "task" ? o.item.done : Math.max(o.end, o.start + 1) <= now
+}
+
 // The items whose title, place or notes have every word of <query>, each at
-// its next time from <now>'s day, or its last before it, within two years:
-// the coming ones first, by when, then those gone by, the latest first, then
-// tasks with no day. A series is found once, by its first time that matches.
+// its next time from <now> on, or its last, within two years: the coming ones
+// first, by when, then those gone by, the latest first, then tasks with no
+// day. A series is found once, by its first time that matches.
 function search(list, query, now) {
   var words = String(query || "").toLowerCase().split(/\s+/).filter(function (w) { return w !== "" })
   if (!words.length) return []
@@ -606,8 +611,8 @@ function search(list, query, now) {
     seen[key] = true
     out.push(o)
   }
-  occurrences(group, today, addDays(today, 730)).forEach(take)
-  occurrences(group, addDays(today, -730), today).reverse().forEach(take)
+  occurrences(group, today, addDays(today, 730)).filter(function (o) { return !isOver(o, now) }).forEach(take)
+  occurrences(group, addDays(today, -730), addDays(today, 1)).reverse().forEach(take)
   group.forEach(function (i) {
     if (i.kind === "task" && i.due === null && matches(i)) out.push({ item: i, uid: i.uid, start: 0, end: 0, instance: 0, recurring: false })
   })

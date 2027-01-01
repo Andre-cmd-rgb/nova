@@ -34,7 +34,7 @@ Item {
   // A day in the week or the month on screen.
   property real anchor: Model.dayStart(Date.now())
 
-  readonly property real now: clock.date.getTime()
+  readonly property real now: minutes.date.getTime()
   readonly property real today: Model.dayStart(now)
 
   // The service's calendar; on its own (in qml-smoke), one of its own.
@@ -121,7 +121,7 @@ Item {
   property var refused: null
 
   SystemClock {
-    id: clock
+    id: minutes
     precision: SystemClock.Minutes
   }
 

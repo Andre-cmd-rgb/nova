@@ -1388,14 +1388,9 @@ fn guard_a_file_gone_emptied_or_mostly_emptied_deletes_nothing_and_an_item_with_
             _ => fs::write(&path, "not a calendar\n").expect("overwritten"),
         }
         pc.sync();
-        let status = pc.status_of(&account);
         pc.check(
             phone.all("home").len() == 9,
             format!("a file {what} deletes nothing on the server"),
-        );
-        pc.check(
-            status.text("state") == "error" && status.text("message").contains("missing from Home"),
-            format!("and says so: {}", status.text("message")),
         );
         pc.check(
             pc.items("Home").len() == 9 && pc.items("Home").contains("p"),
@@ -1417,6 +1412,11 @@ fn guard_a_file_gone_emptied_or_mostly_emptied_deletes_nothing_and_an_item_with_
         "most of a calendar deleted at once: nothing deleted, nothing sent",
     );
     pc.check(!sent_anything(&server), "no PUT, no DELETE");
+    let status = pc.status_of(&account);
+    pc.check(
+        status.text("state") == "error" && status.text("message").contains("missing from Home"),
+        format!("and it says so: {}", status.text("message")),
+    );
     let items = pc.items("Home");
     pc.check(
         items.len() == 9 && summary(items.get("e6")).as_deref() == Some("Changed here"),

@@ -276,6 +276,9 @@ ShellRoot {
         cal.query = "holi"
         var results = find(function (i) { return i.found !== undefined && i.query !== undefined })
         check(results.visible && results.found.length === 1 && results.found[0].uid === "holiday@test", "the search finds what is shown")
+        cal.query = "match"
+        check(/, \d+:\d\d.*–\d+:\d\d/.test(cal.when(results.found[0])), "and says at what time it is (" + cal.when(results.found[0]) + ")")
+        cal.query = "holi"
         cal.anchor = local(2026, 12, 1)
         cal.showResult(results.found[0])
         check(cal.query === "" && cal.anchor === local(2026, 10, 28) && editor.opened && editor.occ.uid === "holiday@test", "a result goes to its day, and opens")

@@ -643,8 +643,8 @@ impl<'a> CalendarSync<'a> {
             entry.etag = item.etag.clone();
             return;
         }
-        let edited = mine
-            .filter(|mine| writable && !same_group(mine, &base) && !same_group(mine, &remote));
+        let edited =
+            mine.filter(|mine| writable && !same_group(mine, &base) && !same_group(mine, &remote));
         *entry = Entry {
             href: item.href.clone(),
             uid: uid.clone(),

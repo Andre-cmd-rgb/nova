@@ -27,7 +27,7 @@ Item {
 
   component Act: Button {
     tabStop: true
-    height: Style.space(32)
+    height: pages.height
   }
 
   Act {
@@ -85,10 +85,10 @@ Item {
   TextField {
     id: field
     visible: !header.narrow || !header.titled
-    x: header.narrow ? days.x : right.x - header.gap - width
+    x: header.narrow ? days.x : pages.x - header.gap - width
     y: (header.line - height) / 2
     width: header.narrow ? right.x - header.gap - x : Style.space(200)
-    height: Style.space(32)
+    height: pages.height
     placeholderText: "Search"
     text: header.calendar.query
     Accessible.name: "Search"
@@ -113,11 +113,6 @@ Item {
       Accessible.name: tooltipText
       onClicked: header.search()
     }
-    Item {
-      visible: !header.narrow
-      width: pages.width
-      height: Style.space(32)
-    }
     Act {
       iconText: "󰐕"
       text: header.narrow ? "" : "New"
@@ -137,7 +132,7 @@ Item {
 
   ButtonGroup {
     id: pages
-    x: header.narrow ? header.width - width - header.pad : right.x
+    x: (header.narrow ? header.width - header.pad : right.x - header.gap) - width
     y: (header.narrow ? header.line : 0) + (header.line - height) / 2
     options: header.tiny ? [{ value: "day", label: "D" }, { value: "week", label: "W" }, { value: "month", label: "M" }]
       : [{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]

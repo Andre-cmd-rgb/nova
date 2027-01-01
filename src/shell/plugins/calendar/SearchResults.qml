@@ -41,7 +41,7 @@ Rectangle {
       id: row
       required property var modelData
       readonly property var item: modelData.item
-      readonly property bool past: modelData.start > 0 && Math.max(modelData.end, modelData.start + 1) <= results.calendar.now
+      readonly property bool past: Model.isOver(modelData, results.calendar.now)
       width: view.width
       height: Style.space(44)
       name: title.text + ", " + detail.text

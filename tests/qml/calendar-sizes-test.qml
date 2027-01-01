@@ -30,6 +30,8 @@ ShellRoot {
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
   Waiter { id: waiter; seconds: 10 }
+  // For the colours that fade from one theme to the other.
+  Waiter { id: beat; beatLooks: 4 }
 
   // ---- a week with everything in it
 
@@ -185,7 +187,8 @@ ShellRoot {
     const what = (panel === loader.item.calendar ? "calendar" : "calculator") + "-" + name + "-" + width + "x" + height + "-" + theme
     waiter.when(() => surface.width === width && surface.height === height, what + " takes its size", () => {
       set()
-      waiter.when(() => (!ready || ready()) && settled(surface), what + " settles", () => look(window, what))
+      waiter.when(() => (!ready || ready()) && settled(surface), what + " settles",
+        () => beat.stays(() => settled(surface), what + " stays so", () => look(window, what)))
     })
   }
 
