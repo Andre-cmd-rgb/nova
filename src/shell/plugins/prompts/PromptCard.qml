@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
@@ -239,6 +240,13 @@ Item {
     if (!surface || !ask) return
     const at = ask.choices.findIndex(choice => choice.id === chosenId)
     if (at >= 0) surface.choices.positionViewAtIndex(at, ListView.Contain)
+  }
+
+  // The window at <address>, to take a picture of; null where there is none.
+  function windowAt(address) {
+    if (address === "" || !Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) return null
+    const found = Hyprland.toplevels.values.find(window => String(window.address).replace(/^0x/, "") === address)
+    return found?.wayland ?? null
   }
 
   function flip(which) {
@@ -511,35 +519,58 @@ Item {
                   topPadding: choice.index === 0 ? 0 : Style.space(8)
                 }
 
+                // A window's has a picture of it, and its app on a line below.
                 CursorSurface {
+                  id: row
+                  readonly property bool pictured: choice.modelData.window !== ""
                   width: parent.width
-                  height: Style.space(36)
+                  height: Style.space(pictured ? 56 : 36)
                   foreground: root.colors.text
                   current: root.chosenId === choice.modelData.id
                   hasCursor: pointer.containsMouse && !current
 
                   Accessible.role: Accessible.RadioButton
-                  Accessible.name: entry.text
+                  Accessible.name: said
                   Accessible.checked: current
+                  readonly property string said: [choice.modelData.label, choice.modelData.detail].filter(part => part !== "").join("  ·  ")
 
                   CentredGlyph {
                     id: mark
                     x: Style.spacing.xl
-                    width: Style.space(20)
+                    width: Style.space(row.pictured ? 72 : 20)
                     height: parent.height
+                    visible: !picture.hasContent
                     text: choice.modelData.glyph
                     fontFamily: root.family
                     fontSize: Style.font.icon
                     color: parent.current ? root.colors.accent : root.colors.text
                   }
-                  Words {
-                    id: entry
+                  // As the card opens: one that moved would cost a frame each.
+                  ScreencopyView {
+                    id: picture
+                    anchors.centerIn: mark
+                    constraintSize: Qt.size(mark.width, row.height - 2 * Style.spacing.sm)
+                    captureSource: root.windowAt(choice.modelData.window)
+                  }
+                  Column {
                     x: mark.x + mark.width + Style.spacing.xl
                     width: parent.width - x - Style.spacing.xl
                     anchors.verticalCenter: parent.verticalCenter
-                    text: [choice.modelData.label, choice.modelData.detail].filter(part => part !== "").join("  ·  ")
-                    maximumLineCount: 1
-                    font.bold: parent.current
+
+                    Words {
+                      height: Style.onGrid(implicitHeight)
+                      text: row.pictured ? choice.modelData.label : row.said
+                      maximumLineCount: 1
+                      font.bold: row.current
+                    }
+                    Words {
+                      visible: row.pictured && text !== ""
+                      height: Style.onGrid(implicitHeight)
+                      text: choice.modelData.detail
+                      maximumLineCount: 1
+                      color: Commons.Color.quieter(root.colors.text, root.colors.background, 0.8)
+                      font.pixelSize: Style.font.bodySmall
+                    }
                   }
                   MouseArea {
                     id: pointer

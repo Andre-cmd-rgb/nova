@@ -226,6 +226,7 @@ pub fn ask(
             detail: format!("{w} × {h}"),
             glyph: "monitor".into(),
             section: "Screens".into(),
+            window: String::new(),
         });
     }
     // Two screens of the same model: their names tell them apart.
@@ -248,6 +249,7 @@ pub fn ask(
             detail,
             glyph: "window".into(),
             section: "Windows".into(),
+            window: window.address.clone(),
         });
     }
     if takes(SCREEN | PART) {
@@ -257,6 +259,7 @@ pub fn ask(
             detail: "Draw the area to share".into(),
             glyph: "region".into(),
             section: "Area".into(),
+            window: String::new(),
         });
     }
     if asker.again {
@@ -566,6 +569,11 @@ mod tests {
                 ),
             ]
         );
+        // A window's row has its picture, by its address.
+        let pictured = all.choices.iter().filter(|c| !c.window.is_empty());
+        let pictured: Vec<&str> = pictured.map(|c| c.window.as_str()).collect();
+        let addresses: Vec<String> = windows(WINDOWS).into_iter().map(|w| w.address).collect();
+        assert_eq!(pictured, addresses);
         assert_eq!(all.text, "Choose what Firefox will see.");
         let again = &all.toggles[0];
         assert_eq!(again.label, "Let Firefox share it again without asking");
