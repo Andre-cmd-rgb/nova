@@ -70,7 +70,9 @@ Item {
 
   onTypedChanged: field.show(typed)
   onTakesInputChanged: if (takesInput) Qt.callLater(focusField)
-  onCheckingChanged: if (!checking && next) submit()
+  // A turn later: asked from inside the end of the last one, `checking` would
+  // not follow, and PAM's process would hang on the lock of the log.
+  onCheckingChanged: if (!checking && next) Qt.callLater(submit)
   onFailureChanged: if (failing) shake.restart()
 
   onBackdropChanged: readBackdrop()
