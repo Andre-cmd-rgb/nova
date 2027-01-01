@@ -11,7 +11,7 @@ import "BarModel.js" as BarModel
 //
 // The section gives it its width: what the widget asks for, or less for one
 // that says how little it can do with (`leastWidth`), or 0 where there is no
-// room for it at all.
+// room for it at all, the `vital` ones last.
 Item {
   id: slot
 

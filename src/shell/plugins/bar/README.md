@@ -28,7 +28,8 @@ along the bar to move it. Settings → Menu Bar and `nova bar` do the rest.
 `centerAnchor` is in the exact middle of the screen, with the rest of the
 centre on either side of it; `""` centres them all as one. Where a screen has
 too little room, a title is cut shorter and the tray puts icons behind a
-chevron; then the middle moves over; and last, widgets beside the centre go.
+chevron; then the middle moves over; and last, widgets beside the centre go,
+those that say an app looks, listens or records after all the others.
 
 An entry marked `"off": true` keeps its place for when it is switched on
 again. Settings has a switch for widgets whose manifest says
@@ -81,6 +82,7 @@ Or a QML file, `{ "id": "notes", "source": "~/.config/nova/notes.qml" }`: an
 - `shell.serviceFor(id)`: a service, which `BarWidget`'s `sharedId` holds.
 
 `BarButton` and `BarIcon` (`qs.Ui`) do all of this for a widget. One that can
-do with less room says so with `leastWidth`, one with a panel sets how wide
+do with less room says so with `leastWidth`, one that is to go last with
+`vital`, one with a panel sets how wide
 the mark under it is with `markLength`, or what of it the mark is under with
 `markUnder`, and one whose card covers the centre says `hidesPeek`.

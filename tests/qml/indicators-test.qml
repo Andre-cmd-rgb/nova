@@ -95,6 +95,7 @@ ShellRoot {
     same([light("Caffeine").behind, light("Night light").behind, light("Screen recording").behind, light("Do not disturb").behind], [0, 1, 2, 3],
       "side by side by the clock")
     same(light("Caffeine").Accessible.checked, true, "and say so to a screen reader")
+    same(widget.vital, true, "a recording's light is one of the last to go from a bar with no room")
     light("Night light").click(Qt.LeftButton)
     light("Screen recording").click(Qt.LeftButton)
     same([nightLight.enabled, fakeBar.ran[2]], [false, "nova-capture-screenrecording"], "a click on a lit one turns it off")

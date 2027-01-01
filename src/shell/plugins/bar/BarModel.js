@@ -78,13 +78,14 @@ function squeeze(items, over) {
   return over
 }
 
-// Fits the three sections, lists of { key, width, least }, into a bar
+// Fits the three sections, lists of { key, width, least, vital }, into a bar
 // <length> long, <edge> in from each end, with the centre's <anchor>-th item
 // (or for -1 the centre as a whole) in the middle. What does not fit takes,
 // in turn: the room that widgets can spare, the centre's own first; the
-// middle, moved over to where there is room; and whole widgets, the centre's
-// first and then those beside it. { x: where the centre starts, widths:
-// { key: px } }, 0 for a widget left out.
+// middle, moved over to where there is room; the room the middle can spare;
+// and whole widgets, the centre's first and then those beside it, a <vital>
+// one last. { x: where the centre starts, widths: { key: px } }, 0 for a
+// widget left out.
 function fit(length, edge, left, center, right, anchor) {
   const sum = items => items.reduce((all, item) => all + item.width, 0)
   const core = anchor < 0 ? center : [center[anchor]]
@@ -101,8 +102,10 @@ function fit(length, edge, left, center, right, anchor) {
     shift = (sides[tight].over - short) * (tight === 0 ? 1 : -1)
     sides[tight].over = short
   }
+  const over = sides.reduce((all, side) => all + Math.max(0, side.over), 0)
+  if (over > 0 && squeeze(core, over) < over) return fit(length, edge, left, center, right, anchor)
   for (const side of sides) {
-    for (const item of side.items) {
+    for (const item of side.items.filter(item => !item.vital).concat(side.items.filter(item => item.vital))) {
       if (side.over <= 0) break
       side.over -= item.width
       item.width = 0

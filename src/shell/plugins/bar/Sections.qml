@@ -20,7 +20,7 @@ Item {
   readonly property var fitted: {
     const sizes = name => bar.layout[name].map(item => {
       const slot = slots.find(slot => slot.key === item.key)
-      return { key: item.key, width: slot?.wants ?? 0, least: slot?.least ?? 0 }
+      return { key: item.key, width: slot?.wants ?? 0, least: slot?.least ?? 0, vital: slot?.vital === true }
     })
     return BarModel.fit(width, edge, sizes("left"), sizes("center"), sizes("right"),
       bar.layout.center.findIndex(item => item.entry.id === bar.anchor))
