@@ -127,6 +127,8 @@ ShellRoot {
   function field() {
     return all(window.contentItem, item => item.placeholderText !== undefined)[0] || null
   }
+  // Whether the window was there still, a moment after its last toast left.
+  property bool lingered: false
 
   property var friend: null
   property var steps: [
@@ -166,7 +168,10 @@ ShellRoot {
     ["a small move of the pointer moves nothing away", () => input.mouseDrag(card("holiday-pictures.zip"), 100, 20, 30, 0, Qt.LeftButton, Qt.NoModifier, 20), () => card("holiday-pictures.zip").swiped === 0],
     ["a swipe sends one to the list", () => input.mouseDrag(card("holiday-pictures.zip"), 20, 20, 250, 0, Qt.LeftButton, Qt.NoModifier, 20), () => !card("holiday-pictures.zip")],
     ["a right click does", () => input.mouseClick(card("Copied"), 100, 10, Qt.RightButton), () => !card("Copied")],
-    ["all dismissed, the window goes", () => service.dismissAll(), () => !window.visible],
+    ["the last one is seen out, and the window goes", () => {
+      service.dismissAll()
+      Qt.callLater(() => Qt.callLater(() => lingered = window.visible))
+    }, () => lingered && !window.visible],
 
     ["the pointer on the lower of two", () => {
       service.clear(service.now)

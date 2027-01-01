@@ -20,10 +20,11 @@ PanelWindow {
   readonly property bool answering: service.replying !== "" && service.replyIn !== "list"
   readonly property bool typing: answering && service.replyIn === where
   property bool settled: false
+  readonly property bool any: service.piles.length > 0
   // Whether the pointer is on a toast.
   readonly property bool pointed: pointer.hovered && visible
 
-  visible: service.piles.length > 0 || leaving.running
+  visible: false
   color: "transparent"
   exclusionMode: ExclusionMode.Ignore
   anchors { top: true; bottom: true; left: true; right: true }
@@ -48,15 +49,17 @@ PanelWindow {
     onTriggered: window.settled = true
   }
 
-  // The last toast's way out.
+  // The last toast is seen out.
+  onAnyChanged: {
+    if (any) visible = true
+    else leaving.restart()
+  }
+  Component.onCompleted: visible = any
+
   Timer {
     id: leaving
     interval: Style.motion.pop
-  }
-
-  Connections {
-    target: window.service
-    function onPilesChanged() { if (window.service.piles.length === 0 && window.visible) leaving.restart() }
+    onTriggered: window.visible = window.any
   }
 
   MouseArea {
