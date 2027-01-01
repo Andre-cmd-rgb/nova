@@ -143,7 +143,8 @@ sweep() {
 homes() {
   local name uid gid home notes
   while IFS=: read -r name _ uid gid _ home _ <&4; do
-    ((uid >= 1000 && uid < 60000)) && [[ -d $home/.local/state/nova ]] || continue
+    # systemd-homed's people end at 60513.
+    ((uid >= 1000 && uid < 60514)) && [[ -d $home/.local/state/nova ]] || continue
     as() { setpriv --reuid="$uid" --regid="$gid" --init-groups env -i PATH=/usr/bin HOME="$home" "$@"; }
     if notes=$(as bash "$tools/nova-home" restore 2>&1); then
       as rm -rf -- "$home/.local/state/nova" || true
