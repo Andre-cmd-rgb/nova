@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/andre-cmd-rgb/nova-ci:latest
-      options: --init --privileged --pid=host -v /dev:/dev
+      options: --init --privileged -v /lib/modules:/lib/modules:ro
       credentials: { username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
     timeout-minutes: 15
     steps:
