@@ -32,9 +32,6 @@ Item {
   // Each screen's own picture, by the screen's key; kept in `kept`.
   property var own: ({})
 
-  // A theme's colours and shell settings, held until its picture comes in.
-  property var theme: null
-
   readonly property alias desktops: screens
 
   // A monitor is the same one on another port.
@@ -91,17 +88,6 @@ Item {
     file = ""
   }
 
-  // As the picture starts to come in, or when none does in time.
-  function takeTheme() {
-    if (!theme) return
-    const { colors, shell } = theme
-    theme = null
-    themeLate.stop()
-    Commons.Color.loadColors(colors)
-    Commons.Color.loadShell(shell)
-    Style.scheduleRefresh()
-  }
-
   // A double-click on the desktop.
   function pick(theme) {
     Quickshell.execDetached(theme ? ["nova-theme", "pick"] : ["nova-theme", "bg", "pick"])
@@ -145,20 +131,15 @@ Item {
       if (path !== background.file) background.bring(path, {})
     }
 
+    // A theme's colours at once, as the windows take them, and its picture.
     // <finalPath> names <path> by way of the theme in use, and stays when
     // the theme is made again.
     function themeTransition(fromPath: string, path: string, finalPath: string, colorsB64: string, shellB64: string): void {
-      background.theme = { colors: Util.decodeBase64(colorsB64), shell: Util.decodeBase64(shellB64) }
-      if (path === background.file) return background.takeTheme()
-      themeLate.restart()
-      background.bring(finalPath || path, { file: path, from: fromPath })
+      Commons.Color.loadColors(Util.decodeBase64(colorsB64))
+      Commons.Color.loadShell(Util.decodeBase64(shellB64))
+      Style.scheduleRefresh()
+      if (path !== background.file) background.bring(finalPath || path, { file: path, from: fromPath })
     }
-  }
-
-  Timer {
-    id: themeLate
-    interval: 200
-    onTriggered: background.takeTheme()
   }
 
   // What Settings and the picker would wait for as they open (a new

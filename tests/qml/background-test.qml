@@ -13,7 +13,7 @@ import "plugins/background"
 // The desktop's background (plugins/background) on sway's headless screens:
 // every frame drawn has a picture, and the last has it read at the screen's
 // own pixels; at rest the picture is let go and the window draws nothing. A
-// change fades in, a theme's colours with it; a screen plugged in has the
+// change fades in, a theme's colours at once; a screen plugged in has the
 // picture in its first frame; a screen may have its own, until one is chosen
 // for all.
 ShellRoot {
@@ -161,20 +161,17 @@ ShellRoot {
     })
   }
 
-  // The theme's colours come as its picture starts to, not before; at once
-  // when the picture is the same.
+  // A theme's colours come at once, whether or not its picture changes.
   function themed() {
-    const before = String(Commons.Color.background)
-    const colors = hue => Qt.btoa(Array.from("background = \"" + hue + "\"\nforeground = \"#ffffff\"\n", letter => letter.charCodeAt(0)))
-    ipc.themeTransition("", path("c"), "", colors("#102030"), "")
-    check(String(Commons.Color.background) === before, "a theme's colours wait for its picture")
-    waiter.when(() => String(Commons.Color.background) === "#102030", "a theme's colours come", () => {
-      check(desktopOn("HEADLESS-1").fading, "a theme's colours come as its picture starts to")
-      settled("a theme's picture", { "*": "c" }, () => {
-        ipc.themeTransition("", path("c"), "", colors("#203040"), "")
-        check(String(Commons.Color.background) === "#203040", "with the same picture, they come at once")
-        settled("the same picture", { "*": "c" }, hidden)
-      })
+    const themeWith = hue => {
+      const colors = Array.from("background = \"" + hue + "\"\nforeground = \"#ffffff\"\n", letter => letter.charCodeAt(0))
+      ipc.themeTransition("", path("c"), "", Qt.btoa(colors), "")
+      check(String(Commons.Color.background) === hue, "a theme's colours come at once: " + hue)
+    }
+    themeWith("#102030")
+    settled("a theme's picture", { "*": "c" }, () => {
+      themeWith("#203040")
+      settled("the same picture", { "*": "c" }, hidden)
     })
   }
 

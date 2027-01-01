@@ -74,7 +74,6 @@ PanelWindow {
   // The new picture is the one shown: first read by the image under, which
   // finds it in Qt's cache while the one over still holds it.
   function arrive() {
-    plugin.takeTheme()
     over.opacity = 1
     from = incoming
     shown = incoming
@@ -162,7 +161,6 @@ PanelWindow {
     to: 1
     duration: Math.min(Style.motion.fade, 320) // style-values: the slowest a whole screen may change
     easing.type: Easing.InOutQuad
-    onStarted: desktop.plugin.takeTheme()
     onFinished: desktop.arrive()
   }
 
