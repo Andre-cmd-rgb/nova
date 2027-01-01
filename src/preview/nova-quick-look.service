@@ -6,6 +6,7 @@ PartOf=nova-session.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+TimeoutSec=10
 ExecStart=/usr/bin/install -Dm644 -t %t/dbus-1/services /usr/share/nova/quick-look/org.gnome.NautilusPreviewer.service
 ExecStart=-/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
 ExecStop=/usr/bin/rm -f %t/dbus-1/services/org.gnome.NautilusPreviewer.service

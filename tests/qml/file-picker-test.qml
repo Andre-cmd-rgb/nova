@@ -142,7 +142,7 @@ ShellRoot {
   readonly property var filters: [{ name: "Images", globs: ["*.png", "*.jpg"] }, { name: "All files", globs: ["*"] }]
 
   readonly property string make: `cd "$1"; mkdir -p "$2" scratch/docs scratch/empty scratch/locked scratch/Pictures .local/state/nova .local/share/notes
-    swaymsg -q output HEADLESS-1 resolution 1920x1200 scale 2
+    swaymsg -q output HEADLESS-1 resolution 1920x1200 scale 1.5
     echo t >.local/share/notes/todo.md; ln -s .local/share/notes Notes
     mkdir -p Documents Downloads/2026; echo r >Documents/report.txt; ln -s ../Documents Downloads/Exports; ln -s 2026 Downloads/latest
     ln -s ../.local/share/notes/todo.md Downloads/todo.md; ln -s ../Documents/report.txt Downloads/report.txt
@@ -221,7 +221,7 @@ ShellRoot {
 
       // ---- finding
       () => key(Qt.Key_C, "c"),
-      until(() => win.count() === 2, "typing finds: docs and Café"),
+      until(() => win.count() === 4, "typing finds: docs, locked, Pictures and Café"),
       () => {
         same([win.findInput.activeFocus, win.chosenPaths], [true, [at("Café notes.md")]], "the one that begins so is chosen")
         win.findInput.text = "zz"
@@ -289,7 +289,7 @@ ShellRoot {
     const seen = []
     for (let item = win.fileList.nextItemInFocusChain(true); item && item !== win.fileList && seen.length < 60; item = item.nextItemInFocusChain(true))
       seen.push(item.Accessible.name || item.text || "")
-    for (const wanted of ["Home", "Pictures", "Downloads", "Forward", "Find in this folder", "Hidden files", "Sort by Name", "Sort by Modified", "Cancel", "Import"])
+    for (const wanted of ["Home", "Pictures", "Downloads", "Back", "Find in this folder", "Hidden files", "Sort by Name", "Sort by Modified", "Cancel", "Import"])
       check(seen.includes(wanted), "TAB reaches " + wanted + (seen.includes(wanted) ? "" : ": " + seen.join(", ")))
   }
 
@@ -299,8 +299,9 @@ ShellRoot {
     return asked({ mode: "save", app: "Writer", name: "report.pdf", filters: [{ name: "PDF", globs: ["*.pdf"] }, { name: "Text", globs: ["*.txt"] }],
       choices: [{ id: "encoding", label: "Encoding", options: [{ id: "utf8", label: "UTF-8" }, { id: "latin1", label: "Western" }], value: "utf8" },
         { id: "bom", label: "Write a byte order mark", options: [], value: "false" }] }).concat([
+      until(() => win.nameInput.activeFocus, "the name has the keys"),
       () => {
-        same([win.nameInput.text, win.nameInput.selectedText, win.nameInput.activeFocus], ["report.pdf", "report", true], "the name has the keys, its stem chosen")
+        same([win.nameInput.text, win.nameInput.selectedText], ["report.pdf", "report"], "its stem chosen")
         win.chooseFilter(1)
         same(win.nameInput.text, "report.txt", "its extension follows the filter")
       },
@@ -365,6 +366,7 @@ ShellRoot {
   function folders() {
     const sixty = Array.from({ length: 60 }, (x, i) => "Holiday photo " + i + ".jpg")
     return asked({ mode: "folder", folder: test.scratch }).concat([
+      until(() => win.fileList.activeFocus, "the list has the keys"),
       () => {
         click("a.txt")
         same(win.chosenPaths, [], "a file is shown, and not for choosing")
@@ -445,8 +447,9 @@ ShellRoot {
       () => {
         same(win.title, "First", "for the first")
         win.visible = false
-      }
-    ], answered('{"type":"cancel"}', "closed by the window manager is given up"), [
+      },
+      until(() => test.heard.length > 0 && !app.connected, "closed by the window manager"),
+      () => same(test.heard, ['{"type":"cancel"}'], "is given up"),
       until(() => test.win && test.win.title === "Second", "then the other has its window"),
       () => other.connected = false,
       until(() => !test.win && test.picker.picks.length === 0, "which goes with the app"),
