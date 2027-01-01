@@ -45,7 +45,7 @@ ShellRoot {
         ButtonGroup { id: group; name: "Size"; options: ["a", "b", "c"]; value: test.size; onChanged: value => test.size = value }
         Dropdown { id: dropdown; name: "Font"; options: ["Iosevka", "Mono", "Noto"]; value: test.font; onChanged: value => test.font = value }
         LevelSlider { id: slider; name: "Volume"; value: test.level; onLetGo: at => test.level = at }
-        SearchField { id: search; onTextChanged: test.found = text }
+        SearchField { id: search; onTextEdited: test.found = text }
       }
     }
   }
