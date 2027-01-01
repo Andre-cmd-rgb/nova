@@ -42,6 +42,7 @@ nova.window("org\\.quickshell", { float = true, center = true })
 nova.window({ class = "org\\.quickshell", title = "Welcome to Nova" }, { pin = true })
 
 -- Small tools and viewers, in the middle at 876x600, or most of a small screen.
+-- Not what shows documents: a PDF is read beside the notes taken of it.
 nova.window({ tag = "floating-window" }, {
   float = true,
   center = true,
@@ -49,8 +50,8 @@ nova.window({ tag = "floating-window" }, {
 })
 for _, class in ipairs({
   "org\\.nova\\.(btop|terminal|bash)", "org\\.codeberg\\.dnkl\\.foot", "TUI\\.float",
-  "imv|mpv|org\\.gnome\\.(Loupe|Evince|Papers|FileRoller|font-viewer|Characters|baobab|DiskUtility)",
-  "org\\.kde\\.(gwenview|okular|ark|kcharselect|partitionmanager)",
+  "imv|mpv|org\\.gnome\\.(Loupe|FileRoller|font-viewer|Characters|baobab|DiskUtility)",
+  "org\\.kde\\.(gwenview|ark|kcharselect|partitionmanager)",
   "(org\\.pulseaudio\\.)?pavucontrol|nm-connection-editor|\\.?blueman-manager(-wrapped)?|system-config-printer",
   -- Every window of a portal is a dialog: a file, a screen to share, a permission.
   "xdg-desktop-portal-(gtk|gnome|kde)|org\\.freedesktop\\.impl\\.portal\\.desktop\\.kde",
