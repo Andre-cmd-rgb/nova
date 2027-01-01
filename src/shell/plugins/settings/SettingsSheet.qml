@@ -89,11 +89,13 @@ FocusScope {
       MouseArea { anchors.fill: parent }
 
       Flickable {
+        id: body
         anchors { fill: parent; leftMargin: card.inset.left; rightMargin: card.inset.right; topMargin: card.inset.top; bottomMargin: card.inset.bottom }
         contentHeight: form.implicitHeight
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         clip: interactive
+        TouchpadScroll { z: -1; flickable: body }
 
         // What the keys go to is brought in sight, with a heading over it.
         readonly property Item focused: root.opened ? Window.activeFocusItem : null

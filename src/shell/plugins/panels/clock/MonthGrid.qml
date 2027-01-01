@@ -148,6 +148,7 @@ Row {
         Accessible.role: Accessible.Button
         Accessible.name: ClockFormat.dayOf(Model.noonOf(key), "dddd d MMMM") + (modelData.today ? ", today" : "") + (grid.panel.busy[key] === true ? ", busy" : "")
         Accessible.selected: key === grid.panel.chosen
+        Accessible.focused: key === grid.panel.chosen
         Accessible.onPressAction: grid.panel.choose(key)
 
         TapHandler {

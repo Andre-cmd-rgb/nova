@@ -1,0 +1,10 @@
+#!/bin/bash
+
+# nova:summary=Say whether this is a snapshot, started from the boot menu
+# nova:hidden=true
+
+# What is changed in one is gone with the restart, and the boot partition is
+# not in it: a kernel put there from a snapshot would find no modules in the
+# system itself, which then does not start. Exits 0 in one, else 1.
+
+exec grep -qsE 'subvol=[^ ,]*/[0-9]+/snapshot([ ,]|$)' "${NOVA_CMDLINE:-/proc/cmdline}"

@@ -53,6 +53,8 @@ Column {
     x: -Style.space(10)
     columns: shelf.columns
     activeFocusOnTab: true
+    Accessible.role: Accessible.List
+    Accessible.name: shelf.title
     Keys.onPressed: event => {
       var by = ({ [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -shelf.columns, [Qt.Key_Down]: shelf.columns })[event.key]
       if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) shelf.store.show(shelf.shown[at])

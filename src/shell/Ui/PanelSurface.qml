@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import "Popups.js" as Popups
@@ -24,6 +25,7 @@ PanelWindow {
   property real wantHeight: 0
   property real tallest: 0
 
+  property alias padding: card.padding
   default property alias content: card.content
 
   readonly property QtObject bar: host ? host.bar : null
@@ -61,6 +63,19 @@ PanelWindow {
   property bool _takingOver: false
   // Closed for another to open in its place: it goes at once.
   property bool _handingOver: false
+  // Yet it keeps the keyboard, unseen, until that one has it: what is pressed
+  // in between would go to the window below. PanelKeys passes it on.
+  property bool _lending: false
+  readonly property bool _takesKeys: open || host?.handingOver === true
+    || _lending && !!bar?.popup && !bar.popupSurface?.hasKeys
+  on_TakesKeysChanged: if (!_takesKeys) _settled = false
+
+  // Whether it has the keyboard; a test, on a screen with none, says it. What
+  // was pressed since the key that opened it, which Hyprland has kept
+  // (data/hypr/typing.lua), can come then.
+  property bool hasKeys: card.Window.active
+  property var hyprland: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
+  onHasKeysChanged: if (hasKeys && open) hyprland?.dispatch("nova.give_keys")
 
   function close() {
     Popups.dismiss(surface)
@@ -89,7 +104,7 @@ PanelWindow {
   }
 
   screen: _barWindow ? _barWindow.screen : null
-  visible: open || card.opacity > 0 || _takingOver
+  visible: _takesKeys || card.opacity > 0 || _takingOver
   color: "transparent"
   exclusionMode: ExclusionMode.Ignore
   anchors { left: true; right: true; top: true; bottom: true }
@@ -100,17 +115,17 @@ PanelWindow {
   // None the moment it closes, not after the fade. Exclusive at first, as
   // Hyprland gives an OnDemand surface the focus only when it maps; then
   // OnDemand, as Exclusive takes the pointer of every other monitor too.
-  WlrLayershell.keyboardFocus: !open ? WlrKeyboardFocus.None : _settled ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+  WlrLayershell.keyboardFocus: !_takesKeys ? WlrKeyboardFocus.None : _settled ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
   // The bar has one panel open at a time.
   onOpenChanged: {
     if (open && keys) Qt.callLater(() => { if (surface.open && surface.keys) surface.keys.forceActiveFocus() })
-    if (!open) _settled = false
     if (!bar) return
     const key = host || surface
     _handingOver = !open && !!host && host.handingOver === true
+    _lending = _handingOver
     _takingOver = open && !!bar.popup && bar.popup !== key
-    bar.claimPopup(key, open)
+    bar.claimPopup(key, open, surface)
   }
 
   TransformWatcher {
@@ -129,6 +144,13 @@ PanelWindow {
     interval: 150
     running: surface._takingOver
     onTriggered: surface._takingOver = false
+  }
+
+  // Not for long, should that one not come.
+  Timer {
+    interval: 1000
+    running: surface._lending
+    onTriggered: surface._lending = false
   }
 
   Timer {

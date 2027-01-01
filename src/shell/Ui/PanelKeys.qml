@@ -9,7 +9,9 @@ import QtQuick
 //   struck(text)   any other character, which also goes on to the focus
 //
 // It hears the keys before the item with the focus. A panel with a field to type
-// in sets <typing> while it shows, and every key goes to the focus.
+// in sets <typing> while it shows, and every key goes to the focus. Closed for
+// another panel, it still has the keyboard until that one is on screen: what is
+// pressed then is for that one.
 Item {
   id: keys
 
@@ -24,11 +26,15 @@ Item {
   // h, j, k and l, as the arrows.
   readonly property var _vim: ({ h: [-1, 0], j: [0, 1], k: [0, -1], l: [1, 0] })
 
+  readonly property bool closed: !!panel && panel.opened === false
+
   focus: true
   Keys.priority: Keys.BeforeItem
+  Keys.forwardTo: closed && panel.bar?.popupSurface?.keys ? [panel.bar.popupSurface.keys] : []
   Keys.onPressed: event => {
-    if (typing) return
+    if (typing && !closed) return
     event.accepted = true
+    if (closed) return
     const vim = _vim[event.text]
     switch (event.key) {
     case Qt.Key_Escape: if (panel) panel.close(); return

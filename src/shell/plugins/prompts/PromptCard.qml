@@ -21,7 +21,8 @@ import qs.Ui
 // 0.8 s from any key or click on it before then: only Escape, Cancel and
 // typing in a field do something, and the rest is switched off, a button
 // already pressed with it. A question that gives an app something (<grants>)
-// starts on Cancel. One covered by another card is held anew as the keys
+// starts on Cancel, with nothing of its list picked; what is picked then is
+// what Return gives. One covered by another card is held anew as the keys
 // come back to it.
 Item {
   id: root
@@ -51,6 +52,11 @@ Item {
   property bool leaving: false
   property bool capsLock: false
   property int shake: 0
+
+  // Nothing of its list is picked yet: there is no answer to give.
+  readonly property bool unpicked: !!ask && ask.choices.length > 0 && chosenId === ""
+  // Return gives its answer, and not Cancel.
+  readonly property bool sure: !!ask && (!ask.grants || chosenId !== "")
 
   property bool held: false
   // A frame with the question in it is on its way to the screen.
@@ -100,7 +106,7 @@ Item {
   }
 
   function answer() {
-    if (!ask || checking || leaving || held) return
+    if (!ask || checking || leaving || held || unpicked) return
     const texts = inputs().map(input => input.text)
     if (texts.includes("")) return takeKeys()
     wrong = ""
@@ -180,7 +186,7 @@ Item {
     let to = surface.keys
     if (checking || leaving) to = surface.keys
     else if (all.length > 0) to = all.find(input => input.text === "") || all[all.length - 1]
-    else if (!held && ask.accept !== "") to = ask.grants ? surface.cancelButton : surface.acceptButton
+    else if (!held && ask.accept !== "") to = sure ? surface.acceptButton : surface.cancelButton
     to.forceActiveFocus()
   }
 
@@ -231,8 +237,14 @@ Item {
     const last = ask.choices.length - 1
     if (last < 0 || checking) return
     const at = Math.max(0, Math.min(last, ask.choices.findIndex(choice => choice.id === chosenId) + step))
-    chosenId = ask.choices[at].id
+    pick(ask.choices[at].id)
+  }
+
+  // Return gives it from now on.
+  function pick(id) {
+    chosenId = id
     reveal()
+    takeKeys()
   }
 
   // The chosen one in sight: it is what a yes gives.
@@ -500,6 +512,7 @@ Item {
               interactive: contentHeight > height
               boundsBehavior: Flickable.StopAtBounds
               spacing: Style.spacing.xxs
+              TouchpadScroll { flickable: choices }
               model: root.ask?.choices ?? []
 
               delegate: Column {
@@ -581,7 +594,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.chosenId = choice.modelData.id
+                    onClicked: root.pick(choice.modelData.id)
                   }
                 }
               }
@@ -634,7 +647,7 @@ Item {
             // The one Return gives is filled.
             Row {
               id: answers
-              readonly property bool no: cancelButton.activeFocus || (root.held && root.ask?.grants === true)
+              readonly property bool no: cancelButton.activeFocus || root.unpicked || (root.held && !root.sure)
               anchors.right: parent.right
               spacing: Style.space(8)
 
@@ -648,7 +661,7 @@ Item {
               Answer {
                 id: acceptButton
                 visible: text !== ""
-                enabled: !root.held && !root.checking
+                enabled: !root.held && !root.checking && !root.unpicked
                 opacity: enabled ? 1 : 0.5
                 selected: !answers.no
                 text: root.ask?.accept ?? ""

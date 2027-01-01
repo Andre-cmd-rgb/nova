@@ -142,7 +142,7 @@ fn at_rest_no_thread_of_the_daemon_wakes_up() {
     // through there. What the kernel then keeps from others is its environment too.
     assert!(fs::read(format!("/proc/{}/environ", daemon.0.id())).is_err());
     // Every duty is there, asleep.
-    assert!(before.len() >= 12, "{before:?}");
+    assert!(before.len() >= 13, "{before:?}");
     thread::sleep(Duration::from_secs(8));
     assert_eq!(wakes(daemon.0.id()), before);
 }

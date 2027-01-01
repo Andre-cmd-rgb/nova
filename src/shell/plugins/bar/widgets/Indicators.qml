@@ -48,7 +48,7 @@ BarWidget {
     x: widget.width - (behind + 1) * slot
     veiled: !on && !(widget.peeks && x >= 0)
     pressable: !veiled
-    opacity: veiled ? 0 : on ? 1 : 0.45
+    opacity: veiled ? 0 : on || lit ? 1 : 0.45
 
     Accessible.role: Accessible.CheckBox
     Accessible.name: name

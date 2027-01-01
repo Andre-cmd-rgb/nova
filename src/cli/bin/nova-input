@@ -121,9 +121,16 @@ reload_hyprland() {
   if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then hyprctl reload; else hyprctl -i 0 reload; fi
 }
 
-# The layouts keyboard.lua puts US ahead of, a word each.
+# The layouts keyboard.lua puts US ahead of, as it has them, a word each; and
+# whether <layout[:variant]> is one.
 non_latin() {
   sed -n 's/^local NON_LATIN = "\(.*\)"$/\1/p' "$DEFAULTS/keyboard.lua" 2>/dev/null || true
+}
+
+without_latin() { # layout[:variant]
+  local listed
+  listed=" $(non_latin) "
+  [[ $listed != *" -$1 "* && ($listed == *" ${1%%:*} "* || $listed == *" $1 "*) ]]
 }
 
 # How many fingers swipe between workspaces as Nova comes; nothing where its
@@ -204,14 +211,14 @@ cmd_show() {
 }
 
 cmd_layouts() {
-  local word first
+  local word us=''
   (($# >= 1 && $# <= 4)) || die "one layout to four: nova input layouts us de:nodeadkeys"
   for word in "$@"; do need_layout "$word"; done
   [[ $(printf '%s\n' "$@" | sort | uniq -d) == "" ]] || die "a layout is named twice"
   # The US that keyboard.lua puts ahead of a non-Latin first one is one of xkb's four.
-  first=${1%%:*}
-  if [[ $# == 4 && " $(non_latin) " == *" $first "* && " ${*%%:*} " != *" us "* ]]; then
-    die "$first first gets US ahead of it, and xkb takes four layouts at most: name three, or US among the four"
+  if (($# == 4)) && without_latin "$1"; then
+    for word in "$@"; do [[ ${word%%:*} != us ]] || without_latin "$word" || us=$word; done
+    [[ -n $us ]] || die "$1 first gets US ahead of it, and xkb takes four layouts at most: name three, or US among the four"
   fi
   change '.layouts = $ARGS.positional' --args "$@"
   tell_login

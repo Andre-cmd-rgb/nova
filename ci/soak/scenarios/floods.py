@@ -1,12 +1,15 @@
-"""More than anybody would send: notifications, icons, copies, apps, songs."""
+"""More than anybody would send: notifications, icons, copies, apps, songs,
+and weeks without a restart."""
 import os
 import signal
 import threading
 import time
 
-from desktop import HERE, PERSON, pss, read, wait
+from desktop import HERE, PERSON, files_open, heap, made_of, pss, run, wait
 
-from . import close_all, scenario
+from . import close_all, panels, plug, scenario, unplug
+from .lock import SLEEP, asleep, held, secure, suspend, unlock
+from .screens import GONE
 
 
 class Pulse:
@@ -37,7 +40,10 @@ def throw(desk, *words, **more):
     return desk.person("python3", HERE + "/flood.py", *words, timeout=90, **more)
 
 
-@scenario("500 notifications at once, of every bad kind", allow=[r"image|picture|Image|pixmap|action set of an invalid length"], warm=True, grows=260)  # the last 50 are kept, each with all its words
+BAD = r"image|picture|Image|pixmap|action set of an invalid length"  # what flood.py's notifications are made of
+
+
+@scenario("500 notifications at once, of every bad kind", allow=[BAD], warm=True, grows=260)  # the last 50 are kept, each with all its words
 def notifications(desk, trial):
     pulse = Pulse(desk)
     done = throw(desk, "notifications", 500, trial.random.random())
@@ -153,7 +159,7 @@ def large_copies(desk, trial):
     os.remove(made)
 
 
-@scenario("5,000 apps, and some that are none", allow=[r"no/such/icon"], grows=260)  # of QML's own heap, which Qt gives back late
+@scenario("5,000 apps, and some that are none", allow=[r"no/such/icon", r"invalid line in desktop entry"], grows=260)  # of QML's own heap, which Qt gives back late
 def apps(desk, trial):
     folder = desk.environment["HOME"] + "/.local/share/applications"
     desk.person("mkdir", "-p", folder)
@@ -164,7 +170,7 @@ def apps(desk, trial):
     os.mkfifo(folder + "/pipe.desktop")
     os.symlink("loop.desktop", folder + "/loop.desktop")
     os.symlink("/dev/zero", folder + "/zero.desktop")
-    for name, words in {"empty": b"", "noise": os.urandom(100_000), "long": b"[Desktop Entry]\nName=" + b"N" * 5_000_000 + b"\nExec=true\nType=Application\n"}.items():
+    for name, words in {"empty": b"", "noise": trial.random.randbytes(100_000), "long": b"[Desktop Entry]\nName=" + b"N" * 5_000_000 + b"\nExec=true\nType=Application\n"}.items():
         with open(f"{folder}/{name}.desktop", "wb") as file:
             file.write(words)
     pulse = Pulse(desk)
@@ -180,7 +186,81 @@ def apps(desk, trial):
             desk.key("Return")
             trial.check(wait(lambda: os.path.exists("/tmp/soak-app-4999"), 5), "the last app installed does not start from the menu")
         desk.ipc("shell", "hide", "nova.menu")
-    pulse.stop(trial, 2)
+    pulse.stop(trial, 5)  # a look at why an answer is late takes as long again
     desk.person("sh", "-c", f"rm -rf '{folder}'")
     desk.settle(30)
-    trial.note(f"the shell with them gone: {pss(desk.shell()):.0f} MB; threads {read(f'/proc/{desk.shell()}/status').split('Threads:')[1].split()[0]}")
+    held = made_of(desk.shell())
+    # What the list took is garbage now, collected as a window closes (Panels.qml).
+    desk.ipc("shell", "summon", "nova.settings", "{}")
+    time.sleep(1)
+    desk.ipc("shell", "hide", "nova.settings")
+    time.sleep(2)
+    desk.settle()
+    trial.note(f"the shell with them gone: {held}")
+    trial.note(f"once a window was closed: {heap(desk.shell(), give_back=True).get('allocated', 0):.0f} in use; {made_of(desk.shell())}")
+
+
+@scenario("three weeks without a restart", allow=[*GONE, *SLEEP, BAD, r"[Tt]ime has been changed|[Cc]lock"], warm=True, login={}, grows=130)
+def weeks(desk, trial):
+    """A day each round: a night asleep, the lock opened, a screen on the desk
+    and off it, apps updated, messages, copies, and some windows opened and
+    closed."""
+    began, monotonic, mark, told = time.time(), time.monotonic(), desk.journal_end(), []
+    folder = desk.environment["HOME"] + "/.local/share/applications"
+    desk.person("mkdir", "-p", folder)
+
+    def update(numbers, version):
+        for number in numbers:
+            with open(f"{folder}/soak-{number}.desktop", "w") as file:
+                file.write(f"[Desktop Entry]\nType=Application\nName=Soak App {number}\nComment=Version {version}\nExec=true\nIcon=soak\nCategories=Utility;\n")
+
+    def state():
+        return int(run("du", "-sk", desk.environment["HOME"]).stdout.split()[0]) / 1024
+
+    def look(day):
+        desk.settle()
+        shell = desk.shell()
+        told.append({"in use": heap(shell, give_back=True).get("allocated", 0), "held": pss(shell), "files": files_open(shell), "on disk": state()})
+        trial.note(f"after day {day}: " + ", ".join(f"{what} {count:.0f}" for what, count in told[-1].items()))
+        if told[-1]["held"] > told[0]["held"] + 100:
+            trial.note(made_of(shell))
+
+    update(range(300), 0)
+    slowest = 0
+    try:
+        for day in trial.rounds(21, 260):
+            suspend()
+            trial.check(wait(asleep, 10, 0.02), "the computer did not go to sleep")
+            time.clock_settime(time.CLOCK_REALTIME, time.time() + 86400)
+            wait(lambda: not asleep(), 10)
+            trial.check(held(desk) and secure(desk), f"awake after a night, and not locked: {desk.lock_state()}")
+            unlock(desk, trial)
+            plug(desk, "SOAK-1", "1920x1200", 1.25)
+            throw(desk, "notifications", 15, trial.random.random())
+            update(trial.random.sample(range(300), 20), day)
+            for _ in range(20):
+                desk.ipc("shell", "ping")
+                slowest = max(slowest, desk.took)
+            for number in range(5):
+                desk.copy(f"copied on day {day}, {number} {'x' * 2000}".encode())
+            for plugin, payload in trial.random.sample(panels(), 5):
+                desk.ipc("shell", "summon", plugin, payload)
+                time.sleep(0.3)
+                desk.ipc("shell", "hide", plugin)
+            unplug(desk, "SOAK-1")
+            desk.ipc("notifications", "dismissAll")
+            if day % 6 == 2:
+                look(day + 1)
+    finally:
+        time.clock_settime(time.CLOCK_REALTIME, began + time.monotonic() - monotonic)
+    close_all(desk)
+    desk.person("pkill", "-x", "wl-copy")
+    trial.note(f"the shell is {made_of(desk.shell())}")
+    desk.person("sh", "-c", f"rm -f '{folder}'/soak-*")
+    first, last = told[0], told[-1]
+    trial.check(0 < last["in use"] < first["in use"] + 30, f"{first['in use']:.0f} MB were in use in the first days, {last['in use']:.0f} after weeks")
+    trial.check(last["files"] <= first["files"] + 5, f"the shell had {first['files']} files open in the first days, and {last['files']} after weeks")
+    trial.check(last["on disk"] < first["on disk"] + 20, f"what is kept on disk grew from {first['on disk']:.0f} to {last['on disk']:.0f} MB")
+    lines = sum(who == "nova-shell" for who, _, _ in desk.journal(mark)) / (day + 1)
+    trial.note(f"{lines:.0f} lines a day in the log; the slowest answer as apps were updated: {slowest * 1000:.0f} ms")
+    trial.check(lines < 300, f"the shell writes {lines:.0f} lines a day to the log")

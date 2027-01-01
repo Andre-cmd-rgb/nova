@@ -127,8 +127,9 @@ pub struct Toggle {
 /// (<chosen> at first, else the first) and the switches. It is answered with
 /// <accept> or Cancel (in <cancel>'s words, when given), or only waits, with
 /// no <accept>. Return gives <accept>, but Cancel where it <grants> an app
-/// something (a background, a look at the screen): such a question has no
-/// fields, and any are left out, as Return there would answer yes.
+/// something (a background, a look at the screen), until one of its list is
+/// picked: none is at first. Such a question has no fields, and any are left
+/// out, as Return there would answer yes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub glyph: Glyph,

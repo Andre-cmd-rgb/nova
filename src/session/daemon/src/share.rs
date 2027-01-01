@@ -187,10 +187,10 @@ pub fn screens(monitors: &str) -> BTreeMap<String, Screen> {
 }
 
 /// The card: of the screens, the windows (each by its title and its app), and
-/// an area to draw, those the app takes, or all where it takes none there is,
-/// the first of them chosen; and for an app that wants it the switch that lets
-/// it share the same again without asking, on when xdph says so. It grants the
-/// app a look at the screen: Cancel is chosen at first.
+/// an area to draw, those the app takes, or all where it takes none there is;
+/// and for an app that wants it the switch that lets it share the same again
+/// without asking, on when xdph says so. It grants the app a look at the
+/// screen: none of them is picked at first, and Return is Cancel until one is.
 pub fn ask(
     asker: &Asker,
     outputs: &[Output],

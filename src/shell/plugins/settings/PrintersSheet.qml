@@ -147,6 +147,7 @@ SettingsSheet {
     activeFocusOnTab: true
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    TouchpadScroll { flickable: list }
     model: sheet.fresh
     Keys.onReturnPressed: if (currentIndex >= 0) sheet.choose(sheet.fresh[currentIndex])
     Keys.onEnterPressed: if (currentIndex >= 0) sheet.choose(sheet.fresh[currentIndex])

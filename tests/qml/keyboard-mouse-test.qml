@@ -52,6 +52,9 @@ ShellRoot {
       "a non-Latin layout first gets US ahead of it: the one among them, else one more")
     check(same(Model.ahead(["de", "ru"], nonLatin), ["de", "ru"]) && same(Model.ahead([], nonLatin), []) && same(Model.ahead(["ru"], undefined), ["ru"]),
       "and none for a Latin one first, or no list")
+    const words = ["rs", "-rs:latin", "us:rus"]
+    check(same(Model.ahead(["rs:latin"], words), ["rs:latin"]) && same(Model.ahead(["us:rus"], words), ["us", "us:rus"]) && same(Model.ahead(["rs", "us:rus"], words), ["us", "rs", "us:rus"]),
+      "a variant goes by its own letters, not by its layout's")
     check(same(Model.after(["us", "de"], 0, 1, nonLatin), ["de", "us"]) && same(Model.after(["us", "ru", "de"], 1, 0, nonLatin), ["us", "de"]), "one moved, and one taken out")
     check([[0, 1], [1, -1], [0, 0]].every(way => Model.after(["us", "ru"], way[0], way[1], nonLatin) === null), "with a non-Latin one after it, the US cannot go: Hyprland would have it back first")
     check(Model.after(["us"], 0, 0, nonLatin) === null, "nor the only one")

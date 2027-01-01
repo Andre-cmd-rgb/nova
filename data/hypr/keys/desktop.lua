@@ -13,33 +13,35 @@ nova.bind("XF86Favorites", "Nova menu", shell("menu-root"), { id = "star-key", f
 nova.bind("SUPER + SHIFT + code:201", nil, shell("menu-root"), { field = "nova-menu" })
 nova.bind("SUPER + ALT + SPACE", "Apps menu", shell("menu-apps"), { id = "apps-menu", field = "nova-menu" })
 nova.bind("SUPER + ESCAPE", "System menu", shell("menu-system"), { id = "system-menu", field = "nova-menu" })
+nova.bind("CTRL + ALT + DELETE", "System menu", shell("menu-system"), { id = "ctrl-alt-delete", field = "nova-menu" })
 nova.bind("SUPER + CTRL + O", "Toggle menu", shell("menu-toggle"), { id = "toggle-menu", field = "nova-menu" })
 nova.bind("SUPER + K", "Search keyboard shortcuts", "nova-menu-keybindings", { id = "search-shortcuts", field = "nova-menu" })
 nova.bind("SUPER + CTRL + E", "Emoji", shell("panel-emojis"), { id = "emoji", field = "nova-emojis" })
 nova.bind("SUPER + CTRL + SPACE", "Wallpaper picker", shell("menu-background"), { id = "background-picker", field = "nova-image-picker" })
 nova.bind("SUPER + SHIFT + CTRL + SPACE", "Theme picker", shell("menu-theme"), { id = "theme-picker", field = "nova-image-picker" })
 nova.bind("SUPER + SHIFT + SPACE", "Show or hide the bar", "nova-toggle-bar", { id = "bar" })
+nova.bind("SUPER + B", "Go to the bar", shell("bar-keys"), { id = "bar-keys", field = "nova-keyboard-panel" })
 
 nova.bind("SUPER + comma", "Dismiss last notification", shell("notification-dismiss"), { id = "dismiss-notification" })
 nova.bind("SUPER + SHIFT + comma", "Dismiss all notifications", shell("notification-dismiss-all"), { id = "dismiss-all-notifications" })
 nova.bind("SUPER + ALT + comma", "Open last notification", shell("notification-open"), { id = "open-notification" })
-nova.bind("XF86NotificationCenter", "Notifications", shell("notification-history"), { id = "notification-key" })
-nova.bind("SUPER + SHIFT + ALT + comma", "Notifications", shell("notification-history"), { id = "notification-history" })
+nova.bind("XF86NotificationCenter", "Notifications", shell("notification-history"), { id = "notification-key", field = "nova-keyboard-panel" })
+nova.bind("SUPER + SHIFT + ALT + comma", "Notifications", shell("notification-history"), { id = "notification-history", field = "nova-keyboard-panel" })
 nova.bind("SUPER + CTRL + comma", "Do Not Disturb on or off", "nova-toggle-notification-silencing", { id = "do-not-disturb" })
 
-nova.bind("SUPER + CTRL + A", "Sound panel", shell("panel-audio"), { id = "sound-panel" })
-nova.bind("SUPER + CTRL + B", "Bluetooth panel", shell("panel-bluetooth"), { id = "bluetooth-panel" })
-nova.bind("SUPER + CTRL + W", "Network panel", shell("panel-network"), { id = "network-panel" })
-nova.bind("SUPER + CTRL + P", "Power panel", shell("panel-power"), { id = "power-panel" })
-nova.bind("SUPER + CTRL + D", "Display panel", shell("panel-monitor"), { id = "display-panel" })
-nova.bind("XF86Display", "Display panel", shell("panel-monitor"), { id = "display-key" })
+nova.bind("SUPER + CTRL + A", "Sound panel", shell("panel-audio"), { id = "sound-panel", field = "nova-keyboard-panel" })
+nova.bind("SUPER + CTRL + B", "Bluetooth panel", shell("panel-bluetooth"), { id = "bluetooth-panel", field = "nova-keyboard-panel" })
+nova.bind("SUPER + CTRL + W", "Network panel", shell("panel-network"), { id = "network-panel", field = "nova-keyboard-panel" })
+nova.bind("SUPER + CTRL + P", "Power panel", shell("panel-power"), { id = "power-panel", field = "nova-keyboard-panel" })
+nova.bind("SUPER + CTRL + D", "Display panel", shell("panel-monitor"), { id = "display-panel", field = "nova-keyboard-panel" })
+nova.bind("XF86Display", "Display panel", shell("panel-monitor"), { id = "display-key", field = "nova-keyboard-panel" })
 -- The bar clock's month card, or the Calendar where the bar has no clock.
-nova.bind("SUPER + CTRL + ALT + D", "Calendar", "nova-calendar card", { id = "calendar" })
-nova.bind("SUPER + CTRL + ALT + W", "Weather", shell("panel-weather"), { id = "weather" })
+nova.bind("SUPER + CTRL + ALT + D", "Calendar", "nova-calendar card", { id = "calendar", field = "nova-keyboard-panel" })
+nova.bind("SUPER + CTRL + ALT + W", "Weather", shell("panel-weather"), { id = "weather", field = "nova-keyboard-panel" })
 
 -- The bar's panels by place: 1 is the leftmost of the icons on the right.
 for panel = 1, 9 do
-  nova.bind("SUPER + CTRL + code:" .. (panel + 9), "Panel " .. panel .. " on the bar's right", shell("panel-right-" .. panel), { id = "bar-panel-" .. panel })
+  nova.bind("SUPER + CTRL + code:" .. (panel + 9), "Panel " .. panel .. " on the bar's right", shell("panel-right-" .. panel), { id = "bar-panel-" .. panel, field = "nova-keyboard-panel" })
 end
 
 nova.bind("SUPER + CTRL + ALT + T", "Show the time", "nova-notification-time", { id = "show-time" })

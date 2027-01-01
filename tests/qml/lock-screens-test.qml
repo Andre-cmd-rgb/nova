@@ -54,7 +54,7 @@ ShellRoot {
   }
 
   Component.onCompleted: Qt.callLater(() => {
-    sh.run("printf '#!/bin/sh\\necho false\\n' >\"$(command -v hyprctl)\" && swaymsg create_output >/dev/null", () => {
+    sh.run("printf '#!/bin/sh\\necho false\\n' >\"$(command -v hyprctl)\" && swaymsg create_output >/dev/null && mkdir -p \"${XDG_STATE_HOME:-$HOME/.local/state}/nova/current\" && printf 'P6\\n1 1\\n255\\nabc' >\"${XDG_STATE_HOME:-$HOME/.local/state}/nova/current/backdrop.ppm\"", () => {
       service = maker.createObject(stage)
       waiter.when(() => service.sessionOpen && names().length === 2, "the session is open, on two screens", both)
     })
@@ -78,13 +78,23 @@ ShellRoot {
     function onSecureChanged() { if (!test.service.secure) test.opened = true }
   }
 
+  // Its picture on a layer, which Hyprland fades from to the windows: while it
+  // leaves alone, as it would be in the way after, and under the lock for
+  // nothing before.
+  readonly property int pictures: service ? service.afterimages.filter(one => one.visible).length : 0
+  property var pictured: []
+  onPicturesChanged: if (pictures > 0) pictured.push(service.leaving && service.secure)
+
   function added() {
     waiter.when(() => covered(2), "one plugged in under it is covered", () => {
       check(!opened, "the lock held all along")
       sh.run(`swaymsg output ${made()} unplug >/dev/null`, () => {
         waiter.when(() => covered(1), "it goes", () => {
           service.unlock()
-          waiter.when(() => service.sessionOpen && service.coveredScreens().length === 0, "the lock opens on all of them", finish)
+          waiter.when(() => service.sessionOpen && service.coveredScreens().length === 0, "the lock opens on all of them", () => {
+            check(pictured.length === 1 && pictured[0] && service.afterimages.length === 0, "its picture was there to fade from as it went, and then and there alone (" + pictured + ")")
+            finish()
+          })
         })
       })
     })

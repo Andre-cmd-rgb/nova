@@ -11,7 +11,7 @@
 #
 # --purge also deletes what you made with Nova, its settings and calendars.
 
-((EUID != 0)) || export PATH=/usr/bin
+((EUID != 0)) || export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin # CachyOS's mkinitcpio is in /usr/local
 set -euo pipefail
 
 bin=/usr/lib/nova/bin
@@ -303,6 +303,8 @@ main() {
 
   mapfile -t list < <(targets)
   ((${#list[@]})) || { say 'Nova is not installed as a package on this computer.' >&2; exit 1; }
+  ! "$bin/nova-in-snapshot" ||
+    { say 'This is a snapshot, and Nova would be back after the restart. Restore it first, with limine-snapper-restore.' >&2; exit 1; }
   plan
   agreed || { printf '\n  Nothing was changed.\n\n'; exit 0; }
   # It would put the entries taken out below back in.

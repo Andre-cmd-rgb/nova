@@ -194,7 +194,8 @@ Everything that asks something of the person at the computer does it on one
 card, `prompts/PromptCard.qml`: it says what is asked and who asks. An app can
 ask just before a Return it foresees, so for the first 0.8 s only Cancel and
 typing do something, and a question that gives an app something starts on
-Cancel. Two ask on it:
+Cancel, with nothing of its list picked: once something is, Return gives it. Two
+ask on it:
 
 - `polkit/PolkitAgent.qml`, for an app that needs root. While the screen is
   locked it refuses at once: what is typed or touched "to unlock" must not

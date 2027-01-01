@@ -13,6 +13,7 @@ Item {
   implicitHeight: implicitWidth
 
   Rectangle {
+    id: face
     anchors.fill: parent
     anchors.margins: tile.width * 0.06
     radius: Style.cornerRadius > 0 ? width * 0.22 : 0
@@ -22,7 +23,7 @@ Item {
       anchors.centerIn: parent
       // A whole character: an emoji is two of a string's.
       text: tile.name.trim() ? String.fromCodePoint(tile.name.trim().codePointAt(0)).toUpperCase() : ""
-      color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
+      color: Commons.Color.quieter(Commons.Color.foreground, Qt.tint(Commons.Color.background, face.color), 0.7)
       font.family: Style.font.family
       font.pixelSize: Math.max(1, Math.round(tile.width * 0.5))
       font.bold: true

@@ -10,7 +10,8 @@ setup() {
   BIN=$SCRATCH/bin
   export NOVA_UPDATE_RUN=$SCRATCH/run NOVA_SYS=$SCRATCH/sys UNIT=$SCRATCH/unit
   mkdir "$BIN" "$NOVA_UPDATE_RUN"
-  export PATH="$BIN:$REPO_ROOT/src/cli/bin:$PATH" WAYLAND_DISPLAY=test
+  export PATH="$BIN:$REPO_ROOT/src/cli/bin:$REPO_ROOT/src/update:$PATH" WAYLAND_DISPLAY=test NOVA_CMDLINE=$SCRATCH/cmdline
+  echo 'quiet rw rootflags=subvol=/@ root=UUID=1' >"$NOVA_CMDLINE"
   stub systemd-ac-power 'exit 0'
   stub systemctl 'case "$*" in
     *is-active*) [[ -e $UNIT ]] ;;
@@ -56,6 +57,15 @@ update() { "$REPO_ROOT/src/update/nova-update-run" "$@"; }
   run update
   [ "$status" -eq 1 ]
   [ "$output" = $'Waiting for your password\nThe download stopped.\nerror: x\nChoose number 4.' ]
+}
+
+@test "a snapshot is not updated, and no password is asked for" {
+  echo 'quiet rw rootflags=subvol=/@/.snapshots/8/snapshot root=UUID=1' >"$NOVA_CMDLINE"
+  stub pkexec 'touch "$SCRATCH/asked"'
+  run update --json-progress
+  [ "$status" -eq 1 ]
+  [[ $(jq -r '.phase, .text' <<<"$output") == $'failed\nThis is a snapshot'* ]]
+  [ ! -e "$SCRATCH/asked" ]
 }
 
 @test "no password, no update" {

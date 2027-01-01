@@ -66,13 +66,20 @@ function moved(list, index, step) {
   return next
 }
 
+// Whether <value> has no Latin letters, <nonLatin> being keyboard.lua's words
+// for it: "ru", "us:rus", and "-rs:latin" for one that has them.
+function withoutLatin(value, nonLatin) {
+  const named = name => (nonLatin || []).indexOf(name) >= 0
+  return (named(value.split(":")[0]) || named(value)) && !named("-" + value)
+}
+
 // <list> as Hyprland takes it (keyboard.lua's chosen): with a layout of
 // <nonLatin> first, the US among them moved ahead of it, else a US put
 // there; so that the page shows at once what it will have.
 function ahead(list, nonLatin) {
   const next = (list || []).slice()
-  if (next.length === 0 || (nonLatin || []).indexOf(next[0].split(":")[0]) < 0) return next
-  const us = next.findIndex(value => value.split(":")[0] === "us")
+  if (next.length === 0 || !withoutLatin(next[0], nonLatin)) return next
+  const us = next.findIndex(value => value.split(":")[0] === "us" && !withoutLatin(value, nonLatin))
   const first = us < 0 ? "us" : next.splice(us, 1)[0]
   return [first].concat(next)
 }

@@ -156,6 +156,9 @@ PanelWindow {
           id: list
           anchors.fill: parent
           model: shown
+          // The cursor is the menu's own. Qt would give a current row a
+          // highlight, and draw the screen for a second as that grew.
+          currentIndex: -1
           clip: true
           spacing: window.look.rowGap
           boundsBehavior: Flickable.StopAtBounds

@@ -42,6 +42,8 @@ ShellRoot {
                 { id: "window:93", label: "Notes", detail: "foot", glyph: "window", section: "Windows", window: "5d2c" },
                 { id: "region", label: "Part of a screen", glyph: "region", section: "Other" }],
       toggles: [{ id: "again", label: "Let Firefox share it again without asking", value: false }] },
+    { name: "share-at-first", glyph: "share", from: "Firefox", title: "Share screen", text: "Choose what Firefox will see.", accept: "Share", grants: true,
+      choices: [{ id: "screen:1", label: "Built-in display", detail: "2560 × 1600", glyph: "monitor", section: "Displays" }] },
     { name: "windows", glyph: "share", from: "Firefox", title: "Share screen", text: "Choose what Firefox will see.", accept: "Share", grants: true, chosen: "w11",
       choices: Array.from({ length: 12 }, (none, i) => ({ id: "w" + i, label: "Window " + i, detail: "foot", glyph: "window", section: "Windows", window: "5d2c" })),
       toggles: [{ id: "again", label: "Let Firefox share it again without asking", value: false }] },
@@ -106,6 +108,7 @@ ShellRoot {
     waiter.when(() => card.surface !== null && !card.held, question.name + " is asked", () => {
       if (question.typed) card.surface.fields.itemAt(0).input.text = question.typed
       if (question.wrong) card.refuse(question.wrong)
+      if (question.chosen) card.pick(question.chosen)
       waiter.stays(() => card.surface.keys.parent.height < card.surface.height, question.name + " fits the screen", () => {
         const missing = cut(card.surface.contentItem)
         check(missing.length === 0, question.name + ": nothing on it is cut off" + missing.map(text => ": " + text).join(""))

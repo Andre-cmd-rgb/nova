@@ -97,9 +97,29 @@ ShellRoot {
       waiter.when(() => service.sessionOpen, "the right password opens the lock", () => {
         check(took > 0 && took < 250, `the right password opens it within 250 ms (${took})`)
         check(password.typed === "" && password.given === "", "and nothing of it is left")
-        limited()
+        asleep()
       })
     })
+  }
+
+  // What Hyprland says of the lock, as it is asked for again.
+  function held(answer, then) { sh.run(`printf '#!/bin/sh\\necho ${answer}\\n' >"$(command -v hyprctl)"`, then) }
+
+  // The lid shut while the right password is being checked.
+  function asleep() {
+    rules("nova-lock-password", "auth optional pam_exec.so quiet /bin/sleep 0.2\n" + auth, () => locked(() => {
+      const password = service.password
+      held("true", () => {
+        type("right")
+        check(password.checking, "the check is under way")
+        service.lockForSleep()
+        check(!password.checking && password.typed === "" && password.given === "", "a sleep ends it, and nothing of the password is left")
+        waiter.stays(() => service.locked && !service.leaving && password.failure === "", "it opens nothing, and nothing is said", () => {
+          type("right")
+          waiter.when(() => service.sessionOpen, "typed again it opens the lock", () => held("false", limited))
+        })
+      })
+    }))
   }
 
   // pam_faillock says why it refuses, in lines of its own, before PAM asks.
