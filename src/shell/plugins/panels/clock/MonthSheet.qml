@@ -69,6 +69,19 @@ PanelKeys {
   function refresh() {
     day = new Date()
     backToToday()
+    byKeys = false
+    scroller.contentY = 0
+  }
+
+  // The keys move the day: on a screen too small for the card, its week
+  // comes into view, with what is on the day as far as there is room.
+  property bool byKeys: false
+
+  function follow() {
+    byKeys = true
+    const week = Math.floor(days.findIndex(day => day.key === chosen) / 7)
+    const top = month.y + grid.headHeight + week * (grid.dayHeight + grid.lineGap)
+    scroller.contentY = Math.max(0, Math.min(top, scroller.contentHeight - scroller.height))
   }
 
   // ---- Nova's calendar, when it is on
@@ -105,7 +118,10 @@ PanelKeys {
   }
 
   panel: clock
-  onStepped: (dx, dy) => sheet.choose(Model.dayAfter(sheet.chosen, dx + 7 * dy))
+  onStepped: (dx, dy) => {
+    sheet.choose(Model.dayAfter(sheet.chosen, dx + 7 * dy))
+    sheet.follow()
+  }
   onActivated: sheet.openCalendar(sheet.chosen)
   onStruck: text => sheet.byLetter(text.toLowerCase())
 
@@ -118,6 +134,7 @@ PanelKeys {
     boundsBehavior: Flickable.StopAtBounds
     // Only a screen too small for all of it scrolls.
     interactive: column.implicitHeight > height || grid.width > width
+    onContentHeightChanged: if (sheet.byKeys) sheet.follow()
 
     Column {
       id: column
@@ -219,6 +236,7 @@ PanelKeys {
 
       // The wheel turns the month anywhere across the card.
       Item {
+        id: month
         width: parent.width
         height: grid.height
 

@@ -208,7 +208,7 @@ ShellRoot {
     { name: "battery", made: power, ready: panel => panel.modes.length === 3 && panel.limit !== null, drive: driveBattery,
       before: panel => { panel.facts = { time: "3 h 52 min", rate: "8.4 W", size: "46.2 of 50.1 Wh", cycles: "212" } } },
     { name: "displays", made: monitor, ready: panel => panel.scales.length > 1, drive: driveDisplays, before: panel => panel.take(displays) },
-    { name: "clock", made: clock, drive: driveClock },
+    { name: "clock", made: clock, drive: driveClock, large: driveLargeClock },
     { name: "weather", made: weather, drive: driveWeather },
     { name: "weather-place", made: weather, before: panel => {
       panel.edit()
@@ -296,6 +296,32 @@ ShellRoot {
     check("clock: the arrows move a day and a week", (keys.dayStart(keys.chosen) - keys.dayStart(today)) / 86400000 > 7.9, true)
     keys.struck("t")
     check("clock: t comes back to today", keys.chosen, today)
+  }
+
+  // Taller than the screen, at twice the text: the month's last day, under the
+  // card's edge at first, comes into view as the keys choose it.
+  function driveLargeClock(panel, keys) {
+    const card = cardIn(surfaceOf(panel))
+    keys.choose(Qt.formatDate(new Date(keys.day.getFullYear(), keys.day.getMonth() + 1, -1), "yyyy-MM-dd"))
+    keys.stepped(1, 0)
+    const inView = () => {
+      const cell = under(card, item => item.key === keys.chosen && item.modelData !== undefined)
+      const top = cell ? cell.mapToItem(card, 0, 0).y : -1
+      return top > 0 && top + cell.height <= card.height - Commons.Style.spacing.popupPadding
+    }
+    waiter.when(inView, "clock at 200%: the day chosen by the keys comes into view", () => {
+      check("clock at 200%: the day chosen by the keys comes into view", true, true)
+      shoot()
+    })
+    return true
+  }
+
+  function under(item, fits) {
+    for (const child of Array.from(item.children)) {
+      const found = fits(child) ? child : under(child, fits)
+      if (found) return found
+    }
+    return null
   }
 
   function driveWeather(panel, keys) {
@@ -406,7 +432,8 @@ ShellRoot {
           Qt.callLater(next)
         })
       })
-      if (size === 24 || !menu.drive || !menu.drive(panel, surface.keys)) shoot()
+      const drive = size === 24 ? menu.large : menu.drive
+      if (!drive || !drive(panel, surface.keys)) shoot()
     })
   }
 

@@ -3,8 +3,7 @@ import Quickshell
 import "plugins/services/media/MediaModel.js" as Model
 
 // The media service's rules: which stream is a player's, a player's track,
-// label and words, and what an action does to it. The answers are those of
-// the rules as they were before their rewrite.
+// label and words, and what an action does to it.
 ShellRoot {
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
