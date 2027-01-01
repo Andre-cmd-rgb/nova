@@ -21,15 +21,25 @@ fi
 
 # It reads the file again by itself.
 if has alacritty; then
-  sized alacritty.toml | put "$look/etc/alacritty/alacritty.toml"
+  sized alacritty.toml | put "$look/etc/alacritty/nova.toml"
+  line="import = [\"$live/etc/alacritty/nova.toml\"] # Nova's, in Nova's session only"
+  table='^[[:space:]]*\[[[:space:]]*general[[:space:]]*\]'
+  # One of their own can be in three places, and it looks here after the first.
   file=$config/alacritty/alacritty.toml
-  line="import = [\"$live/etc/alacritty/alacritty.toml\"] # Nova's, in Nova's session only"
-  if [[ ! -f $file ]] || grep -qE '^[[:space:]]*(general\.)?import[[:space:]]*=' "$file"; then
-    : # Nova's as it is, or a list of their own.
-  elif grep -q '^\[general\]' "$file"; then
-    sed "0,/^\[general\]/s|^\[general\].*|&\n$line|" "$file" | change "$file"
+  for own in "$config/alacritty.toml" "$HOME/.alacritty.toml"; do
+    [[ -f $file || ! -f $own ]] || file=$own
+  done
+  if [[ ! -f $file ]]; then
+    sized alacritty.toml | put "$look/etc/alacritty/alacritty.toml"
   else
-    include "$file" "general.$line"
+    rm -f "$look/etc/alacritty/alacritty.toml"
+    if grep -qE '^[[:space:]]*((general[[:space:]]*\.[[:space:]]*)?import|general)[[:space:]]*=' "$file"; then
+      : # Nova's as it is, a list of their own, or a table no line can join.
+    elif grep -qE "$table" "$file"; then
+      sed -E "0,/$table/s|$table.*|&\n$line|" "$file" | change "$file"
+    else
+      include "$file" "general.$line"
+    fi
   fi
 fi
 

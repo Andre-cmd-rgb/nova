@@ -278,7 +278,7 @@ fake_icons() {
   [ "$(cat "$HOME/.config/kitty/kitty.conf")" = "globinclude $live/etc/kitty/kitty.conf"$'\nfont_size 14' ]
   [ "$(sed 1d "$HOME/.config/alacritty/alacritty.toml")" = $'[window]\nopacity = 1' ]
   python3 -c 'import sys, tomllib; assert tomllib.load(open(sys.argv[1], "rb"))["general"]["import"] == [sys.argv[2]]' \
-    "$HOME/.config/alacritty/alacritty.toml" "$live/etc/alacritty/alacritty.toml"
+    "$HOME/.config/alacritty/alacritty.toml" "$live/etc/alacritty/nova.toml"
   # What an include says wins in Ghostty: the colours, and nothing else.
   [ "$(cat "$HOME/.config/ghostty/config")" = "config-file = ?$live/etc/ghostty/colors"$'\nfont-size = 14' ]
   fails grep -q '^font' "$look/etc/ghostty/colors"
@@ -302,6 +302,34 @@ fake_icons() {
   write_file "$file" $'[general]\nimport = ["mine.toml"]\n'
   apply terminals
   [ "$(cat "$file")" = $'[general]\nimport = ["mine.toml"]' ]
+}
+
+@test "Alacritty's settings stay whole however [general] is written" {
+  local file=$HOME/.config/alacritty/alacritty.toml own
+  render tokyo-night
+  for own in $'[ general ]\nlive_config_reload = true' $'[window]\nopacity = 1\n  [general] # mine\n  live_config_reload = true' \
+    'general = { live_config_reload = true }' 'general.live_config_reload = true'; do
+    write_file "$file" "$own"
+    apply terminals
+    python3 -c 'import sys, tomllib; assert tomllib.load(open(sys.argv[1], "rb"))["general"]["live_config_reload"]' "$file"
+    nova-home restore "$file"
+    [ "$(cat "$file")" = "$own" ]
+  done
+}
+
+# Alacritty looks in the session's folders before the last two places.
+@test "Alacritty's settings are found wherever somebody has them" {
+  local file
+  render tokyo-night
+  apply terminals
+  [ -f "$look/etc/alacritty/alacritty.toml" ]
+  for file in "$HOME/.alacritty.toml" "$HOME/.config/alacritty.toml"; do
+    write_file "$file" $'[window]\nopacity = 1'
+    apply terminals
+    [ ! -e "$look/etc/alacritty/alacritty.toml" ]
+    grep -qF "$live/etc/alacritty/nova.toml" "$file"
+    rm "$file"
+  done
 }
 
 @test "a long file of somebody's own stops nothing, its line taken out again" {
