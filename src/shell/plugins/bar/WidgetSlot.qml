@@ -34,11 +34,12 @@ Item {
   readonly property bool vital: shows && widget.vital === true
   readonly property bool drawn: shows && visible && width > 0 && height > 0
 
-  readonly property Component source: {
-    if (entry.exec) return command
-    if (entry.source) return Qt.createComponent(Util.fileUrl(BarModel.userFile(entry.source, Quickshell.env("HOME"))), Component.PreferSynchronous, slot)
-    return bar.widgets[widgetId]?.component ?? null
-  }
+  // What it is made from, apart from the entry: each save of shell.json has
+  // new ones, which would make the widget anew.
+  readonly property bool runs: !!entry.exec
+  readonly property string file: entry.source ? Util.fileUrl(BarModel.userFile(entry.source, Quickshell.env("HOME"))) : ""
+  readonly property Component source: runs ? command
+    : file !== "" ? Qt.createComponent(file, Component.PreferSynchronous, slot) : bar.widgets[widgetId]?.component ?? null
 
   width: sections.fitted.widths[key] ?? 0
   implicitHeight: shows ? widget.implicitHeight : 0
