@@ -34,6 +34,15 @@ fake_icons() {
   mkdir -p "$NOVA_ICONS"/Papirus-{Dark,Light}/16x16/places "$NOVA_ICONS"/Adwaita/symbolic/{places,actions}
 }
 
+# A script by an app's name would find itself when it looks for the app's
+# windows, and get the signal meant for them.
+@test "no script has an app's name" {
+  local script
+  for script in "$desktop"/*; do
+    fails grep -qE "nova-session-pgrep.* -x ${script##*/}( |\$)|paint ${script##*/}\$" "$desktop"/*
+  done
+}
+
 @test "every theme's files are whole, and in its own colours" {
   local palette file
   for palette in "$REPO_ROOT"/theme/palettes/*/; do
@@ -205,7 +214,7 @@ fake_icons() {
 @test "an open terminal is painted in the new colours" {
   render tokyo-night
   # A shell in a terminal of its own, the child of a stand-in for foot.
-  cat >"$SCRATCH/pty.py" <<'PY'
+  cat >"$SCRATCH/terminal.py" <<'PY'
 import os, pty, sys, time
 child, terminal = pty.fork()
 if child == 0:
@@ -216,7 +225,7 @@ while b"]4;15;" not in said:
     said += os.read(terminal, 4096)
 open(sys.argv[1], "wb").write(said)
 PY
-  python3 "$SCRATCH/pty.py" "$SCRATCH/said" >"$SCRATCH/pid" 3>&- &
+  python3 "$SCRATCH/terminal.py" "$SCRATCH/said" >"$SCRATCH/pid" 3>&- &
   local terminal=$! i
   for i in {1..100}; do [[ ! -s $SCRATCH/pid ]] || break; sleep 0.05; done
   stub nova-session-pgrep "[ \"\$2\" = foot ] && cat $SCRATCH/pid"
@@ -229,12 +238,12 @@ PY
 @test "btop has its own settings in Nova, made from somebody's own" {
   write_file "$HOME/.config/btop/btop.conf" $'vim_keys = false\ncolor_theme = "dracula"\n'
   render tokyo-night
-  apply btop
+  apply terminals
   [ "$(cat "$look/btop/btop.conf")" = $'vim_keys = false\ncolor_theme = "nova"' ]
   grep -q 'dracula' "$HOME/.config/btop/btop.conf"
   # What btop writes there itself is kept.
   echo 'update_ms = 500' >>"$look/btop/btop.conf"
-  apply btop
+  apply terminals
   grep -q 'update_ms = 500' "$look/btop/btop.conf"
 }
 
@@ -272,6 +281,7 @@ gone" ]
 
 @test "it installs where the session looks" {
   local root=$SCRATCH/root
+  ln -sf /usr/bin/dconf "$SCRATCH/bin/dconf"
   make -s -C "$REPO_ROOT" -f Makefile -f theme/apps/desktop/install.mk DESTDIR="$root" install-desktop-apps
   [[ -x $root/usr/lib/nova/bin/btop && -f $root/usr/lib/nova/theme.d/look.bash ]]
   [[ -f $root/usr/share/nova/apps.env ]]

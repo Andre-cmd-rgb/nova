@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2034 # what is only set here, they use
 # Shared by the scripts beside it, which run with the theme's folder as $1.
 #
 # What they make for other people's apps is in one folder laid out like /usr,
@@ -46,7 +46,7 @@ put() { # file
 # of it again stays out.
 change() { # file
   command -v nova-home >/dev/null || return 0
-  ! nova-home list | grep -qxF -e "changed $1" -e "added $1" || return 0
+  ! grep -qxF -e "changed $1" -e "added $1" < <(nova-home list) || return 0
   nova-home put "$1" || true
 }
 

@@ -28,7 +28,7 @@ if [[ -d $base ]]; then
   if [[ ! -d $themes/$gtk ]]; then
     mkdir -p "$themes"
     new=$(mktemp -d "$themes/.new.XXXXXX")
-    cp -r "$base/gtk-3.0" "$base/gtk-4.0" "$new"
+    cp -R "$base/gtk-3.0" "$base/gtk-4.0" "$new"
     rm -f "$new"/gtk-*/gtk-dark.css
     cat "$theme/gtk3.css" >>"$new/gtk-3.0/gtk.css"
     chmod 755 "$new"

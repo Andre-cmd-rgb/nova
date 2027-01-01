@@ -20,7 +20,7 @@ export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP=Nova:Hyprl
 # The system's settings portal is not running here; GTK asks GSettings itself.
 export GDK_DEBUG=no-portals
 
-printf 'output HEADLESS-1 resolution 1920x1200\noutput * bg #808080 solid_color\ndefault_border none\ngaps inner 12\n' >"$SCRATCH/sway.conf"
+printf 'output HEADLESS-1 resolution 1920x1200\ndefault_border none\ngaps inner 12\n' >"$SCRATCH/sway.conf"
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$SCRATCH/sway.conf" >"$SCRATCH/sway.log" 2>&1 &
 for _ in {1..100}; do
   WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -printf '%f\n' | sed -n 1p)
@@ -43,7 +43,7 @@ shoot() { sleep 2; grim "$shots/$1.png"; }
 change() {
   local start=${EPOCHREALTIME/./}
   render "$1"
-  for script in gtk qt terminals btop; do
+  for script in gtk qt terminals; do
     start=${EPOCHREALTIME/./}
     "$desktop/$script" "$theme"
     echo "$script: $(((${EPOCHREALTIME/./} - start) / 1000)) ms in $1" >>"$shots/times.txt"

@@ -1,8 +1,9 @@
 #!/bin/bash
 
-# foot, Alacritty, Kitty, Ghostty and Konsole. Each has its settings from Nova
-# (templates) where somebody has none of their own; a file of their own gets
-# Nova's as its first line, and wins over them. Open windows change too.
+# foot, Alacritty, Kitty, Ghostty and Konsole, and btop in them. Each has its
+# settings from Nova (templates) where somebody has none of their own; a file of
+# their own gets Nova's as its first line, and wins over them. Open windows
+# change too.
 
 # shellcheck source=theme/apps/desktop/look.bash
 . "${0%/*}/look.bash"
@@ -65,4 +66,19 @@ if has konsole; then
   } | put "$look/share/konsole/Nova.profile"
   put "$look/etc/konsolerc" <<<$'[Desktop Entry]\nDefaultProfile[$i]=Nova.profile'
   paint konsole
+fi
+
+# Its settings and its theme's name are one file. In Nova's session btop.sh
+# starts it with one of Nova's own, made from somebody's own the first time,
+# and btop keeps there what is changed in it.
+if has btop; then
+  put "$look/btop/themes/nova.theme" <"$theme/btop.theme"
+  settings=$look/btop/btop.conf
+  [[ -f $settings ]] || {
+    grep -v '^color_theme' "$config/btop/btop.conf" 2>/dev/null ||
+      # NVIDIA's numbers would keep a laptop's second card awake.
+      printf 'theme_background = false\nvim_keys = true\nshown_gpus = "amd intel"\n'
+    echo 'color_theme = "nova"'
+  } | put "$settings"
+  nova-session-pgrep --signal USR2 -x btop || true
 fi

@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2034 # the tests use what is only set here
 # A home with Nova's look in it, as the scripts of theme/apps/desktop leave it,
 # for the tests beside this folder. Loaded after test_helper.
 
@@ -14,7 +14,8 @@ look_home() {
   mkdir -p "$theme" "$look" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR/nova" "$SCRATCH/bin"
   ln -sfn "$look" "$live"
   export PATH=$SCRATCH/bin:$REPO_ROOT/src/cli/bin:$PATH
-  [[ -x $REPO_ROOT/src/install/bin/nova-home ]] && export PATH=$PATH:$REPO_ROOT/src/install/bin || home_keeper
+  export PATH=$PATH:$REPO_ROOT/src/install/bin
+  command -v nova-home >/dev/null || home_keeper
 }
 
 # What nova-home does for this (src/install/bin/nova-home), where it is not built yet.
@@ -56,6 +57,6 @@ settings_profile() {
 
 apply() { # [script...]: every app's, or these
   local script
-  (($#)) || set -- gtk qt terminals btop
+  (($#)) || set -- gtk qt terminals
   for script; do "$desktop/$script" "$theme"; done
 }
