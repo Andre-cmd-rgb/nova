@@ -273,21 +273,26 @@ Panel {
         onRightClicked: mic.setMuted(!mic.muted)
       }
 
-      // The level coming in.
-      Rectangle {
-        x: Style.space(6)
-        width: parent.width - 2 * x
-        height: Style.space(4)
-        radius: height / 2
-        color: Util.alpha(sound.ink, 0.18)
-        opacity: mic.muted ? 0.35 : 1
+      // The level coming in, clear of the first device below it.
+      Item {
+        width: parent.width
+        height: Style.space(sound.inputs.length > 0 ? 12 : 4)
 
         Rectangle {
-          width: parent.width * Math.max(0, Math.min(1, peak.peak))
-          height: parent.height
-          radius: parent.radius
-          color: sound.ink
-          Behavior on width { NumberAnimation { duration: Style.motion.follow } }
+          x: Style.space(6)
+          width: parent.width - 2 * x
+          height: Style.space(4)
+          radius: height / 2
+          color: Util.alpha(sound.ink, 0.18)
+          opacity: mic.muted ? 0.35 : 1
+
+          Rectangle {
+            width: parent.width * Math.max(0, Math.min(1, peak.peak))
+            height: parent.height
+            radius: parent.radius
+            color: sound.ink
+            Behavior on width { NumberAnimation { duration: Style.motion.follow } }
+          }
         }
 
         PwNodePeakMonitor {

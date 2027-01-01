@@ -13,16 +13,10 @@ import "plugins/services/nightlight" as NightLight
 // turn, so that switched on again it makes it again; and a shell started
 // again in the same session makes no turn already made.
 // nova-toggle-nightlight is a stub that notes each call. Each step waits for
-// the switches it checks, and for none more coming: none runs, and none
-// waits for the one running; and for the turn kept as it checks it, which
-// Quickshell writes on a thread of its own, to a copy synced to disk and
-// then renamed into place, so that on a slow disk it can come after the
-// switch: a shell started again before it read the turn before (CI: "got
-// 10, want 9").
-// The hours are set from one reading of the clock, a turn 55 minutes from it
-// at the nearest, in a zone with no summer time: a test that ends within the
-// hour finds the same turns whenever it runs, across a minute, an hour or
-// midnight, and none moved by a change of the clocks.
+// its switches, for none more coming, and for the turn to be kept, which
+// Quickshell writes on a thread of its own. The hours are set from one
+// reading of the clock, no turn nearer than 55 minutes, in a zone with no
+// summer time, so that the same turns are found whenever it runs.
 ShellRoot {
   id: test
 
