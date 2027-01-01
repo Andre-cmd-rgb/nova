@@ -90,12 +90,12 @@ ask() { list | jq -r "$1"; }
   [ "$(cat "$SCRATCH/looks/ada/colors.toml")" = 'background = "#000000"' ]
   [ ! -e "$SCRATCH/looks/ada/face" ]
   [ ! -e "$SCRATCH/looks/ada/backdrop.ppm" ]
-  [ "$(jq -r '.people[0] | "\(.look) \(.face) \(.picture)"' <<<"$looked")" = "$SCRATCH/looks/ada  " ]
+  [ "$(jq -r '.people[0] | "\(.look) \(.face) \(.backdrop)"' <<<"$looked")" = "$SCRATCH/looks/ada  " ]
 }
 
 @test "who has never used Nova has the theme and the wallpaper it starts with" {
   looked=$(list)
-  [ "$(jq -r '.people[1].picture' <<<"$looked")" = "$NOVA_PATH/wallpapers/catppuccin.jpg" ]
+  [ "$(jq -r '.people[1].backdrop' <<<"$looked")" = "$NOVA_PATH/wallpapers/catppuccin.jpg" ]
   cmp "$SCRATCH/looks/bob/colors.toml" "$NOVA_PATH/themes/catppuccin/colors.toml"
   [ -f "$REPO_ROOT/theme/palettes/catppuccin/colors.toml" ]
 }
@@ -122,14 +122,20 @@ look() {
   stub nova-theme 'echo "$*"'
   echo P6 >"$SCRATCH/home/.local/state/nova/current/backdrop.ppm"
   echo png >"$SCRATCH/home/.face"
+  mkdir -p "$SCRATCH/home/.config/nova"
+  echo '{"weather": "Rome", "bar": {"layout": {"left": ["nova.menu"], "center": [{"id": "nova.clock", "format": "h:mm AP", "zone": "Rome"}]}}}' \
+    >"$SCRATCH/home/.config/nova/shell.json"
   look
   [ "$(cat "$theirs/colors.toml")" = 'greeter-file colors.toml' ]
   [ "$(cat "$theirs/shell.toml")" = 'greeter-file shell.toml' ]
   [ "$(cat "$theirs/backdrop.ppm")" = P6 ]
   [ "$(cat "$theirs/face")" = png ]
+  # The clock's hours, and no word of the other settings.
+  [ "$(jq -c '.bar.layout.center[0].format' "$theirs/clock.json")" = '"h:mm AP"' ]
+  fails grep -q Rome "$theirs/clock.json"
   [ "$(stat -c %a "$theirs"/* | sort -u)" = 640 ]
   # A wallpaper or a picture that has gone is gone there too, as is one a link names.
-  rm "$SCRATCH/home/.local/state/nova/current/backdrop.ppm" "$SCRATCH/home/.face"
+  rm "$SCRATCH/home/.local/state/nova/current/backdrop.ppm" "$SCRATCH/home/.face" "$SCRATCH/home/.config/nova/shell.json"
   echo secret >"$SCRATCH/secret"
   ln -s "$SCRATCH/secret" "$SCRATCH/home/.face"
   look

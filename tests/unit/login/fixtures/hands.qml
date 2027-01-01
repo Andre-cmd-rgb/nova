@@ -71,7 +71,7 @@ ShellRoot {
     case "shown":
       return waitFor(() => {
         const there = view()
-        if (!there || !find(there, item => item.revealed === true && item.shown === 1)) return false
+        if (!there || !find(there, item => item.framed === true)) return false
         hands.parent = there
         return true
       })

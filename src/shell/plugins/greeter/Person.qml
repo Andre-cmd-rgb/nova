@@ -4,31 +4,29 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// One person, picture and name. Among others (<several>) a button that picks
-// them, lit while it is theirs to log in; alone, only who it is.
+// One of several people, picture and name: a button that picks them, lit while
+// it is theirs to log in (<current>).
 CursorSurface {
   id: tile
 
-  required property var person
-  property bool several: false
+  required property string name
+  property string face: ""
 
   signal picked()
 
   readonly property real side: Style.space(32)
 
-  current: several && person.chosen === true
-  hasCursor: several && (activeFocus || pointer.containsMouse)
-  foreground: Commons.Color.lock.text
-  activeFocusOnTab: several
-  implicitWidth: name.x + name.width + Style.space(12)
+  hasCursor: activeFocus || pointer.containsMouse
+  activeFocusOnTab: true
+  implicitWidth: words.x + words.width + Style.space(12)
   implicitHeight: side + 2 * Style.spacing.md
 
-  Accessible.role: several ? Accessible.RadioButton : Accessible.StaticText
-  Accessible.name: person.name
+  Accessible.role: Accessible.RadioButton
+  Accessible.name: name
   Accessible.checked: current
 
   Keys.onPressed: event => {
-    if (!several || (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter && event.key !== Qt.Key_Space)) return
+    if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter && event.key !== Qt.Key_Space) return
     event.accepted = true
     picked()
   }
@@ -43,10 +41,10 @@ CursorSurface {
     color: "transparent"
 
     Image {
-      id: face
+      id: image
       anchors.fill: parent
       // picture-paths: the person's picture, a copy made for the login screen
-      source: Util.fileUrl(tile.person.face)
+      source: Util.fileUrl(tile.face)
       sourceSize.height: height * Screen.devicePixelRatio
       fillMode: Image.PreserveAspectCrop
       asynchronous: Util.loadsAsync(source)
@@ -54,20 +52,20 @@ CursorSurface {
 
     InitialTile {
       anchors.fill: parent
-      visible: face.status === Image.Null || face.status === Image.Error
-      name: tile.person.name
+      visible: image.status === Image.Null || image.status === Image.Error
+      name: tile.name
     }
   }
 
   Text {
-    id: name
+    id: words
     x: picture.x + picture.width + Style.space(10)
     anchors.verticalCenter: parent.verticalCenter
     width: Math.min(implicitWidth, Style.space(200))
-    text: tile.person.name
+    text: tile.name
     textFormat: Text.PlainText
     elide: Text.ElideRight
-    color: Commons.Color.lock.text
+    color: Commons.Color.foreground
     font.family: Style.font.family
     font.pixelSize: Style.font.title
   }
@@ -75,8 +73,7 @@ CursorSurface {
   MouseArea {
     id: pointer
     anchors.fill: parent
-    enabled: tile.several
-    hoverEnabled: tile.several
+    hoverEnabled: true
     cursorShape: Qt.PointingHandCursor
     onClicked: tile.picked()
   }

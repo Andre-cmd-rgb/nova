@@ -35,9 +35,16 @@ QtObject {
 
   function refuse(why) {
     held = ""
-    checking = false
     failure = lockedFor(said) || said || why
     if (greetd.state !== GreetdState.Inactive) greetd.cancelSession()
+    settled.restart()
+  }
+
+  // greetd answers a login called off too, and Quickshell would take that answer
+  // for the next one's, were it asked at once.
+  property Timer settled: Timer {
+    interval: 200
+    onTriggered: login.checking = false
   }
 
   // faillock's two lines, "The account is locked due to 3 failed logins." and

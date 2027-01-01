@@ -1,15 +1,14 @@
 #!/bin/bash
 
 # What the login screen shows, as JSON:
-#   {"people": [{"id", "name", "look", "picture", "face", "desktop", "layout", "ended"}],
+#   {"people": [{"id", "name", "look", "backdrop", "face", "desktop", "layout", "ended"}],
 #    "desktops": [{"id", "name", "environment"}],
 #    "last": "<the id of who logged in last>"}
 # `desktop` and `layout` are what the person chose last, and `ended` whether that
 # desktop stopped as soon as it had started. `look` is a folder below <looks>,
 # copied there from what the person's own session left for the login screen
 # (src/login/theme.d/greeter): a copy is whole, a plain file, and cannot change.
-# Who has never used Nova has the theme it starts with, and `picture`, its
-# wallpaper.
+# Who has never used Nova has the theme it starts with, and its wallpaper.
 #
 #   nova-greeter-list <looks>
 
@@ -64,26 +63,27 @@ desktops() {
     done
 }
 
-# "person", their account, name, look, its picture, their own, and whether their
-# desktop ended.
+# "person", their account, name, look, its background, their picture, and whether
+# their desktop ended.
 people() {
-  local id name from to file picture face ended
+  local id name from to file backdrop face ended
   while IFS=: read -r id _ name; do
-    from=$state/people/$id to=$looks/$id picture='' face='' ended=''
+    from=$state/people/$id to=$looks/$id backdrop='' face='' ended=''
     mkdir -p -- "$to"
-    for file in colors.toml shell.toml backdrop.ppm face; do
+    for file in colors.toml shell.toml clock.json backdrop.ppm face; do
       [[ -f $from/$file && ! -L $from/$file ]] || continue
       timeout 2 head -c 20M -- "$from/$file" >"$to/$file" || rm -f -- "$to/$file"
     done
     if [[ ! -s $to/colors.toml ]]; then
       cp -- "$share/themes/$first/colors.toml" "$to/colors.toml"
-      picture=$share/wallpapers/$first.jpg
+      backdrop=$share/wallpapers/$first.jpg
     fi
+    [[ ! -s $to/backdrop.ppm ]] || backdrop=$to/backdrop.ppm
     for file in "$to/face" "${NOVA_LOGIN_ICONS:-/var/lib/AccountsService/icons}/$id"; do
       if [[ -s $file && -r $file ]]; then face=$file; break; fi
     done
     [[ -z $(find "$from/started" -newermt '-6 seconds' 2>/dev/null) ]] || ended=1
-    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$picture" "$face" "$ended"
+    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended"
   done < <(nova-login people)
 }
 
@@ -101,7 +101,7 @@ chosen() { [[ ! -f $state/greeter/last ]] || sed 's/^/last\t/' "$state/greeter/l
   {
     people: [$lines | rows("person")[] | .[1] as $id
       | ([$last[] | select(.[1] == $id)] | last) as $chose
-      | { id: $id, name: .[2], look: .[3], picture: .[4], face: .[5], ended: (.[6] == "1"),
+      | { id: $id, name: .[2], look: .[3], backdrop: .[4], face: .[5], ended: (.[6] == "1"),
           desktop: ($chose[2] // ""), layout: ($chose[3] // "0" | tonumber? // 0) }],
     desktops: [$desktops[] | (.[3] | split(";") | map(select(. != "")) | join(":")) as $current
       | { id: .[1], name: (.[2] | short),

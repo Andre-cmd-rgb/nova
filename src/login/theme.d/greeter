@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # The login screen's copy of this person's look: their theme's colours, their
-# wallpaper as the lock screen shows it, and their picture. The login screen
+# clock, their wallpaper as the lock screen shows it, and their picture. The login screen
 # runs as a user of its own, who cannot look into a home, and reads them from
 # the person's folder in /var/lib/nova/login/people, which `nova login on` and
 # nova-login.service make; without one there is nothing to do.
@@ -33,6 +33,9 @@ plain() { dd if="$1" iflag=nofollow,nonblock bs=1M status=none; }
 # hold anything.
 put colors.toml nova-theme greeter-file colors.toml
 put shell.toml nova-theme greeter-file shell.toml
+# The clock's hours, and nothing else of the person's settings.
+put clock.json jq -c '{bar: {layout: {center: [.bar.layout[]?[]? | if type == "string" then {id: .} else {id, off, format, hours} end
+  | select(.id == "nova.clock")]}}}' "${XDG_CONFIG_HOME:-$HOME/.config}/nova/shell.json"
 put backdrop.ppm plain "$state/backdrop.ppm"
 face=$HOME/.face
 [[ -f $face && ! -L $face ]] || face=$HOME/.face.icon

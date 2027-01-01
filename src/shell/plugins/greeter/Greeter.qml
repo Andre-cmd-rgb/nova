@@ -6,6 +6,7 @@ import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import "../../Commons/ClockFormat.js" as ClockFormat
 import "../../Commons/IdleTimes.js" as IdleTimes
 
 // The login screen: on every display the lock screen's view, with who can log
@@ -28,6 +29,7 @@ Scope {
 
   property var person: null
   property var desktop: null
+  property bool twentyFour: true
 
   // The field as typed, and why a power button did nothing.
   property string typed: ""
@@ -46,6 +48,7 @@ Scope {
       Commons.Color.loadColors(read(chosen.look + "/colors.toml"))
       Commons.Color.loadShell(read(chosen.look + "/shell.toml"))
     }
+    twentyFour = ClockFormat.twentyFourIn(json(chosen.look + "/clock.json"))
     person = chosen
     typed = ""
     desktop = desktops.find(known => known.id === chosen.desktop) || desktops[0] || null
@@ -92,6 +95,15 @@ Scope {
     const text = file.text()
     file.path = ""
     return text
+  }
+
+  // null for what is not there, or is no JSON.
+  function json(path) {
+    try {
+      return JSON.parse(read(path))
+    } catch (e) {
+      return null
+    }
   }
 
   FileView {
@@ -178,11 +190,7 @@ Scope {
   }
 
   Component.onCompleted: {
-    try {
-      found = JSON.parse(read(folder + "/greeter.json"))
-    } catch (e) {
-      console.warn("greeter: nothing to show in", folder)
-    }
+    found = json(folder + "/greeter.json") || {}
     pick(people.find(known => known.id === found.last) || people[0])
     // Nobody to log in, or nothing to start: a text login can do more.
     if (!person || !desktop) say("failed")

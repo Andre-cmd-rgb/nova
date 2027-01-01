@@ -7,9 +7,9 @@ import qs.Ui
 import "../lock"
 import "../panels/power/Model.js" as Battery
 
-// The login screen on one display: the lock screen's view, and around its card
-// who can log in, which desktop to start, the keyboard's layout, the battery and
-// the power buttons, each only where there is something to choose or to know.
+// The login screen on one display: the lock screen's view, and on it who can log
+// in, which desktop to start, the keyboard's layout, the battery and the power
+// buttons, each only where there is something to choose or to know.
 //
 // The password's field has the keys from the start. Whatever else has them, a
 // letter typed still goes to the field; Left and Right pick a person while it is
@@ -21,38 +21,52 @@ Item {
   signal drawn()
 
   readonly property real margin: Style.space(24)
+  readonly property bool several: greeter.people.length > 1
+  // Half of the lock's card, which is in the middle of the screen.
+  readonly property real half: Style.space(24)
+
+  function focusField() {
+    if (locks.count > 0) locks.itemAt(0).focusField()
+  }
 
   function step(by) {
     const people = greeter.people
-    const at = people.indexOf(greeter.person)
-    if (people.length > 1) greeter.pick(people[(at + by + people.length) % people.length])
+    if (several) greeter.pick(people[(people.indexOf(greeter.person) + by + people.length) % people.length])
   }
 
   Keys.onPressed: event => {
     const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
-    if (event.key === Qt.Key_Escape) lock.focusField()
+    if (event.key === Qt.Key_Escape) focusField()
     else if (greeter.typed === "" && event.key === Qt.Key_Left) step(-1)
     else if (greeter.typed === "" && event.key === Qt.Key_Right) step(1)
-    else if (plain && event.text >= " " && event.text !== "\x7f" && !greeter.checking && !greeter.leaving) {
+    else if (plain && event.text >= " " && event.text !== "\x7f" && !greeter.leaving) {
       greeter.typed += event.text
-      lock.focusField()
+      focusField()
     } else return
     event.accepted = true
   }
 
-  LockView {
-    id: lock
-    anchors.fill: parent
-    backdrop: view.greeter.person ? view.greeter.person.look + "/backdrop.ppm" : ""
-    picture: view.greeter.person ? view.greeter.person.picture : ""
-    fadeIn: true
-    takesInput: !view.greeter.leaving
-    typed: view.greeter.typed
-    checking: view.greeter.checking
-    failure: view.greeter.failure
-    onEdited: text => view.greeter.typed = text
-    onSubmitted: text => view.greeter.enter(text)
-    onFailureSeen: view.greeter.seen()
+  // Made anew for each person, whose background it reads as it is made.
+  Repeater {
+    id: locks
+    model: view.greeter.person ? [view.greeter.person] : []
+
+    LockView {
+      required property var modelData
+
+      anchors.fill: parent
+      backdrop: modelData.backdrop
+      name: view.several ? "" : modelData.name
+      twentyFour: view.greeter.twentyFour
+      fadeIn: !view.greeter.told
+      takesInput: !view.greeter.leaving
+      typed: view.greeter.typed
+      checking: view.greeter.checking
+      failure: view.greeter.failure
+      onEdited: text => view.greeter.typed = text
+      onSubmitted: text => view.greeter.enter(text)
+      onFailureSeen: view.greeter.seen()
+    }
   }
 
   Connections {
@@ -62,82 +76,96 @@ Item {
 
   Item {
     anchors.fill: parent
-    opacity: lock.shown
     enabled: !view.greeter.leaving
+    opacity: view.greeter.told ? 1 : 0
+    Behavior on opacity {
+      NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic }
+    }
 
-    // Over the card, which the lock's view keeps in the middle.
-    Plate {
-      id: people
+    // In the place of the one name; more than fit keep the chosen one in view.
+    Flickable {
+      visible: view.several
       anchors.horizontalCenter: parent.horizontalCenter
-      y: Math.round(parent.height / 2 - Style.space(67) / 2 - Style.space(16) - height)
+      y: Math.round(parent.height / 2 - view.half - Style.space(16) - height)
+      width: Math.min(contentWidth, parent.width - 2 * view.margin)
+      height: people.height
+      contentWidth: people.width
+      contentX: {
+        const at = view.greeter.people.indexOf(view.greeter.person)
+        const chosen = at < 0 ? null : tiles.itemAt(at)
+        return chosen ? Math.max(0, Math.min(contentWidth - width, chosen.x + chosen.width / 2 - width / 2)) : 0
+      }
+      clip: contentWidth > width
+      interactive: false
 
-      Repeater {
-        model: view.greeter.people
+      Row {
+        id: people
+        spacing: Style.spacing.rowGap
 
-        Person {
-          required property var modelData
-          person: ({ name: modelData.name, face: modelData.face, chosen: modelData === view.greeter.person })
-          several: view.greeter.people.length > 1
-          onPicked: {
-            view.greeter.pick(modelData)
-            lock.focusField()
+        Repeater {
+          id: tiles
+          model: view.several ? view.greeter.people : []
+
+          Person {
+            required property var modelData
+            name: modelData.name
+            face: modelData.face
+            current: modelData === view.greeter.person
+            onPicked: {
+              view.greeter.pick(modelData)
+              view.focusField()
+            }
           }
         }
       }
     }
 
-    Plate {
+    // Clear of what the lock's view says below its card.
+    Dropdown {
       visible: view.greeter.desktops.length > 1
       anchors.horizontalCenter: parent.horizontalCenter
-      y: Math.round(parent.height / 2 + Style.space(67) / 2 + Style.space(16))
-
-      Dropdown {
-        foreground: Commons.Color.lock.text
-        value: view.greeter.desktop ? view.greeter.desktop.id : ""
-        options: view.greeter.desktops.map(desktop => ({ value: desktop.id, label: desktop.name }))
-        onChanged: id => {
-          view.greeter.desktop = view.greeter.desktops.find(desktop => desktop.id === id)
-          lock.focusField()
-        }
+      y: Math.round(parent.height / 2 + view.half + Style.space(72))
+      foreground: Commons.Color.foreground
+      value: view.greeter.desktop ? view.greeter.desktop.id : ""
+      options: view.greeter.desktops.map(desktop => ({ value: desktop.id, label: desktop.name }))
+      onChanged: id => {
+        view.greeter.desktop = view.greeter.desktops.find(desktop => desktop.id === id)
+        view.focusField()
       }
     }
 
-    Plate {
-      visible: battery.device.isPresent || layout.text !== ""
+    Row {
       anchors { top: parent.top; right: parent.right; margins: view.margin }
+      spacing: Style.spacing.rowGap
 
       Button {
-        id: layout
         visible: text !== ""
         text: view.greeter.layouts.label
         tooltipText: "Keyboard layout"
         tabStop: true
-        foreground: Commons.Color.lock.text
         onClicked: view.greeter.layouts.next()
       }
 
       Text {
-        id: battery
         readonly property var device: UPower.displayDevice
         readonly property string charging: device.state === UPowerDeviceState.Charging ? "charging"
           : device.state === UPowerDeviceState.FullyCharged ? "full"
           : device.state === UPowerDeviceState.PendingCharge ? "pending" : ""
         visible: device.isPresent
         height: Style.spacing.controlHeight
-        leftPadding: Style.spacing.md
-        rightPadding: Style.spacing.md
         verticalAlignment: Text.AlignVCenter
         text: Battery.icon(Battery.flow(device, UPower.onBattery, charging, device.percentage, false), device.percentage)
           + " " + Math.round(device.percentage * 100) + "%"
         textFormat: Text.PlainText
-        color: Commons.Color.lock.text
+        color: Commons.Color.foreground
         font.family: Style.font.family
         font.pixelSize: Style.font.body
       }
     }
 
-    Plate {
+    Row {
       anchors { bottom: parent.bottom; right: parent.right; margins: view.margin }
+      spacing: Style.spacing.rowGap
 
       Repeater {
         model: [
@@ -151,7 +179,6 @@ Item {
           iconText: modelData.icon
           text: modelData.label
           tabStop: true
-          foreground: Commons.Color.lock.text
           onClicked: view.greeter.power(modelData.verb, modelData.label)
         }
       }
