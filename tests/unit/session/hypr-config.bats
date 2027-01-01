@@ -270,6 +270,7 @@ look() {
     local keys, active = {}, nil
     hl.bind = function(combo, action) keys[combo] = action end
     hl.get_active_window = function() return active end
+    hl.get_layers = function() return {} end
     require("default.hypr.keys.clipboard")
     for _, window in ipairs({ false, { tags = { "browser" } }, { tags = { "terminal*" } }, { tags = { "terminal" } } }) do
       active = window or nil
@@ -280,6 +281,29 @@ look() {
   plain=$'key CTRL+C down\nafter 50 oneshot\nkey CTRL+C up\nkey CTRL+V down\nafter 50 oneshot\nkey CTRL+V up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
   terminal=$'key CTRL SHIFT+C down\nafter 50 oneshot\nkey CTRL SHIFT+C up\nkey CTRL SHIFT+V down\nafter 50 oneshot\nkey CTRL SHIFT+V up\nkey CTRL+X down\nafter 50 oneshot\nkey CTRL+X up'
   [ "$output" = "$plain"$'\n'"$plain"$'\n'"$terminal"$'\n'"$terminal"$'\nnova-shell shell toggle nova.clipboard' ]
+}
+
+@test "SUPER + V in the shell's menu or panel over a terminal is a field's Ctrl + V, which has no Shift" {
+  run hypr '
+    hl.dsp.send_key_state = function(k) return k.state == "down" and k.mods .. "+" .. k.key end
+    hl.dispatch = function(what) if what then print(what) end end
+    hl.timer = function(f) f() end
+    local keys, layers = {}, {}
+    hl.bind = function(combo, action) keys[combo] = action end
+    hl.get_active_window = function() return { tags = { "terminal*" } } end
+    hl.get_layers = function() return layers end
+    require("default.hypr.keys.clipboard")
+    local function over(namespace, takes, mapped)
+      layers = { { namespace = "nova-bar", keyboard_interactivity = 0, mapped = true }, { namespace = namespace, keyboard_interactivity = takes, mapped = mapped } }
+      keys["SUPER + V"]()
+    end
+    over("nova-menu", 1, true)
+    over("nova-keyboard-panel", 2, true)
+    over("nova-menu", 1, false)
+    over("nova-keyboard-panel", 0, true)
+    over("dock", 2, true)'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'CTRL+V\nCTRL+V\nCTRL SHIFT+V\nCTRL SHIFT+V\nCTRL SHIFT+V' ] || { echo "$output"; false; }
 }
 
 @test "SUPER + O: the window pops out whole on any display, out of full screen too, and goes back" {

@@ -14,10 +14,20 @@ local function tap(mods, key)
   hl.timer(function() key_goes("up") end, { timeout = 50, type = "oneshot" })
 end
 
+-- Whether a layer, not a window, has the keys: a launcher's holds them all (1),
+-- and a panel of the shell's lets a click elsewhere have them back.
+local function in_layer()
+  for _, layer in ipairs(hl.get_layers()) do
+    local takes = layer.keyboard_interactivity
+    if layer.mapped and (takes == 1 or takes == 2 and layer.namespace:match("^nova%-")) then return true end
+  end
+  return false
+end
+
 -- Terminals carry the terminal tag (rules.lua); Hyprland reports a tag a rule
--- set with a trailing "*".
+-- set with a trailing "*". The active window stays so under a layer.
 local function in_terminal()
-  local window = hl.get_active_window()
+  local window = not in_layer() and hl.get_active_window()
   for _, tag in ipairs(window and window.tags or {}) do
     if tag == "terminal" or tag == "terminal*" then return true end
   end
