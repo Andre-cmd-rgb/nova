@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [call-chromium]
+        test: [call-chromium, share]
     env:
       TEST: ${{ matrix.test }}
     steps:

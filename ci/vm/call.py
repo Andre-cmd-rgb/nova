@@ -374,8 +374,11 @@ def present(vm, pick, name):
         vm.click(727, 695)
         vm.shot(f"{name}, after the browser's own", still=False)
     said(vm, "Presenting")
-    time.sleep(3)
+    time.sleep(4)
     vm.shot(f"{name}, presenting", still=False)
+    vm.check(f"{name}: Nova's card asks once", "it is there again" if vm.ok("/run/vm/as 'hyprctl -j layers' | grep -q nova-prompts") else "")
+    sent = page(vm, "frames")[-2:]
+    vm.check(f"{name}: the others get its pictures", "" if any(line["frames"] for line in sent) else str(sent))
     vm.text(f"shares {name}.txt", vm.run("cat /run/user/1000/nova/shares", check=False))
 
 
