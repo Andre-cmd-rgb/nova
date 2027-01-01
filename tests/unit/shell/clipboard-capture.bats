@@ -104,6 +104,22 @@ png() { printf '\x89PNG\r\n\x1a\n%s' "$1"; }
   [ "$(ls "$store")" = "${named##*/}" ]
 }
 
+@test "what was copied is for its owner alone, what an older Nova kept too" {
+  history=$XDG_STATE_HOME/nova/clipboard-history.json
+  umask 022
+  capture image < <(png one) >/dev/null
+  [ "$(stat -c %a "$store")" = 700 ]
+  rm -r "$store"
+  capture tidy
+  [ "$(stat -c %a "$store" "$history" | paste -sd' ')" = "700 600" ]
+  chmod 755 "$store"
+  echo '[{"type":"text","text":"kept"}]' >"$history"
+  chmod 644 "$history"
+  capture tidy
+  [ "$(stat -c %a "$store" "$history" | paste -sd' ')" = "700 600" ]
+  [ "$(jq -r '.[].text' "$history")" = kept ]
+}
+
 @test "anything else is a usage error" {
   for words in "" "image/png" "text more"; do
     # shellcheck disable=SC2086 # the words of each case

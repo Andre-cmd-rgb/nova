@@ -6,7 +6,8 @@
 //!     nova-clipboard-capture tidy               deletes pictures of no entry
 //!
 //! wl-paste runs the first two at every copy, so this is a program and not a
-//! script. A copy an app marks as a password is never read, let alone kept.
+//! script. A copy an app marks as a password is never read, let alone kept;
+//! nor is anything kept where another account could read it.
 
 mod text;
 
@@ -15,6 +16,7 @@ use std::env;
 use std::fs;
 use std::hash::Hasher;
 use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 
@@ -34,10 +36,10 @@ fn main() {
         ["text"] => text_copied(),
         ["image"] => image_copied(),
         ["tidy"] => {
-            tidy(
-                &state().join("clipboard-images"),
-                &state().join("clipboard-history.json"),
-            );
+            let store = state().join("clipboard-images");
+            let history = state().join("clipboard-history.json");
+            secluded(&store, &history);
+            tidy(&store, &history);
             None
         }
         _ => {
@@ -143,13 +145,34 @@ fn kept(bytes: &[u8], store: &Path) -> Option<String> {
     };
     let file = store.join(format!("{:016x}{:016x}.png", half(0), half(1)));
     if !file.exists() {
-        fs::create_dir_all(store).ok()?;
+        private(store).ok()?;
         let part = store.join(format!("{}.part", process::id()));
         fs::write(&part, bytes)
             .and_then(|()| fs::rename(&part, &file))
             .ok()?;
     }
     file.to_str().map(String::from)
+}
+
+/// The folder <store>, made for its owner alone.
+fn private(store: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(store)
+}
+
+/// Keeps <store> and the <history> from every other account. The shell writes
+/// the history's file again at each copy, with the rights it has.
+fn secluded(store: &Path, history: &Path) {
+    let _ = private(store);
+    let _ = fs::set_permissions(store, fs::Permissions::from_mode(0o700));
+    let _ = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(history);
+    let _ = fs::set_permissions(history, fs::Permissions::from_mode(0o600));
 }
 
 /// Deletes the pictures of <store> the <history> does not name: those of a

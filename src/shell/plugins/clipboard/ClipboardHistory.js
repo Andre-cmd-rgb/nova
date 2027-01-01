@@ -33,10 +33,21 @@ function same(one, other) {
   return one.type === other.type && one.text === other.text && one.path === other.path
 }
 
+// What the history holds at most, whatever its limit: pictures, each some MB on
+// the disk, and text, all of it in the shell's memory and written at each copy.
+var PICTURES = 50
+var LETTERS = 4 * 1024 * 1024
+
 // <history> with <item> first, the same entry further down gone, and no more
 // than <limit> entries.
 function added(history, item, limit) {
-  return [item].concat(history.filter(old => !same(old, item))).slice(0, limit)
+  let pictures = 0
+  let letters = 0
+  return [item].concat(history.filter(old => !same(old, item))).slice(0, limit).filter(entry => {
+    if (entry.type === "image") return ++pictures <= PICTURES
+    letters += entry.text.length
+    return letters <= LETTERS
+  })
 }
 
 // The files a text that is a copy of files names, a file:// URI a line.

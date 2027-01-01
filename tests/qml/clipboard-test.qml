@@ -43,6 +43,10 @@ ShellRoot {
 
     const more = ClipboardHistory.added([text("a"), text("b"), text("c")], text("b"), 3)
     check(more.map(entry => entry.text).join("") === "bac" && ClipboardHistory.added(more, text("d"), 3).map(entry => entry.text).join("") === "dba", "a copy goes on top, once, and the oldest falls off the end")
+    const pictures = ClipboardHistory.added(Array.from({ length: 80 }, (none, i) => ({ type: "image", path: "/c/" + i })), text("a"), 300)
+    const long = ClipboardHistory.added(Array.from({ length: 9 }, (none, i) => text(i + "b".repeat(1000000))), text("a"), 300)
+    check(pictures.length === 51 && pictures[50].path === "/c/49" && long.length === 5 && long[4].text[0] === "3",
+      "no more than 50 pictures, and some MB of text (" + pictures.length + ", " + long.length + ")")
 
     const now = new Date(2026, 0, 7, 15, 0).getTime()
     const at = (day, hour) => new Date(2026, 0, day, hour, 5).getTime() / 1000
@@ -75,7 +79,7 @@ ShellRoot {
   ]
   Process {
     id: seed
-    command: ["bash", "-c", 'mkdir -p "$1/clipboard-images" "$2/clipboard" && vips black "$1/clipboard-images/p.png" 2000 2000 && cp "$1/clipboard-images/p.png" ~/photo.png && printf "%s\\n" "$3" >"$1/clipboard-history.json"',
+    command: ["bash", "-c", 'mkdir -p "$1/clipboard-images" "$2/clipboard" && vips black "$1/clipboard-images/p.png" 2000 2000 && cp "$1/clipboard-images/p.png" ~/photo.png && printf "%s\\n" "$3" >"$1/clipboard-history.json" && chmod 600 "$1/clipboard-history.json"',
       "bash", test.state, test.runtime, JSON.stringify(test.seeded)]
     onExited: code => {
       test.check(code === 0, "a history on disk")
@@ -182,7 +186,7 @@ ShellRoot {
     id: listing
     property var then: null
     property string said: ""
-    command: ["bash", "-c", 'ls "$1/clipboard-images" "$2/clipboard" 2>/dev/null | paste -sd " "; cat "$1/clipboard-history.json"', "bash", test.state, test.runtime]
+    command: ["bash", "-c", 'ls "$1/clipboard-images" "$2/clipboard" 2>/dev/null | paste -sd " "; cat "$1/clipboard-history.json"; stat -c "rights %a" "$1/clipboard-history.json"', "bash", test.state, test.runtime]
     stdout: StdioCollector { onStreamFinished: listing.said = text }
   }
   // What is on the disk, once it is as <wanted>.
@@ -228,12 +232,12 @@ ShellRoot {
     const before = calls().length
     dialog.confirmed()
     check(!dialog.asking && clipboard.found.length === 0 && clipboard.opened, "Yes empties it")
-    onDisk(said => said.trim() === "[]", "nothing of it is left on the disk", () => {
+    onDisk(said => /^\s*\[\]\s+rights/.test(said), "nothing of it is left on the disk", () => {
       check(calls().slice(before).includes("wl-copy --clear"), "nor on the clipboard")
       const words = parts(object => object.text === "What you copy shows up here")[0]
       check(words && words.visible && words.width >= words.implicitWidth, "and the card says what it is for")
       history().add('{"type":"text","text":"after"}')
-      onDisk(said => said.includes('"after"'), "the next copy is kept again", () => {
+      onDisk(said => said.includes('"after"') && said.includes("rights 600"), "the next copy is kept again, still for its owner alone", () => {
         console.log("DONE")
         Qt.quit()
       })
