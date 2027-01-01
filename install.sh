@@ -337,8 +337,10 @@ remember() {
   [[ ! -s $state/packages ]] || return 0
   getent passwd | cut -d: -f1 >"$state/users"
   getent group | cut -d: -f1 >"$state/groups"
-  # A folder that goes while it looks is no reason to stop.
-  find /var/lib /var/cache /var/log -maxdepth 2 -type d >"$state/folders" || true
+  # A folder that goes while it looks is no reason to stop. `nova remove` deletes
+  # none that is deeper than this looks.
+  find /var/lib /var/lib/flatpak/exports /var/cache /var/log /etc /usr/local/share -maxdepth 2 -type d \
+    >"$state/folders" 2>/dev/null || true
   pacman -Qq >"$state/packages.new"
   sync "$state"/*
   mv "$state/packages.new" "$state/packages"

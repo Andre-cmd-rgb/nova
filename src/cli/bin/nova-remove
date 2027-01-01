@@ -129,21 +129,22 @@ packages() {
   [[ -z $failed ]]
 }
 
-# The accounts and the folders that the packages going, whose files are on
-# standard input, had made: pacman leaves those.
+# The accounts and the folders that these files of packages, on standard input,
+# ask for. pacman leaves them.
 leftovers() {
   local file
-  accounts=() groups=() folders=()
+  accounts=() groups=() folders=() watched=()
   while read -r file; do
     case $file in
-      /usr/lib/sysusers.d/*.conf)
+      /usr/lib/sysusers.d/*.conf | /etc/sysusers.d/*.conf)
         mapfile -t -O "${#accounts[@]}" accounts < <(awk '$1 ~ /^u/ { print $2 }' "$file" | grep -vxFf <(before users))
         mapfile -t -O "${#groups[@]}" groups < <(awk '$1 ~ /^[ug]/ { print $2 }' "$file" | grep -vxFf <(before groups))
         ;;
-      /usr/lib/tmpfiles.d/*.conf)
+      /usr/lib/tmpfiles.d/nova.conf) mapfile -t watched < <(awk '$1 == "d" && $2 !~ /^\/run\// { print $2 }' "$file") ;;
+      /usr/lib/tmpfiles.d/*.conf | /etc/tmpfiles.d/*.conf)
         mapfile -t -O "${#folders[@]}" folders < <(awk '$1 ~ /^[dDqQv]/ { print $2 }' "$file")
         ;;
-      /usr/lib/systemd/system/*.service)
+      /usr/lib/systemd/system/*.service | /etc/systemd/system/*.service)
         mapfile -t -O "${#folders[@]}" folders < <(awk -F= '
           $1 == "StateDirectory" { base = "/var/lib/" }
           $1 == "CacheDirectory" { base = "/var/cache/" }
@@ -164,15 +165,45 @@ links() {
   done < <(find /etc/systemd/system /etc/systemd/user -xtype l ! -name display-manager.service -printf '%l\t%p\n' 2>/dev/null)
 }
 
+# Whether a folder is not Nova's to take: it was here before, a package that
+# stays asks for it or for one in it, or owns it.
+theirs() {
+  local other
+  ! grep -qxF -- "$1" "$state/folders" || return 0
+  for other in "${folders[@]}"; do [[ $other/ != "$1"/* ]] || return 0; done
+  pacman -Qqo "$1"
+}
+
+# A mistake here is somebody's data: in doubt, a thing stays.
 sweep() {
-  local name folder
+  local name folder id
+  local old_accounts=("${accounts[@]}") old_groups=("${groups[@]}") old_folders=("${folders[@]}") old_watched=("${watched[@]}")
   # Without install.sh's notes nobody can say whose these are.
-  [[ -s $state/packages ]] || return 0
-  for name in "${accounts[@]}"; do userdel -f "$name" || true; done
-  for name in "${groups[@]}"; do ! getent group "$name" >/dev/null || groupdel "$name" || true; done
-  for folder in "${folders[@]}"; do
-    [[ $folder =~ ^/var/(lib|cache|log)/[A-Za-z0-9] && $folder != *..* && -d $folder ]] || continue
-    grep -qxF -- "$folder" "$state/folders" || pacman -Qqo "$folder" || rm -rf -- "$folder"
+  for name in packages users groups folders; do [[ -s $state/$name ]] || return 0; done
+  # From here on, those that the packages still here ask for.
+  leftovers < <(find {/usr/lib,/etc}/{sysusers.d,tmpfiles.d,systemd/system} -maxdepth 1 -type f 2>/dev/null)
+  for name in "${old_accounts[@]}"; do
+    # A group of its name goes with an account.
+    [[ " ${accounts[*]} " != *" $name "* ]] && ! grep -qxF -- "$name" "$state/groups" || continue
+    id=$(id -u "$name") && ((id < 1000)) || continue
+    userdel -f "$name" || true
+  done
+  for name in "${old_groups[@]}"; do
+    [[ " ${groups[*]} " != *" $name "* ]] || continue
+    id=$(getent group "$name" | cut -d: -f3) && ((id < 1000)) || continue
+    groupdel "$name" || true
+  done
+  for folder in "${old_folders[@]}"; do
+    folder=${folder%/}
+    # The notes go two folders deep: what is deeper may have been here before.
+    # So may what a link leads to, or a disk of its own.
+    [[ $folder =~ ^/var/(lib|cache|log)/[A-Za-z0-9][^/]*(/[^/]+)?$ && -d $folder && $(realpath -- "$folder") == "$folder" ]] || continue
+    theirs "$folder" || rm -rf --one-file-system --preserve-root=all -- "$folder" || true
+  done
+  # Nova's own are empty ones, for others to watch. With something in it by now
+  # it is somebody's, as Flatpak's is, and so are the folders it is in.
+  for folder in "${old_watched[@]}"; do
+    while ! theirs "$folder" && rmdir -- "$folder"; do folder=${folder%/*}; done
   done
 }
 
@@ -216,7 +247,7 @@ make_room() {
 }
 
 as_root() {
-  local log list tools files accounts groups folders
+  local log list tools files accounts groups folders watched
   cd /
   alone || exit 1
   log=$(mktemp /tmp/nova-remove.XXXXXX)
