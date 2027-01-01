@@ -67,6 +67,8 @@ nova.window(
   "(org\\.gnome\\.Calculator|org\\.kde\\.(kcalc|polkit-kde-authentication-agent-1)|polkit-gnome-.*|zenity|yad|hyprland-(share-picker|dialog)|Share)",
   { float = true, center = true }
 )
+-- CachyOS's own welcome, which it starts with every session.
+nova.window("(org\\.cachyos\\.|cachyos-)hello", { float = true, center = true })
 nova.window("localsend(_app)?", { float = true, center = true, size = { 1100, 700 } })
 
 -- Picture-in-picture: small, on every workspace, at the top right. Google
