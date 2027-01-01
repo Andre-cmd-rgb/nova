@@ -12,7 +12,7 @@ host modprobe test_power ac_online=off usb_online=off battery_status=discharging
 mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config
 mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracing
 
-pacman -Sy --noconfirm --needed --noprogressbar $(sed 's/#.*//' ci/perf/packages) | tail -3
+sed 's/#.*//' ci/perf/packages | xargs pacman -Sy --noconfirm --needed --noprogressbar | tail -3
 
 cp -a --no-preserve=ownership "$root"/. /
 useradd -m -G video,input sam
@@ -41,7 +41,7 @@ WantedBy=graphical.target
 UNIT
 mkdir -p /etc/environment.d && echo LIBSEAT_BACKEND=seatd >/etc/environment.d/perf.conf
 mkdir -p /etc/systemd/system/seatd.service.d
-printf '[Service]\nEnvironment=SEATD_VTBOUND=0\nExecStart=\nExecStart=seatd -g video -l debug\n' >/etc/systemd/system/seatd.service.d/perf.conf
+printf '[Service]\nEnvironment=SEATD_VTBOUND=0\nExecStart=\nExecStart=seatd -g video\n' >/etc/systemd/system/seatd.service.d/perf.conf
 systemctl enable --quiet nova-login seatd NetworkManager bluetooth power-profiles-daemon
 systemctl set-default --quiet graphical.target
 # The runner's own business.

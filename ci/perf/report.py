@@ -61,7 +61,7 @@ def write(found, file):
             slot = held.setdefault((row["process"], row["nova"]), {}).setdefault(step, [0, 0])
             slot[0] += row["mb"]
             slot[1] += row["drawing"]
-    parts.append(table(["process", "Nova's", "after login", "all opened once", "after 200", "and for drawing without a GPU"],
+    parts.append(table(["process", "Nova's", "after login", "all opened once", "after 200", "once given back", "and for drawing without a GPU"],
                        [[name, "yes" if nova else "", *(number(row.get(step, [0, 0])[0]) for step in steps), number(row.get("after", [0, 0])[1])]
                         for (name, nova), row in held.items() if max(slot[0] for slot in row.values()) >= 1]))
 
