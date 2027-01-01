@@ -19,7 +19,7 @@ import "lib"
 // Settings' window: the pages this computer has a use for; a page opened
 // with what nova-settings says and, the next time, with what it said last;
 // a change that fails, said under the section it was made in; what could not
-// be read, said on the page; the search, from any key that types to the row
+// be read, said on the page; a sheet, which keeps the keys; the search, from any key that types to the row
 // it opens, lit; and the displays read again as they change.
 ShellRoot {
   id: test
@@ -219,9 +219,25 @@ ShellRoot {
     change.clicked()
     const open = shown(item => item.opened === true && item.canceled !== undefined)
     same([settings.press({ key: Qt.Key_T, text: "t", modifiers: Qt.NoModifier }), settings.query], [false, ""], "with a sheet up, no key starts a search")
-    open.canceled()
-    same(change.activeFocus, true, "closed, it gives the keys back to the button")
-    waiter.when(() => !open.visible, "and goes", next)
+    const at = () => open.Window.activeFocusItem
+    const inside = item => { while (item && item !== open) item = item.parent; return item === open }
+    const first = at()
+    const tab = left => {
+      if (left === 0) return round()
+      hand.keyClick(Qt.Key_Tab)
+      waiter.when(() => inside(at()), "Tab stays on the sheet", () => tab(left - 1))
+    }
+    // Three fields and two buttons.
+    tab(5)
+    function round() {
+      same(at() === first, true, "past its last control, Tab is at its first")
+      hand.keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+      waiter.when(() => at() && at().text === "Change", "and back from there at its last", () => {
+        open.canceled()
+        same(change.activeFocus, true, "closed, it gives the keys back to the button")
+        waiter.when(() => !open.visible, "and goes", next)
+      })
+    }
   }
 
   function lacking(page) {
