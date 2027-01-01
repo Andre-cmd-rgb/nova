@@ -497,7 +497,7 @@ Item {
             id: swatch
             anchors.verticalCenter: parent.verticalCenter
             visible: selector.backgrounds && selector.adaptive !== "" && width + controls.spacing + buttons.width <= card.inside
-            width: Style.space(8 * 18 + 46)
+            width: Style.space(192)
             height: Style.spacing.controlHeight
             radius: Math.min(Style.cornerRadius, height / 2)
             opacity: selector.swatch ? 1 : 0
