@@ -285,7 +285,9 @@ repository() {
 }
 
 no_repository() {
-  sed -i '/^# nova: begin/,/^# nova: end/d' /etc/pacman.conf
+  # Without its end the block would reach to the end of the file.
+  ! grep -q '^# nova: end' /etc/pacman.conf ||
+    sed -i --follow-symlinks '/^# nova: begin/,/^# nova: end/d' /etc/pacman.conf
   rm -f /etc/pacman.d/nova-mirrorlist /var/lib/pacman/sync/nova.db{,.sig}
   pacman-key --delete "$key"
 }
