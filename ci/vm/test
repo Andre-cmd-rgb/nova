@@ -13,6 +13,7 @@
              and by the plug; then these, while somebody is logged in; then removed
   accidents  on a computer in use: the plug pulled in the middle of the installer and
              of an update, a full disk, a shell that cannot start, and back to a snapshot
+  console    Nova's commands on a text console, `nova update` too, and over ssh
   pictures   the website's and the README's (scenes.py), in scenes/, named as in docs/images
 
 Out come index.html, shots/ and texts/. Ends with 1 where something does not hold.
@@ -22,6 +23,7 @@ import time
 
 import beside as in_turn
 import computer
+import console
 import login
 import scenes
 from computer import PASSWORD, USER, differ
@@ -654,7 +656,7 @@ def pictures(vm):
 
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "gnome": ("bare", gnome),
          "both": ("kde", in_turn.both), "update": ("bare", update), "login": ("bare", login.login),
-         "accidents": ("bare", accidents), "pictures": ("bare", pictures)}
+         "accidents": ("bare", accidents), "console": ("bare", console.console), "pictures": ("bare", pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:
