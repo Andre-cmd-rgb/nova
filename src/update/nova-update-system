@@ -330,7 +330,10 @@ mend() {
 }
 [[ -e $lock ]] || mend
 
+# Without a way out every server would be waited for, and what was cut off is
+# finished from what had been downloaded.
 how=-Syu
+[[ ! -s $unfinished || -n $({ ip route show default; ip -6 route show default; } 2>&1) ]] || how=-Su
 upgrade() { # option...
   status=0
   update_packages pacman "$how" --noconfirm --color never "$@" "${again[@]}" || status=$?

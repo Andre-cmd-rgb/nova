@@ -20,13 +20,13 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-json=false refresh=false background=false offline=false
+json=false refresh=false background=false offline=false quiet=false
 for word; do
   case $word in
     --json) json=true ;;
     --refresh) refresh=true ;;
-    --background) background=true ;;
-    --offline) offline=true ;;
+    --background) background=true quiet=true ;;
+    --offline) offline=true quiet=true ;;
     *) echo "Usage: nova update check [--json] [--refresh]" >&2; exit 2 ;;
   esac
 done
@@ -75,7 +75,7 @@ print() {
 }
 
 serve() {
-  if $json; then cat "$out"; elif ! $background && ! $offline; then print; fi
+  if $json; then cat "$out"; elif ! $quiet; then print; fi
   exit 0
 }
 
@@ -110,6 +110,9 @@ elif ! $refresh; then
     ((age >= 3600 && EPOCHSECONDS - $(stat -c %Y "$out") >= 60)) || serve
   ((age >= 3600)) || offline=true
 fi
+# Without a way out every server would be waited for, minutes in all.
+away=false
+if ! $offline && [[ -z $({ ip route show default; ip -6 route show default; } 2>&1) ]]; then offline=true away=true; fi
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -139,6 +142,7 @@ packages() {
     timeout 120 fakeroot -- pacman -Sy --disable-sandbox-filesystem --dbpath "$lists" --logfile /dev/null &>sync.log ||
       [[ -s $unfinished ]] || echo "The package servers did not answer." >error
   fi
+  ! $away || [[ -s $unfinished && -d $lists/sync ]] || echo "There is no network. Connect, then look again." >error
   # What an update that was cut off began with is installed again.
   if [[ -s $unfinished ]] || ((${#broken[@]})); then
     mapfile -t again < <(printf '%s\n' "${broken[@]%-*-*}" | cat - "$unfinished" 2>/dev/null | grep -xFf - installed.names |
@@ -192,7 +196,7 @@ aur() {
   if $offline; then
     while read -r name old new; do
       ! grep -qxF "$name $old" installed || echo "$name $old $new"
-    done < <(jq -r '.updates[] | select(.kind == "aur") | "\(.name) \(.old) \(.new)"' "$out") >aur
+    done < <(jq -r '.updates[] | select(.kind == "aur") | "\(.name) \(.old) \(.new)"' "$out" 2>/dev/null) >aur
     return
   fi
   for helper in paru yay; do
@@ -209,7 +213,7 @@ aur() {
 # needs something done by hand.
 news() {
   local since
-  ! $offline || { jq -r '.news[] | [.title, .url, .date] | @tsv' "$out" >news; return; }
+  ! $offline || { jq -r '.news[] | [.title, .url, .date] | @tsv' "$out" 2>/dev/null >news; return; }
   # One that did not go in left the person with the news unread, or not followed.
   since=$(awk '/\[PACMAN\] Running / { began = "" } /starting full system upgrade/ { began = $1 }
     began && /\[ALPM\] transaction completed/ { since = began } END { print since }' "${NOVA_PACMAN_LOG:-/var/log/pacman.log}" 2>/dev/null) && [[ -n $since ]] || return 0

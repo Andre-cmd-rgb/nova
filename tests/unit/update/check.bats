@@ -87,6 +87,25 @@ ago() { # seconds: the last answer is that old
   jq -e '.error == null' "$OUT"
 }
 
+@test "without a way out no server is waited for, and the answer says so" {
+  check
+  ago 4000
+  before=$(jq .checked "$OUT")
+  stub ip ''
+  for name in curl flatpak paru; do stub "$name" "[[ \$* == *--cached* ]] || touch '$SCRATCH/asked'"; done
+  mv "$BIN/pacman" "$BIN/pacman.real"
+  stub pacman "[[ \$1 != -Sy ]] || touch '$SCRATCH/asked'; exec $BIN/pacman.real \"\$@\""
+  run check --refresh
+  [ "${lines[0]}" = "There is no network. Connect, then look again." ]
+  [ ! -e "$SCRATCH/asked" ]
+  [ "$(jq .checked "$OUT")" = "$before" ]
+  [ "$(names app)" = painter ]
+  # Nor where nothing was looked for yet.
+  rm -r "${OUT%/*}"
+  run check
+  [ "$output" = "There is no network. Connect, then look again." ]
+}
+
 @test "once packages changed they are counted again, without the network" {
   check
   ago 600
@@ -151,6 +170,10 @@ ago() { # seconds: the last answer is that old
   check
   cut_off
   rm -r "$COMPUTER"/repos/*
+  check --refresh
+  [ "$(jq -c '[.updates[].name]' "$OUT")" = '["painter","settled"]' ]
+  jq -e '.error == null' "$OUT"
+  stub ip ''
   check --refresh
   [ "$(jq -c '[.updates[].name]' "$OUT")" = '["painter","settled"]' ]
   jq -e '.error == null' "$OUT"

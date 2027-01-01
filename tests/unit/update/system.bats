@@ -179,6 +179,16 @@ says() { # status line...
   [ ! -e "$NOVA_UPDATE_UNFINISHED" ]
 }
 
+@test "nor is a server waited for where there is no way out" {
+  cut_off
+  stub ip ''
+  mv "$BIN/pacman" "$BIN/pacman.real"
+  stub pacman "[[ \$1 != -Sy* ]] || touch '$COMPUTER/asked'; exec $BIN/pacman.real \"\$@\""
+  update
+  [ "$(last .text)" = "2 packages updated." ]
+  [ ! -e "$COMPUTER/asked" ]
+}
+
 @test "the kernel in the boot menu keeps its modules until the new one is there" {
   export NOVA_MODULES_DIR=$COMPUTER/root/usr/lib/modules
   local old=$NOVA_MODULES_DIR/7.4.0
