@@ -25,7 +25,10 @@ Column {
   PanelSectionHeader {
     id: header
     visible: text !== ""
+    // A printer's or a display's own name can be any length.
+    width: parent.width
     leftPadding: section.textInset
+    rightPadding: section.textInset
     bottomPadding: Style.spacing.md
   }
 
