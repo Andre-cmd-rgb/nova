@@ -4,7 +4,7 @@ name: perf
 
 on:
   push:
-    branches: [nova2, n2/perf, n2/all/perf]
+    branches: [nova2-check, n2/perf, n2/all/perf]
   workflow_dispatch:
 
 permissions:
