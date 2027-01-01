@@ -64,11 +64,11 @@ case $what in
       curl -fsS -X PUT -H "$auth" -H "Content-Type: $type" --data-binary @- "https://ghcr.io/v2/$name/manifests/$tag"
     ;;
   pull)
+    layers=$(manifest | jq -er '.layers[] | .annotations["org.opencontainers.image.title"] + " " + .digest')
     mkdir -p "$folder"
     export -f fetch
     export auth name folder
-    manifest | jq -r '.layers[] | .annotations["org.opencontainers.image.title"] + " " + .digest' |
-      xargs -P 8 -L 1 bash -c 'set -euo pipefail; fetch "$@"' _
+    xargs -P 8 -L 1 bash -c 'set -euo pipefail; fetch "$@"' _ <<<"$layers"
     for first in "$folder"/*.00; do
       file=${first%.00}
       for part in "$file".[0-9][0-9]; do cat -- "$part" && rm -- "$part"; done >"$file"
