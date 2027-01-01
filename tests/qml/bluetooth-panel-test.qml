@@ -248,7 +248,13 @@ ShellRoot {
     when(() => row("Keyboard K380").failed, "one that refuses says so", () => {
       check("and what to do", [row("Keyboard K380").status, row("Keyboard K380").detail], ["Could not pair", "Put it in pairing mode and try again."])
       check("its pairing was asked for", called("nova-bluetooth-device --quiet pair AA:BB:CC:00:00:04"), true)
-      picture("refused", go)
+      picture("refused", () => {
+        choose(late.deviceName)
+        when(() => row(late.deviceName).failed, "one that pairs and does not connect says so", () => {
+          check("and not that it did not pair", [row(late.deviceName).status, row(late.deviceName).detail], ["Could not connect", "It is paired: try again once it is on and near."])
+          go()
+        })
+      })
     })
   }
 
