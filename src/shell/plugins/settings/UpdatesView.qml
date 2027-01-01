@@ -92,7 +92,7 @@ Column {
     id: runProc
     stdout: SplitParser { onRead: line => root.hear(line) }
     // Its last line says how the update ended, unless it was killed.
-    onRunningChanged: if (!running && root.running) root.progress = { phase: "failed", text: "Its progress can no longer be read." }
+    onRunningChanged: if (!running && root.running) root.progress = { phase: "failed", text: "It stopped answering. Try again." }
   }
   // A small file of each, which says that it is set up.
   FileView { id: snapshots; path: "/usr/share/libalpm/hooks/05-snap-pac-pre.hook"; printErrors: false }

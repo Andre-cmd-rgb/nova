@@ -73,7 +73,7 @@ SettingsSheet {
       opened = note !== ""
       changed()
     } else {
-      error = String(result.error || "Could not change the password.")
+      error = String(result.error || "The password could not be changed. Try again.")
       current.forceActiveFocus()
     }
   }

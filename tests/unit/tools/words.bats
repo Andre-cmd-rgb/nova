@@ -24,6 +24,8 @@ teardown() { teardown_scratch; }
     text: "Open the App Center. Get it there: Nova has one"
     label: "Do Not Disturb"
     icon: "Not Shown"
+    password.failure = "Too Many Tries"
+    {"label": "The accent", "aliases": ["highlight colour"]}
 QML
   run python3 "$BATS_TEST_DIRNAME/words.py" "$SCRATCH/View.qml"
   [ "$status" -eq 1 ]
@@ -31,5 +33,9 @@ QML
 3: curly apostrophe
 3: contraction
 4: word
-5: word" ]
+5: word
+9: capitals" ]
+  printf '%s\n' "folder=\$(nova-file-picker --title 'Add a Folder' --directory)" >"$SCRATCH/folders.sh"
+  run python3 "$BATS_TEST_DIRNAME/words.py" "$SCRATCH/folders.sh"
+  [ "$status" -eq 1 ]
 }

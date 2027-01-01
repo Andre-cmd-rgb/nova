@@ -152,7 +152,7 @@ fn reason(said: &[u8], sent: usize, passwords: &[Secret; 3]) -> String {
                 && !line.ends_with("unchanged")
         });
     let Some(why) = why else {
-        return "Could not change the password.".into();
+        return "The password could not be changed. Try again.".into();
     };
     let lower = why.to_ascii_lowercase();
     let says = |word| lower.contains(word);
@@ -406,7 +406,7 @@ mod tests {
                 "Changing password for anna.\npasswd: password unchanged\n",
                 3
             ),
-            "Could not change the password."
+            "The password could not be changed. Try again."
         );
     }
 }

@@ -18,9 +18,11 @@ NAMES = set("""
   November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday
 """.split())
 # Do Not Disturb is unreadable in a sentence without them.
-PHRASES = re.compile(r"Do Not Disturb|Text Editor|Settings → \w+|Open Software update")
+PHRASES = re.compile(r"Do Not Disturb|Text Editor|Login Manager|Settings → \w+|Open Software update")
 # What shows a text: a property, a key of a list, a helper's words.
-SHOWN = re.compile(r"""(?:\b(?:text|label|title|detail|hint|note|says|yes|no|accept|tooltipText|placeholderText|emptyText|name|message)"?\s*[:=]|\b(?:same|say|refuse|ask)\(|\b(?:echo|say|die|fail|stop|osd|nova-notification-send)\b)""")
+SHOWN = re.compile(r"""(?:\b(?:text|label|title|detail|hint|note|says|yes|no|accept|tooltipText|placeholderText|emptyText|name|displayName|description|message|question|placeholder|failure|trouble|error|empty)"?\s*[:=]|\b(?:same|say|refuse|ask)\(|\b(?:echo|say|die|fail|stop|osd|failed|nova-notification-send)\b|--(?:title|accept) )""")
+# What a search finds an entry by is as people type it.
+SEARCHED = re.compile(r'"(?:words|aliases)": \[[^]]*\]|"also": \{[^}]*\}')
 BRITISH = re.compile(r"\b(?:colour|favourite|behaviour|recognis|synchronis|organis|customis|cancell(?:ed|ing)|centred|grey)\w*", re.I)
 SHORT = re.compile(r"\b(?:can|don|isn|aren|won|couldn|doesn|didn|wasn|hasn|haven|shouldn|wouldn)['’]t\b", re.I)
 JARGON = re.compile(r"\b(?:menu bar|successfully|reboot(?:ed|ing)?|uninstall(?:ed|ing)?|please)\b", re.I)
@@ -46,8 +48,12 @@ def faults(path, line):
         return
     if re.match(r"\s*(?://|/?\*|#)", line):
         return
+    line = SEARCHED.sub("", line)
     shown = SHOWN.search(line)
-    for string in re.findall(r'"((?:[^"\\\n]|\\.)*)"', line):
+    strings = re.findall(r'"((?:[^"\\\n]|\\.)*)"', line)
+    if not strings and not path.endswith((".qml", ".js", ".rs")):
+        strings = re.findall(r"'([^'\n]*)'", line)
+    for string in strings:
         if " " not in string:
             continue
         if "’" in string:
@@ -61,7 +67,7 @@ def faults(path, line):
 
 
 files = sys.argv[1:] or subprocess.run(
-    ["git", "ls-files", "src/shell/*.qml", "src/shell/*.js", "src/shell/*.json", ":!*/emojis.json", "data/defaults/menu.jsonc", "data/hypr/keys/*.lua",
+    ["git", "ls-files", "src/shell/*.qml", "src/shell/*.js", "src/shell/*.json", "src/shell/*.sh", ":!*/emojis.json", "data/defaults/menu.jsonc", "data/hypr/keys/*.lua",
      "docs/*.md", "README.md", "site/index.html", "src/session/daemon/src/*.rs", "src/cli/bin", "src/apps/bin", "src/update/nova-*",
      "src/doctor/nova-doctor", "install.sh"],
     capture_output=True, text=True, check=True).stdout.split()

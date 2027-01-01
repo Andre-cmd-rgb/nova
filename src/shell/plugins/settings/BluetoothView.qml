@@ -158,7 +158,7 @@ Column {
       width: parent.width
       label: "Bluetooth"
       detail: BluetoothPower.turning === "on" ? "Turning on…" : BluetoothPower.turning === "off" ? "Turning off…"
-        : !root.available ? "The radio does not answer"
+        : !root.available ? "It does not answer. Try Restart Bluetooth in the menu."
         : root.blocked ? "Bluetooth is turned off by a switch or a key on this computer." : ""
       enabled: root.available && !root.blocked
       checked: BluetoothPower.on

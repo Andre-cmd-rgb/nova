@@ -107,7 +107,7 @@ ShellRoot {
     same([row(appearance, "Accent").detail, swatches.choices.length], ["The theme's own", 10], "and gone with the next")
 
     row(bar, "CPU").clicked()
-    same(test.ran, ["nova-bar put nova.cpu", { shown: ["nova.clock", "nova.weather", "nova.cpu"] }], "Menu Bar: a widget on")
+    same(test.ran, ["nova-bar put nova.cpu", { shown: ["nova.clock", "nova.weather", "nova.cpu"] }], "Bar: a widget on")
     row(bar, "Weather").clicked()
     same(test.ran, ["nova-bar remove nova.weather", { shown: ["nova.clock"] }], "and off")
     row(bar, "Transparent").clicked()
