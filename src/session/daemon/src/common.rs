@@ -9,7 +9,6 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -22,10 +21,7 @@ macro_rules! say {
 }
 
 /// A line for the journal at debug priority, for what happens too often to
-/// be worth one at info (an app starting and stopping to keep the screen
-/// awake, each batch job stepped back):
-/// journald takes the "<7>" a line starts with for its priority, so
-/// `journalctl --user -u nova-sessiond -p info` leaves it out.
+/// be worth one at info: journald takes a line's "<7>" for its priority.
 #[macro_export]
 macro_rules! debug {
     ($duty:expr, $($arg:tt)*) => {
@@ -55,11 +51,6 @@ pub struct Context {
     pub bin: Option<PathBuf>,
     /// /proc, or a stand-in.
     pub proc: PathBuf,
-    /// The bus names of this daemon's own connections that ask the
-    /// ScreenSaver to keep the screen awake on apps' behalf (the desktop
-    /// portal's Inhibit, inhibit.rs), which count each app's requests
-    /// themselves: idle.rs holds none of them to one app's share.
-    pub on_behalf: Arc<Mutex<Vec<String>>>,
 }
 
 impl Context {
@@ -79,7 +70,6 @@ impl Context {
             login: std::env::var("XDG_SESSION_ID").unwrap_or_default(),
             bin: None,
             proc: PathBuf::from("/proc"),
-            on_behalf: Arc::default(),
         })
     }
 
@@ -265,7 +255,6 @@ extern "C" {
     fn inotify_init1(flags: c_int) -> c_int;
     fn inotify_add_watch(fd: c_int, path: *const c_char, mask: u32) -> c_int;
     fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
-    fn flock(fd: c_int, operation: c_int) -> c_int;
     fn kill(pid: c_int, signal: c_int) -> c_int;
 }
 
@@ -385,60 +374,9 @@ impl Waker {
     }
 }
 
-/// A lock on a file, shared with Nova's helpers that take the same one
-/// (`flock`), held until it is dropped.
-pub struct FileLock {
-    file: fs::File,
-}
-
-impl FileLock {
-    /// The lock, if nobody holds it now.
-    pub fn try_take(path: &Path) -> Option<FileLock> {
-        let file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path)
-            .ok()?;
-        // LOCK_EX | LOCK_NB. SAFETY: an open descriptor.
-        (unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0).then_some(FileLock { file })
-    }
-}
-
-impl Drop for FileLock {
-    /// Let go of at once, not at the close: the lock is the open file's, and
-    /// a child that another thread forked holds a copy of the descriptor
-    /// until it runs its program, which under load can take a while. Closed
-    /// alone, the lock stayed with that copy, and the next take found it
-    /// busy (a reload loop's second pass, asked for while it ran, skipped).
-    fn drop(&mut self) {
-        // LOCK_UN. SAFETY: an open descriptor.
-        unsafe { flock(self.file.as_raw_fd(), 8) };
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    extern "C" {
-        fn dup(fd: c_int) -> c_int;
-    }
-
-    #[test]
-    fn a_lock_let_go_is_free_even_while_a_copy_of_its_descriptor_lives() {
-        let dir = nova_sd::testing::scratch("lock");
-        let path = dir.join("held.lock");
-        let lock = FileLock::try_take(&path).expect("a free lock");
-        assert!(FileLock::try_take(&path).is_none());
-        // What a child forked by another thread holds until its exec.
-        // SAFETY: an open descriptor; the copy is closed below.
-        let copy = unsafe { OwnedFd::from_raw_fd(dup(lock.file.as_raw_fd())) };
-        drop(lock);
-        assert!(FileLock::try_take(&path).is_some());
-        drop(copy);
-        let _ = fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn a_debug_line_carries_journalds_debug_priority() {

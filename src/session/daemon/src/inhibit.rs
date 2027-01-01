@@ -406,7 +406,7 @@ impl Inhibitor {
         let name = if app_id.is_empty() {
             String::new()
         } else {
-            crate::share::app_name(app_id, &self.data_dirs)
+            crate::apps::name(app_id, &self.data_dirs)
         };
         Some(one_line(&name, 120))
             .filter(|n| !n.is_empty())

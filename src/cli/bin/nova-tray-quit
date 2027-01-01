@@ -1,0 +1,73 @@
+#!/bin/bash
+
+# nova:summary=Quit the app behind a tray icon
+# nova:args=check|quit <id> [<title>]
+# nova:hidden=true
+
+# For the Quit row of the tray's menu. check: whether the app can be quit, and
+# its name where its desktop entry gives one. quit: ends it, a Flatpak with all
+# its processes, another app by asking the process the icon is from, which
+# saves and leaves as it would at its own Exit.
+
+set -euo pipefail
+
+verb=${1:-} id=${2:-} title=${3:-}
+if (($# < 2 || $# > 3)) || [[ $verb != check && $verb != quit || -z $id ]]; then
+  echo "Usage: nova-tray-quit check|quit <id> [<title>]" >&2
+  exit 2
+fi
+
+no() { # why
+  echo "nova-tray-quit: $1" >&2
+  # The menu has closed as if it had.
+  [[ $verb == check ]] || nova-notification-send -- "The app did not quit" "$1"
+  exit 1
+}
+
+property() { # service path interface name
+  busctl --user --json=short get-property "$@" 2>/dev/null || true
+}
+
+pid=''
+while read -r item; do
+  service=${item%%/*} path=/StatusNotifierItem
+  [[ $item != */* ]] || path=/${item#*/}
+  said() { [[ $(property "$service" "$path" org.kde.StatusNotifierItem "$1" | jq -r .data) == "$2" ]]; }
+  if said Id "$id" && { [[ -z $title ]] || said Title "$title"; }; then
+    pid=$(busctl --user --json=short call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+      GetConnectionUnixProcessID s "$service" 2>/dev/null | jq -r '.data[0]') || pid=''
+    break
+  fi
+done < <(property org.kde.StatusNotifierWatcher /StatusNotifierWatcher org.kde.StatusNotifierWatcher \
+  RegisteredStatusNotifierItems | jq -r '.data[]')
+[[ -n $pid ]] || no "Its icon has gone."
+
+# An app runs in a unit of app.slice, named for it; what does not is part of
+# the session, and not an app to quit.
+unit=$(sed -nE 's#^0::.*/app\.slice/(.*/)?([^/]+\.(scope|service))(/.*)?$#\2#p' "${NOVA_PROC_PATH:-/proc}/$pid/cgroup" 2>/dev/null) || unit=''
+[[ $unit == app-* ]] || no "It is part of the session, not an app."
+app=${unit%.*} app=${app#app-} app=${app%@*}
+[[ $unit != *.scope ]] || app=${app%-*}
+app=${app#*-}
+printf -v app %b "$app"
+
+if [[ $verb == check ]]; then
+  IFS=: read -ra folders <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  for folder in "${folders[@]}"; do
+    [[ -f $folder/applications/$app.desktop ]] || continue
+    sed -n 's/^Name=//p;T;q' "$folder/applications/$app.desktop"
+    break
+  done
+  exit 0
+fi
+
+if [[ $unit == app-flatpak-*.scope ]]; then
+  flatpak kill "$app" || no "Flatpak could not end it."
+  exit 0
+fi
+kill "$pid" 2>/dev/null || no "It could not be asked to."
+for _ in {1..50}; do
+  kill -0 "$pid" 2>/dev/null || exit 0
+  sleep 0.1
+done
+no "It is still running: it may be asking something in its window."

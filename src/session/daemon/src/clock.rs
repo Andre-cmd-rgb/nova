@@ -42,19 +42,23 @@ pub const STAMP: &str = "clock";
 /// timedated (timedatectl set-timezone) and by hand alike.
 const ZONE: &str = "localtime";
 
+/// The wall clock's seconds.
+pub fn seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Writes the stamp: <why>, the wall clock's seconds, and how many stamps
 /// came before it since the daemon started. Two in one second (a zone file
 /// removed, then made) are then two lines, and the shell hears both.
 pub fn moved(ctx: &Context, why: &str) {
     static STAMPS: AtomicU64 = AtomicU64::new(0);
     let count = STAMPS.fetch_add(1, Ordering::Relaxed);
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let line = format!("{why} {} {count}\n", seconds());
     let written = ctx
         .runtime_dir()
-        .and_then(|dir| write_atomically(&dir.join(STAMP), &format!("{why} {seconds} {count}\n")));
+        .and_then(|dir| write_atomically(&dir.join(STAMP), &line));
     if let Err(e) = written {
         say!(
             DUTY,
@@ -222,10 +226,7 @@ mod tests {
             panic!("{line}")
         };
         assert_eq!(why, "woke");
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
+        let now = super::seconds();
         assert!(now.abs_diff(seconds.parse::<u64>().unwrap()) < 5, "{line}");
         assert!(line.ends_with('\n'));
         // Another in the same second is another line.

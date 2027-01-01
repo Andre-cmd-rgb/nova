@@ -1,0 +1,54 @@
+#!/bin/bash
+
+# nova:summary=Caffeine: the screen stays on, and a closed lid only turns it off
+# nova:args=[on [why] | off | toggle | status]
+
+# While it is on nobody is counted away: no idle lock, and a laptop's closed
+# lid turns the panel off and nothing else. Lock and Suspend still do what
+# they say. It lasts until it is turned off, the battery is low, or the
+# session ends.
+#
+# It is a file, which says why it is on: the shell's idle service watches it,
+# and nova-system-lid asks for it (armed).
+
+set -euo pipefail
+
+switch=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/caffeine
+
+armed() { [[ -f $switch ]]; }
+
+on() { # why
+  mkdir -p "${switch%/*}"
+  printf '%s\n' "${1:-Keeping the screen on}" >"$switch"
+  nova-shell -q idle refresh >/dev/null 2>&1 || true
+  if nova-hw-laptop; then
+    echo "Caffeine is on: the screen stays on, and closing the lid only turns it off."
+  else
+    echo "Caffeine is on: the screen stays on."
+  fi
+}
+
+off() {
+  rm -f -- "$switch"
+  nova-shell -q idle refresh >/dev/null 2>&1 || true
+  echo "Caffeine is off: the screen sleeps and locks when unused again."
+}
+
+case "$#:${1:-status}" in
+  1:on | 2:on) on "${2:-}" ;;
+  1:off) off ;;
+  1:toggle) if armed; then off; else on; fi ;;
+  [01]:status) if armed; then echo "on: $(<"$switch")"; else echo off; fi ;;
+  1:armed) armed ;;
+  # The shell's idle service, on battery with little left: a lid that is shut
+  # does now what a lid shutting does.
+  1:low-battery)
+    armed || exit 0
+    off >/dev/null
+    exec nova-system-lid check
+    ;;
+  *)
+    echo "Usage: nova caffeine [on [why] | off | toggle | status]" >&2
+    exit 2
+    ;;
+esac

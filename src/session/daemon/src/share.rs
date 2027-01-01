@@ -1,9 +1,8 @@
 //! nova-share-picker: what an app may show of the screen, chosen on Nova's
 //! card: a screen, a window, or an area drawn with slurp.
 //!
-//! xdg-desktop-portal-hyprland runs it for each request to share the screen
-//! (screencopy:custom_picker_binary in ~/.config/hypr/xdph.conf, which the
-//! daemon writes when it is missing), with the windows it can share in
+//! xdg-desktop-portal-hyprland runs it for each request (custom_picker_binary
+//! in src/session/xdph.conf), with the windows it can share in
 //! XDPH_WINDOW_SHARING_LIST and the screens in XDPH_OUTPUT_SHARING_LIST, and
 //! reads the choice from its standard output: "[SELECTION]<flags>/<what>",
 //! with "r" in the flags when the app may share it again without asking.
@@ -11,9 +10,8 @@
 //! picker asks.
 //!
 //! After a no, every request is refused for half a minute, with no card: the
-//! card takes the keys, so an app that put it up again at once, over and
-//! over, would keep them from the person until it was killed. xdph does not
-//! say which app asks, so one app's no has every app wait.
+//! card takes the keys, so an app that asked over and over would keep them.
+//! xdph does not say which app asks, so one app's no has every app wait.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -23,7 +21,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use crate::common::{retry_busy, write_atomically, Context};
-use crate::hypr;
+use crate::{apps, hypr};
 use crate::prompt::{Ask, Choice, Dialog, Glyph, Toggle};
 use nova_sd::json::{self, Json};
 
@@ -161,68 +159,6 @@ pub fn screens(monitors: &str) -> BTreeMap<String, Screen> {
             Some((name, Screen { label, pixels }))
         })
         .collect()
-}
-
-/// An app's name for its window class, from its desktop file ("firefox" is
-/// "Firefox"); the class itself when there is none.
-pub fn app_name(class: &str, data_dirs: &[PathBuf]) -> String {
-    if class.is_empty() || class.contains('/') {
-        return class.to_owned();
-    }
-    let lower = class.to_lowercase();
-    for dir in data_dirs {
-        for name in [class, lower.as_str()] {
-            let path = dir.join("applications").join(format!("{name}.desktop"));
-            if let Some(found) = fs::read_to_string(&path)
-                .ok()
-                .as_deref()
-                .and_then(desktop_name)
-            {
-                return found;
-            }
-        }
-    }
-    class.to_owned()
-}
-
-/// Name= in a desktop file's [Desktop Entry].
-fn desktop_name(text: &str) -> Option<String> {
-    let mut in_entry = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_entry = line == "[Desktop Entry]";
-        } else if in_entry {
-            if let Some(name) = line.strip_prefix("Name=") {
-                let name = name.trim();
-                return (!name.is_empty()).then(|| name.to_owned());
-            }
-        }
-    }
-    None
-}
-
-pub fn data_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    match std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()) {
-        Some(home) => dirs.push(PathBuf::from(home)),
-        None => {
-            if let Some(home) = std::env::var_os("HOME") {
-                dirs.push(PathBuf::from(home).join(".local/share"));
-            }
-        }
-    }
-    let system = std::env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    dirs.extend(
-        system
-            .split(':')
-            .filter(|d| !d.is_empty())
-            .map(PathBuf::from),
-    );
-    dirs
 }
 
 /// The card: the screens, the windows (each by its title and its app), and
@@ -384,8 +320,8 @@ pub fn main() -> i32 {
         .and_then(|h| hypr::request(h, "j/monitors").ok())
         .map(|m| screens(&m))
         .unwrap_or_default();
-    let dirs = data_dirs();
-    let apps = |class: &str| app_name(class, &dirs);
+    let dirs = apps::data_dirs();
+    let apps = |class: &str| apps::name(class, &dirs);
     let ask = ask(&outputs, &screens, &windows, &apps, allow_again);
     let refusals = Refusals::new(&ctx.runtime, COOL);
     if let Some(line) = choose(&ctx, &ask, &outputs, &slurp, &refusals) {
@@ -399,20 +335,6 @@ pub fn main() -> i32 {
 fn shell_listens(ctx: &Context) -> bool {
     std::os::unix::net::UnixStream::connect(ctx.runtime.join(crate::prompt::SOCKET)).is_ok()
 }
-
-/// ~/.config/hypr/xdph.conf with Nova's picker, when there is none: the
-/// user's own is left as it is.
-pub fn provide_config(config_home: &Path) -> io::Result<bool> {
-    let path = config_home.join("hypr/xdph.conf");
-    if path.symlink_metadata().is_ok() {
-        return Ok(false);
-    }
-    fs::create_dir_all(config_home.join("hypr"))?;
-    write_atomically(&path, CONFIG)?;
-    Ok(true)
-}
-
-const CONFIG: &str = include_str!("../../../../data/skel/.config/hypr/xdph.conf");
 
 #[cfg(test)]
 mod tests {
@@ -487,28 +409,6 @@ mod tests {
             }
         );
         assert!(screens("not json").is_empty());
-    }
-
-    #[test]
-    fn an_apps_name_comes_from_its_desktop_file() {
-        let dir = scratch("share-apps");
-        fs::create_dir_all(dir.join("applications")).unwrap();
-        fs::write(
-            dir.join("applications/firefox.desktop"),
-            "[Desktop Entry]\nName=Firefox\n[Desktop Action new]\nName=New Window\n",
-        )
-        .unwrap();
-        fs::write(
-            dir.join("applications/org.gnome.Nautilus.desktop"),
-            "[Desktop Action x]\nName=Wrong\n[Desktop Entry]\nType=Application\nName=Files\n",
-        )
-        .unwrap();
-        let dirs = [dir.to_path_buf()];
-        assert_eq!(app_name("firefox", &dirs), "Firefox");
-        assert_eq!(app_name("Firefox", &dirs), "Firefox");
-        assert_eq!(app_name("org.gnome.Nautilus", &dirs), "Files");
-        assert_eq!(app_name("foot", &dirs), "foot");
-        assert_eq!(app_name("../x", &dirs), "../x");
     }
 
     #[test]
@@ -646,8 +546,6 @@ mod tests {
         assert_eq!(asks(&card), 5);
     }
 
-    // recheck158: an app put the card up again the moment it was said no
-    // to, over and over, and the card, which takes the keys, kept them.
     #[test]
     fn after_a_no_every_request_is_refused_a_while_with_no_card() {
         let dir = scratch("share-cool");
@@ -689,23 +587,5 @@ mod tests {
             .unwrap();
         assert_eq!(asked().as_deref(), Some("[SELECTION]/screen:DP-2"));
         assert_eq!(asks(), 2);
-    }
-
-    #[test]
-    fn the_config_is_written_once_and_the_users_own_is_kept() {
-        let dir = scratch("share-config");
-        assert!(provide_config(&dir).unwrap());
-        let text = fs::read_to_string(dir.join("hypr/xdph.conf")).unwrap();
-        assert!(text.contains("custom_picker_binary = /usr/lib/nova/bin/nova-share-picker"));
-        fs::write(
-            dir.join("hypr/xdph.conf"),
-            "screencopy {\n max_fps = 30\n}\n",
-        )
-        .unwrap();
-        assert!(!provide_config(&dir).unwrap());
-        assert_eq!(
-            fs::read_to_string(dir.join("hypr/xdph.conf")).unwrap(),
-            "screencopy {\n max_fps = 30\n}\n"
-        );
     }
 }

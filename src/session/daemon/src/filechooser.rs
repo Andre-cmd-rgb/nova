@@ -1473,7 +1473,7 @@ impl Setup {
         Setup {
             config: env("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config")),
             state: env("XDG_STATE_HOME").unwrap_or_else(|| home.join(".local/state")),
-            data_dirs: crate::share::data_dirs(),
+            data_dirs: crate::apps::data_dirs(),
             user: std::env::var("USER").unwrap_or_default(),
             home,
             patience: PATIENCE,
@@ -1634,7 +1634,7 @@ fn handle(
     let app = if app_id.is_empty() {
         String::new()
     } else {
-        crate::share::app_name(&app_id, &setup.data_dirs)
+        crate::apps::name(&app_id, &setup.data_dirs)
     };
     let app = if app == app_id && app_id.contains('.') {
         String::new()
@@ -1749,7 +1749,7 @@ impl Chooser<'_> {
         else {
             return;
         };
-        let app = crate::share::app_name(&request.app_id, &self.setup.data_dirs);
+        let app = crate::apps::name(&request.app_id, &self.setup.data_dirs);
         let app = if app == request.app_id && app.contains('.') {
             String::new()
         } else {
@@ -1923,12 +1923,6 @@ impl Chooser<'_> {
 
 pub fn serve(bus: &Bus, ctx: &Context, setup: Setup) -> Result<(), String> {
     let waker = Arc::new(Waker::new().map_err(|e| format!("cannot make a waker: {e}"))?);
-    // The portal's Inhibit asks the ScreenSaver to keep the screen awake on
-    // apps' behalf over this connection, and holds each app to its own
-    // share (inhibit.rs): idle.rs holds it to no one caller's.
-    if let Ok(name) = bus.unique_name() {
-        ctx.on_behalf.lock().unwrap().push(name);
-    }
     let (outcomes, ended) = mpsc::channel();
     let state: Rc<RefCell<State>> = Rc::default();
     let inhibitor = Rc::new(RefCell::new(Inhibitor::new(

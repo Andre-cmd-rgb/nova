@@ -1,7 +1,7 @@
 //! Key files, desktop entries most of all, read as GLib's GKeyFile reads
 //! them, and an entry's Exec split into words as GLib's g_shell_parse_argv
 //! splits it (tokenize), for nova-launch, which runs an entry's Exec, and
-//! nova-sessiond, which tells apps by their entries (crash.rs, trayquit.rs).
+//! nova-sessiond, which tells apps by their entries (apps.rs).
 //!
 //! Flatpak exports an app's entry through GKeyFile, and so does the portal's
 //! DynamicLauncher: Flatpak rewrites only the last copy of Exec= in each

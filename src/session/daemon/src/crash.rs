@@ -16,7 +16,7 @@
 //! process, in either order and within a minute, is said. Each crash once,
 //! and an app that crashes at every start once a minute.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -26,9 +26,8 @@ use nova_sd::Journal;
 
 use crate::common::Context;
 use crate::hypr::{self, Events};
-use crate::say;
+use crate::{apps, say};
 use nova_sd::json::{self, Json};
-use nova_sd::keyfile::KeyFile;
 
 pub const DUTY: &str = "crash-watch";
 /// systemd-coredump's message: a process has crashed.
@@ -167,14 +166,11 @@ fn is_shells(class: &str) -> bool {
 /// The notification's words for an app of <class> that quit.
 pub fn notice(class: &str, folders: &[PathBuf]) -> Vec<String> {
     let mut words: Vec<String> = vec!["-u".into(), "normal".into(), "-g".into(), GLYPH.into()];
-    match entry_of(class, folders) {
+    match apps::entry_of(class, folders) {
         Some(file) => {
-            let id = file
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let name = entry_value(&file, "Name").filter(|n| !n.is_empty());
-            if let Some(icon) = entry_value(&file, "Icon").filter(|i| !i.is_empty()) {
+            let id = apps::id(&file);
+            let name = apps::value(&file, "Name").filter(|n| !n.is_empty());
+            if let Some(icon) = apps::value(&file, "Icon").filter(|i| !i.is_empty()) {
                 words.extend(["-i".into(), icon]);
             }
             words.extend([
@@ -197,87 +193,6 @@ pub fn notice(class: &str, folders: &[PathBuf]) -> Vec<String> {
         ]),
     }
     words
-}
-
-/// The desktop entries' folders, the user's first, as XDG has them.
-pub fn entry_folders_from_env() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let data_home = std::env::var_os("XDG_DATA_HOME")
-        .filter(|d| !d.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share"));
-    let dirs = std::env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    std::iter::once(data_home.join("applications"))
-        .chain(
-            dirs.split(':')
-                .filter(|d| !d.is_empty())
-                .map(|d| Path::new(d).join("applications")),
-        )
-        .collect()
-}
-
-/// Every desktop entry in <folders>, a folder's in the order of their names,
-/// the folders in theirs (the user's first). As XDG has it, an entry stands
-/// for every one of its name in a later folder: one the user changed or hid
-/// is the only one of that name, and the copy under it is not there.
-pub fn entry_files(folders: &[PathBuf]) -> Vec<PathBuf> {
-    let mut names = HashSet::new();
-    let mut all = Vec::new();
-    for folder in folders {
-        let mut files: Vec<PathBuf> = fs::read_dir(folder)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "desktop") && p.is_file())
-            .collect();
-        files.sort();
-        all.extend(
-            files
-                .into_iter()
-                .filter(|f| f.file_name().is_some_and(|n| names.insert(n.to_owned()))),
-        );
-    }
-    all
-}
-
-/// The desktop entry of a window's class, as a file: one named after it (any
-/// case), one whose StartupWMClass it is, or a reverse-DNS one whose last part
-/// it is (com.bambulab.BambuStudio for BambuStudio). Hidden entries are none.
-pub fn entry_of(class: &str, folders: &[PathBuf]) -> Option<PathBuf> {
-    let lower = class.to_lowercase();
-    let listed = entry_files(folders);
-    for pass in 0..3 {
-        for file in &listed {
-            let id = file
-                .file_stem()
-                .map(|s| s.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            let fits = match pass {
-                0 => id == lower,
-                1 => entry_value(file, "StartupWMClass").as_deref() == Some(class),
-                _ => id.ends_with(&format!(".{lower}")),
-            };
-            if fits && entry_value(file, "Hidden").as_deref() != Some("true") {
-                return Some(file.clone());
-            }
-        }
-    }
-    None
-}
-
-/// A key's value in an entry's [Desktop Entry] group, read as GLib reads it
-/// (nova_sd's keyfile, as nova-launch reads what it runs): the last copy of
-/// the key, its escapes undone, and none from a file GKeyFile refuses.
-/// Flatpak's export keeps an app's first copies as the app wrote them, and
-/// rewrites the last.
-pub fn entry_value(file: &Path, key: &str) -> Option<String> {
-    KeyFile::read(file)?.string("Desktop Entry", key)
 }
 
 /// What opens an entry again, as the menu opens it (AppSearch.launchWords).
@@ -501,7 +416,7 @@ pub fn run(ctx: &Context) -> Result<(), String> {
     };
     // SAFETY: getuid cannot fail.
     let source = user_journal(unsafe { getuid() }).map_or(Source::Everything, Source::Active);
-    follow(ctx, &hypr, Crashes::open(source)?, entry_folders_from_env())
+    follow(ctx, &hypr, Crashes::open(source)?, apps::folders(&apps::data_dirs()))
 }
 
 /// Follows the Hyprland at <hypr> and the crashes in <journal> until Hyprland ends.
@@ -632,23 +547,6 @@ mod tests {
         for (i, event) in events.into_iter().enumerate() {
             watch.handle(event, start + Duration::from_secs(i as u64), fake);
         }
-    }
-
-    #[test]
-    fn an_entry_with_a_value_that_is_not_utf8_keeps_its_other_values() {
-        // A legacy entry with a Latin-1 Comment[fr]: GKeyFile loads it, and
-        // refuses that value alone, so a crash notice keeps the app's name
-        // and icon.
-        let dir = scratch("latin1");
-        let file = dir.join("legacy.desktop");
-        fs::write(
-            &file,
-            b"[Desktop Entry]\nName=Legacy\nComment[fr]=Caf\xe9\nIcon=legacy\nExec=legacy\n",
-        )
-        .unwrap();
-        assert_eq!(entry_value(&file, "Name").as_deref(), Some("Legacy"));
-        assert_eq!(entry_value(&file, "Icon").as_deref(), Some("legacy"));
-        assert_eq!(entry_value(&file, "Comment[fr]"), None);
     }
 
     #[test]
@@ -809,57 +707,6 @@ mod tests {
             ],
         );
         assert!(fake.said[0].contains("Sketch quit unexpectedly"));
-    }
-
-    #[test]
-    fn the_entry_is_found_by_its_name_in_any_case_its_startupwmclass_or_the_last_part_of_its_id_the_users_first(
-    ) {
-        let dir = scratch("crash");
-        let mut fake = Fake::new(&dir);
-        fake.entry("com.bambulab.BambuStudio", &["Name=Bambu Studio"]);
-        fake.entry(
-            "google-chrome",
-            &["Name=Google Chrome", "StartupWMClass=chrome-browser"],
-        );
-        fake.entry("kitty", &["Name=kitty"]);
-        fake.entry("hidden", &["Name=Hidden", "Hidden=true"]);
-        fs::write(
-            fake.folders[0].join("Kitty.desktop"),
-            "[Desktop Entry]\nName=My Kitty\n",
-        )
-        .unwrap();
-        fake.windows(&[
-            ("a1", 11, "BambuStudio"),
-            ("a2", 12, "chrome-browser"),
-            ("a3", 13, "KITTY"),
-            ("a4", 14, "hidden"),
-        ]);
-        watch(
-            &mut fake,
-            vec![
-                closed("a1"),
-                core("11"),
-                closed("a2"),
-                core("12"),
-                closed("a3"),
-                core("13"),
-                closed("a4"),
-                core("14"),
-            ],
-        );
-        assert!(fake.said[0].ends_with(
-            "-g \u{f0026} -- Bambu Studio quit unexpectedly  --button Reopen --exec nova-launch -- com.bambulab.BambuStudio.desktop"
-        ));
-        assert!(fake.said[1].ends_with(
-            "Google Chrome quit unexpectedly  --button Reopen --exec nova-launch -- google-chrome.desktop"
-        ));
-        assert!(fake.said[2].ends_with(
-            "My Kitty quit unexpectedly  --button Reopen --exec nova-launch -- Kitty.desktop"
-        ));
-        assert_eq!(
-            fake.said[3],
-            "-u normal -g \u{f0026} -- hidden quit unexpectedly "
-        );
     }
 
     #[test]
@@ -1040,13 +887,5 @@ mod tests {
         write(4, "4");
         assert_eq!(wait_for(&mut crashes), vec!["4"]);
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn entry_folders_follow_xdg_with_the_users_first() {
-        // From the environment as it is; only the shape is checked.
-        let folders = entry_folders_from_env();
-        assert!(folders.len() >= 2);
-        assert!(folders.iter().all(|f| f.ends_with("applications")));
     }
 }
