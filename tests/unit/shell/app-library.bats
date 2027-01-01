@@ -53,6 +53,12 @@ ids() { jq -r '.apps[].id' | sort | paste -sd ' '; }
   [ "$(scan | ids)" = "org.kde.dolphin org.kde.kate" ]
 }
 
+@test "there is one updater in the menu, Nova's" {
+  entry "$SCRATCH/system" arch-update Name=Cachy-Update Terminal=true
+  entry "$SCRATCH/system" cachyos-pi
+  [ "$(scan | ids)" = cachyos-pi ]
+}
+
 @test "the user's own copy of an entry wins, and brings back one Nova leaves out" {
   entry "$SCRATCH/system" editor
   entry "$HOME/.local/share" editor NoDisplay=true
