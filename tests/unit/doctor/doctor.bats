@@ -198,7 +198,13 @@ expect() { # the line `only` should print
   expect "disk-/ | The disk is almost full | none"
   mkdir "$SCRATCH/cache"
   truncate -s 2G "$SCRATCH/cache/old.pkg.tar.zst"
+  stub paccache ''
   expect "disk-/ | The disk is almost full | pkexec paccache -rk1"
+}
+
+@test "one disk with the system and the homes on it is full once" {
+  stub df 'echo "Avail 1B-blocks Mounted"; echo "900000000 100000000000 /"; echo "900000000 100000000000 /home"'
+  expect "disk-/ | The disk is almost full | none"
 }
 
 @test "a change to a settings file that was cut off" {

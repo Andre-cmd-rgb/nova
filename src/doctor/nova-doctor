@@ -210,12 +210,12 @@ check_disk() {
     ((free < 2000000000 && free * 20 < size)) || continue
     cached=$(du -sb "$(pacman-conf CacheDir | sed -n 1p)" 2>/dev/null | cut -f 1)
     set -- "disk-$where" "The disk is almost full" "$((free / 1000000)) MB are left on $where. Settings cannot be kept and updates fail when nothing is left."
-    if [[ $where == / ]] && ((${cached:-0} > 1000000000)); then
+    if [[ $where == / ]] && ((${cached:-0} > 1000000000)) && command -v paccache >/dev/null; then
       problem "$@" pkexec paccache -rk1
     else
       problem "$@"
     fi
-  done < <(df -B1 --output=avail,size,target / "$HOME" 2>/dev/null | sed 1d | sort -u)
+  done < <(df -B1 --output=avail,size,target / "$HOME" 2>/dev/null | sed 1d | sort -u -k 1,2) # one disk may hold both
 }
 
 check_lock() {
