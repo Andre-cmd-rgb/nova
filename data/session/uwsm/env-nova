@@ -25,7 +25,7 @@ esac
 export XDG_SESSION_CLASS=user
 
 # How other people's apps come to look like Nova.
-. /usr/share/nova/apps.env
+[ ! -r /usr/share/nova/apps.env ] || . /usr/share/nova/apps.env
 # Electron apps from before it chose Wayland by itself.
 export ELECTRON_OZONE_PLATFORM_HINT=wayland
 # This old name has an app that knows no Nova take it for GNOME: xdg-open then
