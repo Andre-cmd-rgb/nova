@@ -7,6 +7,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import time
 
@@ -24,6 +25,9 @@ NOISE = re.compile("|".join([
     r"vm-agent", r"virtio", r"kauditd", r"audit:",
 ]))
 
+# A fault in the shell's own code, which Qt only warns of.
+CODE = re.compile(r"\b(Type|Reference|Syntax|Range)Error\b|Binding loop|Unable to assign|Cannot assign|non-existent property|is not a type")
+
 # What Hyprland says at every start: it first tries to run inside another
 # desktop, and there is no graphics card here (vm.py).
 HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) could not start|Implementation wayland failed|eglInitialize errored|get the gamma_size prop")
@@ -33,6 +37,7 @@ HYPRLAND_NOISE = re.compile(r"Wayland backend cannot start|backend \(wayland\) c
 KNOWN = [(re.compile(pattern), whose) for pattern, whose in [
     (r"^monospace is Noto", "cli or session: Nova installs JetBrains Mono, and nothing makes it the session's monospace until nova-font-set is run"),
     (r"^The bar and the menus may crash: ", "doctor: said of CachyOS's newest Quickshell and Qt, where no update can bring the two together"),
+    (r"^Display panel: its key changes nothing", "bar: Super+Ctrl+D does nothing, and says nothing, where no screen's brightness can be changed"),
     (r"/\.(config|local/state)/nova-batterylife(/|$)", "shell-core: src/shell/Commons/Charge.qml still makes it, beside Nova's own folders, where nova remove leaves it"),
 ]]
 
@@ -206,6 +211,12 @@ class Computer(VM):
         self.wait(f"! pgrep -u {USER} -x 'Hyprland|plasmashell|kwin_wayland|quickshell'", 40, "the end of the session")
         self.wait("systemctl is-active display-manager", 30)
 
+    def shows(self, what, without):
+        """A picture of something, and that it is on the screen at all: what the picture `without` does not have."""
+        told = subprocess.run(["compare", "-metric", "AE", "-fuzz", "5%", without, self.shot(what), "null:"], capture_output=True, text=True).stderr
+        # The clock and the pointer are some hundred pixels.
+        self.check(f"{what}: it opens", "" if float(re.match(r"[\d.e+]+", told)[0]) > 5000 else f"{what}: its key changes nothing on the screen")
+
     # Is all well?
 
     def mark(self):
@@ -224,7 +235,7 @@ class Computer(VM):
         self.check(f"{when}: nothing crashed", self.run("coredumpctl list --no-legend --no-pager 2>/dev/null", check=False))
         shell = self.journal("-t nova-shell -p warning")
         self.text(f"shell-{when}.txt".replace(" ", "-"), "\n".join(shell))
-        self.check(f"{when}: no errors from the shell", "\n".join(self.journal("-t nova-shell -p err")))
+        self.check(f"{when}: no errors from the shell", "\n".join(self.journal("-t nova-shell -p err") + [line for line in shell if CODE.search(line)]))
         if self.ok(f"pgrep -u {USER} -x Hyprland"):
             errors = self.me("hyprctl configerrors", check=False).strip()
             self.check(f"{when}: Hyprland takes the whole configuration", "" if errors in ("", "no errors") else errors)
@@ -291,6 +302,16 @@ class Computer(VM):
         (self.work / "result.json").write_text(json.dumps({"test": self.test, "checks": self.results}))
 
 
+# Kept of every test, to read why something did not hold.
+LAST_WORDS = {
+    "journal": "journalctl --no-pager -o short-precise -n 8000",
+    "crashes": "coredumpctl info --no-pager 2>/dev/null",
+    "processes": "ps axfo user,pid,stat,args; loginctl; systemctl --failed --no-pager",
+    "hyprland": "tail -n +1 /run/user/*/hypr/*/hyprland.log",
+    "quickshell": "tail -n +1 /run/user/*/quickshell/by-id/*/log.log",
+}
+
+
 def run(test, steps, base, packages, out):
     vm = Computer(test, base, out)
     shutil.copytree(packages, vm.share / "packages")
@@ -299,20 +320,19 @@ def run(test, steps, base, packages, out):
         vm.boot()
         vm.wait("curl -sfo /dev/null https://cachyos.org", 60, "a network")
         steps(vm)
-    except BaseException as error:
+    except Exception as error:
         vm.check("the test reaches its end", f"{type(error).__name__}: {error}")
-        for last in (lambda: vm.shot("where it stopped", still=False),
-                     lambda: vm.text("journal.txt", vm.run("journalctl -b --no-pager | tail -3000", check=False)),
-                     lambda: vm.text("processes.txt", vm.run("ps axfo user,pid,stat,args; loginctl; systemctl --failed --no-pager", check=False)),
-                     lambda: vm.text("hyprland.txt", vm.run("tail -n +1 /run/user/*/hypr/*/hyprland.log", check=False)),
-                     lambda: vm.text("quickshell.txt", vm.run("tail -n +1 /run/user/*/quickshell/by-id/*/log.log", check=False))):
+        try:
+            vm.shot("where it stopped", still=False)
+        except Exception as more:
+            say(f"and then: {more}")
+    finally:
+        for name, command in LAST_WORDS.items():
             try:
-                last()
+                vm.text(name + ".txt", vm.run(command, check=False))
             except Exception as more:
                 say(f"and then: {more}")
-        if not isinstance(error, (Failed, Exception)):
-            raise
-    finally:
+                break
         vm.pull_the_plug()
         vm.report()
         shutil.rmtree(vm.share, ignore_errors=True)

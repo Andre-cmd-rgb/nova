@@ -8,6 +8,7 @@ import time
 from computer import USER
 
 HOME = f"/home/{USER}"
+BATTERY = "modprobe test_power battery_capacity=82 ac_online=off battery_status=discharging"  # a laptop's
 MONITOR = 'hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1.25 })\n'
 
 WEEK = [  # day from Monday, from, to, what
@@ -61,10 +62,9 @@ def put(vm, path, content):
 
 
 def stage(vm):
-    """Before the login: the files, the hour, and the battery of a laptop."""
+    """Before the login: the files and the hour."""
     said = vm.run("/usr/lib/nova/nova-apps-apply setup 2>&1", 120, check=False)
     vm.check("the App Center sets up Flathub", "" if vm.status == 0 else said)
-    vm.run("modprobe test_power battery_capacity=82 ac_online=off battery_status=discharging", check=False)
     vm.run("timedatectl set-ntp false; date -s 10:24")
     put(vm, ".config/nova/hypr/monitors.lua", MONITOR)
     put(vm, ".local/share/nova/calendar/calendar.ics", calendar())
