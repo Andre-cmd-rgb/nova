@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Ui
@@ -18,13 +19,23 @@ Column {
   // The report's path, once it is written.
   property string report: ""
   property string reportFailure: ""
+  property bool again: false
 
-  Component.onCompleted: doctor.running = true
+  // Much is put right elsewhere: a mistake in a file, in its editor.
+  readonly property bool front: Window.active
+  onFrontChanged: if (front && fixing === "") look()
+  Component.onCompleted: look()
+
+  function look() {
+    again = doctor.running
+    doctor.running = true
+  }
 
   function take(text) {
     try {
       const found = JSON.parse(text).problems
-      if (Array.isArray(found)) problems = found
+      // A restart that is due is the page's first row's to say.
+      if (Array.isArray(found)) problems = found.filter(problem => problem.id !== "restart")
     } catch (none) {}
   }
 
@@ -41,7 +52,7 @@ Column {
     if (fixing === "") return
     fixing = ""
     failure = why
-    doctor.running = true
+    look()
   }
 
   function show() {
@@ -52,6 +63,7 @@ Column {
     id: doctor
     command: ["nova-doctor", "--json"]
     stdout: StdioCollector { onStreamFinished: root.take(text) }
+    onRunningChanged: if (!running && root.again) Qt.callLater(root.look)
   }
   Process {
     id: fixer
@@ -77,7 +89,10 @@ Column {
     title: "PROBLEMS"
     visible: root.problems.length > 0
     Repeater {
-      model: root.problems
+      model: ScriptModel {
+        values: root.problems
+        objectProp: "id"
+      }
       Line {
         id: row
         required property var modelData
@@ -95,11 +110,7 @@ Column {
         }
       }
     }
-    footer: Caption {
-      width: parent.width
-      visible: text !== ""
-      text: root.failure
-    }
+    footer: Failure { text: root.failure }
   }
 
   Section {
@@ -107,7 +118,7 @@ Column {
       label: "Report for a bug"
       detail: reporter.running ? "Writing it…"
         : root.report !== "" ? "Saved as " + root.report.slice(root.report.lastIndexOf("/") + 1)
-        : root.reportFailure || "Versions, settings and logs, without your name or your networks"
+        : "Versions, settings and logs, without your name or your networks"
       Button {
         text: root.report !== "" ? "Show" : "Save"
         enabled: !reporter.running
@@ -121,5 +132,6 @@ Column {
         }
       }
     }
+    footer: Failure { text: root.reportFailure }
   }
 }

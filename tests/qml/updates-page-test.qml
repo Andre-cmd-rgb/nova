@@ -62,6 +62,8 @@ ShellRoot {
     test.same(summary(list), ["5 updates", "482 MB to download, a restart at the end", "update"], "what waits: how many, how much, and the restart; the AUR's are not its own")
     test.same(summary(none), ["Up to date", "Nova 2.0.0. Looked for updates 5 minutes ago", "check"], "nothing waits")
     test.same(summary(Object.assign({}, none, { restart: true })), ["Restart to finish the last update", "", "restart"], "but a restart")
+    test.same(summary(Object.assign({}, none, { restart: true, error: "The package servers did not answer." }))[2], "restart", "which needs no servers")
+    test.same(summary(Object.assign({}, none, { checked: 0 })), ["Could not look for updates", "", "check"], "servers never asked: nobody knows")
     test.same(summary(null, null, false, true), ["Looking for updates…", "", ""], "the first look")
     test.same(summary(Object.assign({}, none, { error: "The package servers did not answer." })), ["Could not look for updates", "The package servers did not answer.", "check"], "servers that do not answer")
     test.same(summary(Object.assign({}, list, { error: "The package servers did not answer." }))[0], "5 updates", "which take nothing from what was found")
@@ -80,6 +82,10 @@ ShellRoot {
     test.same(called().sort(), ["nova-update-check --json", "nova-update-run --json-progress --if-running"], "for what waits, and for an update under way")
     page.take(JSON.stringify(list))
     test.same(test.labels(page), ["5 updates", "Arch Linux, 30 December 2026", "Nova", "Apps", "Apps from Flathub", "System (2)", "From the AUR"], "the page: the news on the web alone, and what will change")
+    const words = "These updates do not fit together yet: mesa breaks firefox."
+    page.take(JSON.stringify(Object.assign({}, list, { error: words })))
+    test.same([test.labels(page)[0], test.words(page).indexOf(words) >= 0], ["5 updates", true], "what is wrong with those that wait is said before they are installed")
+    page.take(JSON.stringify(list))
     test.button(page, "Show Versions").clicked()
     test.same(test.words(page).some(text => /linux-cachyos +7\.0\.1 → 7\.0\.2/.test(text)), true, "the versions, when asked for")
 

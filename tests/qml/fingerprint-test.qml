@@ -17,6 +17,7 @@ ShellRoot {
   PageTest { id: test }
 
   readonly property string listed: "found 1 devices\nFingerprints for user sam on Reader (press):\n - #0: left-thumb\n - #1: right-index-finger\n"
+  readonly property string none: "The fingerprint reader does not answer."
   FileView { id: list; path: Quickshell.env("HOME") + "/fprintd-list"; blockWrites: true; printErrors: false }
   FileView { id: enroll; path: Quickshell.env("HOME") + "/fprintd-enroll"; blockWrites: true; printErrors: false }
   // Both of busctl's answers, the reader and its touches.
@@ -52,13 +53,17 @@ ShellRoot {
       [{ passed: true, hint: "Lift your finger, and touch again" }, { passed: false, hint: "That was too fast: touch again" }, { error: "This finger is added already." }, { error: "The finger could not be added." }],
       "what fprintd-enroll says, in words")
     list.setText(listed)
-    touches.setText("i 5\n")
     page.active = true
-    test.when(() => test.button(page, "Add…")?.enabled === true, "the reader answers", add)
+    test.when(() => test.words(page).indexOf(none) >= 0, "a reader that does not answer", () => {
+      test.same(test.button(page, "Add…").enabled, false, "adds no finger")
+      touches.setText("i 5\n")
+      page.item.read()
+      test.when(() => test.button(page, "Add…")?.enabled === true, "the reader answers", add)
+    })
   }
 
   function add() {
-    test.same(test.labels(page), ["Right index", "Left thumb", "Another finger"], "the page: each finger, and another")
+    test.same([test.labels(page), test.words(page).indexOf(none)], [["Right index", "Left thumb", "Another finger"], -1], "the page: each finger, and another, and no failure that is over")
     enroll.setText("Using device /net/reactivated/Fprint/Device/0\nEnroll result: enroll-stage-passed\nEnroll result: enroll-retry-scan\nEnroll result: enroll-stage-passed\nEnroll result: enroll-completed\n")
     test.button(page, "Add…").clicked()
     test.same([sheet().finger, sheet().available.indexOf("left-thumb")], ["right-thumb", -1], "one that is there is not offered again")

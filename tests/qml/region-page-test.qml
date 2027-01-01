@@ -61,6 +61,7 @@ ShellRoot {
       Model.choices([italy, uk, esperanto], "region", () => "").map(one => [one.name, one.detail])],
       [[["English (United Kingdom)", ""], ["Esperanto", ""], ["Italian (Italy)", "italiano"]],
        [["Esperanto", ""], ["Italy", "Italian"], ["United Kingdom", "English"]]], "languages by language, regions by place, each with its own name for itself")
+    test.same(["language", "region"].map(which => Model.choices([uk], which, () => "British English")[0].detail), ["", "English"], "a name for itself that says the same again is left out")
     const many = ["en_AG", "en_AU.UTF-8", "en_GB.UTF-8", "en_US.UTF-8", "pt_PT.UTF-8", "pt_BR.UTF-8", "pt_AO"].map(locale =>
       ({ locale: locale, language: locale.indexOf("en") === 0 ? "English" : "Portuguese", territory: locale.slice(3, 5) }))
     test.same(Model.choices(many, "language", () => "").map(one => one.value),

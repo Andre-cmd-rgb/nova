@@ -80,7 +80,9 @@ function choices(list, which, native) {
   return (list || []).map(entry => {
     const own = native ? native(entry.locale) : ""
     const name = byRegion ? placeOf(entry) : named(entry)
-    const beside = [byRegion && entry.territory ? entry.language : "", own.toLowerCase() === name.toLowerCase() ? "" : own]
+    // "American English" says no more than "English (United States)".
+    const same = own.toLowerCase().split(" ").indexOf(String(entry.language || name).toLowerCase()) >= 0
+    const beside = [byRegion && entry.territory ? entry.language : "", same ? "" : own]
     return {
       value: entry.locale, name: name, detail: beside.filter(Boolean).join(" · "),
       first: byRegion ? name : entry.language || entry.locale, rank: byRegion ? 0 : rank(entry.locale, likely)

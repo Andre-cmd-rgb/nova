@@ -16,6 +16,7 @@ Section {
   // -1 until the reader has answered.
   property int stages: -1
   property string removing: ""
+  property bool silent: false
   property string error: ""
 
   onVisibleChanged: if (visible) read()
@@ -40,7 +41,7 @@ Section {
       onStreamFinished: {
         root.enrolled = Fingerprints.enrolled(text)
         root.stages = Fingerprints.stages(text)
-        if (root.stages < 0) root.error = "The fingerprint reader does not answer."
+        root.silent = root.stages < 0
       }
     }
   }
@@ -80,7 +81,7 @@ Section {
       onClicked: enrollment.open()
     }
   }
-  footer: Failure { text: root.error }
+  footer: Failure { text: root.error || (root.silent ? "The fingerprint reader does not answer." : "") }
 
   FingerprintSheet {
     id: enrollment

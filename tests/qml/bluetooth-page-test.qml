@@ -1,4 +1,4 @@
-// stub: bin/nova-bluetooth-device record
+// stub: bin/nova-bluetooth-device ../network-stubs/nova-bluetooth-device
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -72,15 +72,24 @@ ShellRoot {
     test.button(test.row(view, "Speaker"), "Pair").clicked()
     test.button(test.row(view, "Speaker"), "Pair").clicked()
     test.same(test.row(view, "Speaker").detail, "Pairing…", "a pairing says so")
-    test.when(() => called() !== "", "it is asked for", () => {
-      test.same(called(), "nova-bluetooth-device pair AA:BB:CC:00:00:03", "once")
+    test.when(() => test.row(view, "Speaker").detail !== "Pairing…", "it is asked for", () => {
+      test.same(called(), "nova-bluetooth-device --quiet pair AA:BB:CC:00:00:03", "once")
+      test.same(test.row(view, "Speaker").detail, "Could not pair. Put it in pairing mode and try again.", "one that did not go says why as soon as it is known")
+      const row = test.row(view, "Mouse")
       speaker.paired = speaker.connected = true
       view.sync()
-      test.same([view.mine, view.nearby, test.row(view, "Speaker").detail], [[buds.address, speaker.address, mouse.address], [], "Connected"], "and over once it is connected")
-      test.button(test.row(view, "Mouse"), "Forget").clicked()
-      mouse.paired = false
-      view.sync()
-      test.same([view.nearby, test.row(view, "Mouse").detail], [[mouse.address], ""], "one forgotten is nearby again")
+      test.same([view.mine, view.nearby, test.row(view, "Speaker").detail], [[buds.address, speaker.address, mouse.address], [], "Connected"], "connected after all, it says so")
+      test.same(test.row(view, "Mouse") === row, true, "the other rows are not made again, which would take the keys from them")
+      forget()
+    })
+  }
+
+  function forget() {
+    test.button(test.row(view, "Mouse"), "Forget").clicked()
+    mouse.paired = false
+    test.same(test.row(view, "Mouse").detail, "Forgetting…", "one is being forgotten")
+    test.when(() => test.row(view, "Mouse").detail === "", "and is", () => {
+      test.same(view.nearby, [mouse.address], "nearby again")
       radio.enabled = false
       test.same(test.labels(view), ["Bluetooth"], "with the radio off, its switch alone")
       test.done()

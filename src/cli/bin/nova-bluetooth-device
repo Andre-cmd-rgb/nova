@@ -5,7 +5,7 @@
 
 # A pairing or a connection that fails says so in a notification; with
 # --quiet on stderr, in two lines, what and what to do, for the Bluetooth menu
-# to show.
+# and Settings to show; in a notification after all once they have closed.
 
 set -euo pipefail
 
@@ -60,7 +60,8 @@ name() {
 }
 
 failed() { # headline description
-  if $quiet; then printf '%s\n' "$1" "$2" >&2; else nova-notification-send -u normal -g 󰂯 -- "$1" "$2" || true; fi
+  trap '' PIPE
+  { $quiet && printf '%s\n%s\n' "$1" "$2" >&2; } || nova-notification-send -u normal -g 󰂯 -- "$1" "$2" || true
   exit 1
 }
 

@@ -129,7 +129,7 @@ list_json() {
 list_text() {
   list_json | jq -r '
     if .apps == [] then "No sandboxed app is installed." else .apps[]
-      | .id + (if .flatpak then "" else " (not installed)" end),
+      | .id + (if .flatpak then "" else " (not a Flatpak)" end),
         (.permissions | to_entries[] | "  \(.key): \({yes: "allowed", no: "not allowed", ask: "asks"}[.value])"),
         (.direct | to_entries[] | "  \(.key): \(if .value then "allowed, without asking" else "not allowed" end)")
     end'
@@ -142,13 +142,24 @@ valid_app() {
   [[ $1 =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || misuse "not an app id: $1"
 }
 
+# The files an app was made to have: host, home, or either to read alone
+# ("host:ro").
+made_files() { # app
+  cat "$USER_OWN/app/$1/current/active/metadata" "$SYSTEM/app/$1/current/active/metadata" 2>/dev/null |
+    sed -n '/^\[Context\]/,/^\[[^C]/s/^filesystems=//p' | sed -n 1p | tr ';' '\n' | grep -xE '(host|home)(:[a-z]+)?' || true
+}
+
 set_answer() { # yes|no app permission
-  local answer=$1 app=$2 permission=$3 table id values=("$1") used
+  local answer=$1 app=$2 permission=$3 table id values=("$1") used files
   valid_app "$app"
   case $permission:$answer in
     network:yes) set -- --share=network ;;
     network:no) set -- --unshare=network ;;
-    files:yes) set -- --filesystem=home ;;
+    files:yes)
+      mapfile -t files < <(made_files "$app")
+      set -- "${files[@]/#/--filesystem=}"
+      (($#)) || set -- --filesystem=home
+      ;;
     files:no) set -- --nofilesystem=home --nofilesystem=host ;;
     devices:yes) set -- --device=all ;;
     devices:no) set -- --nodevice=all ;;

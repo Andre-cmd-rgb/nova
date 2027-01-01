@@ -96,6 +96,14 @@ device() { "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" "$@" 00:1B:66:AA:BB:CC
   [ -z "$output" ]
 }
 
+@test "a menu closed meanwhile leaves the word to a notification" {
+  exec {gone}> >(:)
+  sleep 0.2
+  CONNECT=1 fails "$REPO_ROOT/src/cli/bin/nova-bluetooth-device" --quiet connect 00:1B:66:AA:BB:CC 2>&"$gone"
+  exec {gone}>&-
+  grep -q '^notify .*Could not connect to HD 450SE' "$CALLS"
+}
+
 @test "disconnect drops the link; forget drops it and removes the device" {
   device disconnect
   [ "$(cat "$CALLS")" = 'bluetoothctl disconnect 00:1B:66:AA:BB:CC' ]

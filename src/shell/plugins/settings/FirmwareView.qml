@@ -75,7 +75,10 @@ Section {
   }
 
   Repeater {
-    model: root.devices
+    model: ScriptModel {
+      values: root.devices
+      objectProp: "id"
+    }
     Block {
       id: row
       required property var modelData

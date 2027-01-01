@@ -20,6 +20,8 @@ Column {
   property var sections: ({})
   property var run: null
   property Item overlayParent: null
+  // The state is older than the clock: Settings reads it again.
+  signal finished()
 
   // The minute shown.
   property date now: wallClock.date
@@ -63,6 +65,31 @@ Column {
     precision: SystemClock.Minutes
   }
 
+  // The clock was set or the zone changed, here or by something else: the
+  // minute shown is no longer the one.
+  Connections {
+    target: Wake
+    function onWoke() {
+      wallClock.enabled = false
+      wallClock.enabled = true
+      root.finished()
+    }
+  }
+
+  // A time server's first answer comes without a word; it is looked for less
+  // and less often.
+  Timer {
+    id: waiting
+    interval: 2000
+    repeat: true
+    running: root.info.ntp === true && root.info.synced === false
+    onRunningChanged: if (!running) interval = 2000
+    onTriggered: {
+      interval = Math.min(60000, interval * 2)
+      root.finished()
+    }
+  }
+
   Process {
     running: true
     command: ["nova-time", "zones", "--json"]
@@ -91,7 +118,8 @@ Column {
 
     Line {
       label: "Date and time"
-      detail: Model.nowText(root.now, root.twentyFour)
+      // Written anew for each state read: a new zone has the same moment.
+      detail: root.info ? Model.nowText(root.now, root.twentyFour) : ""
       Button {
         text: "Set…"
         bordered: true
@@ -208,6 +236,7 @@ Column {
         TextField {
           id: day
           width: Style.space(140)
+          Accessible.name: "Date"
           placeholderText: "2026-12-03"
           onAccepted: clockSheet.set()
         }
@@ -219,6 +248,7 @@ Column {
         TextField {
           id: hour
           width: Style.space(140)
+          Accessible.name: "Time"
           placeholderText: ClockFormat.timeOf(new Date(2026, 11, 3, 22, 40), root.twentyFour)
           onAccepted: clockSheet.set()
         }

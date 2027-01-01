@@ -1,6 +1,8 @@
 // stub: bin/nova-time nova-time
 import QtQuick
 import Quickshell
+import Quickshell.Io
+import qs.Commons
 import "lib"
 import "plugins/settings"
 import "plugins/settings/DateTimeModel.js" as Model
@@ -17,6 +19,8 @@ ShellRoot {
   PageTest { id: test }
   Item { id: stage; width: 700; height: 900 }
   property var sent: []
+  property int rereads: 0
+  FileView { id: stamp; path: Wake.folder + "/clock"; blockWrites: true; printErrors: false }
   function took() {
     const all = sent
     sent = []
@@ -35,6 +39,7 @@ ShellRoot {
     sections: ({ clock: { format: "dddd HH:mm", formatAlt: "d MMMM" }, bar: { shown: ["nova.clock", "nova.weather"] } })
     now: new Date(2026, 11, 3, 22, 40)
     run: (argv, changes) => root.sent.push([argv.join(" "), changes])
+    onFinished: root.rereads++
   }
 
   function fields(sheet) {
@@ -110,6 +115,14 @@ ShellRoot {
       [[["nova-time zone America/Sao_Paulo", { zone: "America/Sao_Paulo", city: "Sao Paulo", country: "Brazil", automaticZone: false }]], false], "one found by its country: set, and the automatic one off")
     page.info = { canNtp: false }
     test.same(test.row(page, "Set time and date automatically").enabled, false, "with no time service, its switch takes no click")
-    test.done()
+    test.same(rereads, 0, "nothing is read again while nothing changes")
+    page.info = Object.assign({}, rome, { synced: false })
+    test.when(() => rereads === 1, "a time server is waited for", () => {
+      page.info = rome
+      test.when(() => Wake.read, "the clock's stamp was looked at", () => {
+        stamp.setText("zone 1796250000 1\n")
+        test.when(() => rereads === 2, "a zone or a clock set by something else is read", test.done)
+      })
+    })
   }
 }

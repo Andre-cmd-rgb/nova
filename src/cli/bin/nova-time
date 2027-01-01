@@ -35,6 +35,7 @@ read_show() {
   while IFS='=' read -r key value; do
     [[ -z $key ]] || shown[$key]=$value
   done < <(timedatectl show 2>/dev/null)
+  ((${#shown[@]})) || fail "systemd-timedated does not answer"
 }
 
 # UTC and each country's zones, as "zone<TAB>city<TAB>country" by city; or
