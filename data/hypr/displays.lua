@@ -47,6 +47,14 @@ local function send(spec)
 end
 
 hl.monitor = function(spec)
+  -- Hyprland applies a rule again when it differs from the one in force, but
+  -- does not look at its variable refresh: changed alone, that would wait for
+  -- the display to be plugged in again. So each goes with a saturation of its
+  -- own, which at 0 and below is none to Hyprland. One of yours stays.
+  if type(spec) == "table" and type(spec.vrr) == "number" then
+    local yours = spec.sdrsaturation or (held[spec.output] or {}).sdrsaturation
+    if not yours or yours <= 0 then spec = over(spec, { sdrsaturation = -spec.vrr }) end
+  end
   local result = hyprland_monitor(spec)
   if type(spec) ~= "table" or type(spec.output) ~= "string" then return result end
   held[spec.output] = over(held[spec.output], spec)

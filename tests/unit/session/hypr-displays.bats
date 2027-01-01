@@ -582,6 +582,31 @@ yours DP-5: 2560x1440@74.78 at -2048x0, 1.25'
     now("left")' 'left DP-5: 2560x1440@74.78 at auto-left, 1.25'
 }
 
+@test "a display's variable refresh changed alone is one Hyprland sees, and your colours stay" {
+  # Hyprland applies a rule again where anything of it but its vrr differs
+  # (MonitorRule.cpp, compare), and takes a saturation of 0 or less for none.
+  gives 'monitors = { panel(), l27h() }
+    load_config()
+    local function change(vrr)
+      local before = {}
+      for k, v in pairs(rules[LENOVO] or {}) do before[k] = v end
+      hl.monitor({ output = LENOVO, mode = "2560x1440@99.95", scale = 1, vrr = vrr })
+      nova.displays.changed()
+      local seen = false
+      for k, v in pairs(rules[LENOVO]) do seen = seen or k ~= "vrr" and before[k] ~= v end
+      print(rules[LENOVO].vrr, seen, (rules[LENOVO].sdrsaturation or 1) <= 0)
+    end
+    change(3) change(1) change(0) change(0) change(3)
+    hl.monitor({ output = DELL, sdrsaturation = 1.2 })
+    hl.monitor({ output = DELL, vrr = 1 })
+    print(rules[DELL].sdrsaturation)' $'3\ttrue\ttrue
+1\ttrue\ttrue
+0\ttrue\ttrue
+0\tfalse\ttrue
+3\ttrue\ttrue
+1.2'
+}
+
 @test "an arrangement kept at one size and shown at another stays edge to edge" {
   # The panel at 1.6 since, 2400 wide where it was 1920.
   { rule eDP-1 3840x2400@60 0x0 1.6; rule "$lenovo" 2560x1440@99.95 1920x0 1; arrangement eDP-1 0x0 "$lenovo" 1920x0; } | settings
