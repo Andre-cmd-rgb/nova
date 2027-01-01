@@ -3,6 +3,9 @@
 **Will it change my KDE desktop?**
 No. Nova runs only when you choose it on the login screen. KDE starts as it did, with its own look, its own keys and its own default apps.
 
+**Do I need KDE, or another desktop, first?**
+No. CachyOS without a desktop is enough, and Nova can be [there from the first start](install.md).
+
 **How do I go back to KDE?**
 Press Super+Esc, log out, and choose Plasma on the login screen.
 

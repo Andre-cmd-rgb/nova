@@ -1,0 +1,71 @@
+#!/bin/bash
+
+# nova:summary=Take the settings, look, shortcuts and calendars from a file of nova pack
+# nova:args=<file>
+
+# What the file has takes the place of what is here, which is kept in a file
+# of the same kind. Apps are not installed: it says which are missing, and the
+# command that installs them. Settings can start programs, so unpack only a
+# file of your own.
+
+set -euo pipefail
+
+die() { echo "nova-unpack: $*" >&2; exit 1; }
+
+case ${1:-} in
+  -h | --help) exec nova-cmd-help "$(readlink -f -- "$0")" ;;
+  '' | -*) echo 'Usage: nova unpack <file>' >&2; exit 2 ;;
+esac
+[[ -r $1 ]] || die "$1 cannot be read"
+
+state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
+before=$state/before-unpack.tar.gz
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+nova=$work/nova
+# Before the one now is kept, which can take the place of this very file.
+tar -C "$work" -xzf "$1" nova 2>/dev/null && [[ -d $nova/config && -d $nova/state ]] ||
+  die "$1 is not a file of nova pack"
+mkdir -p "$state"
+nova-pack "$before" >/dev/null
+
+# How the displays stand is this computer's own, unless it is the same model.
+[[ $(cat "$nova/computer" 2>/dev/null) == "$(cat "${NOVA_DMI_PATH:-/sys/class/dmi/id}/product_name" 2>/dev/null)" ]] ||
+  rm -f -- "$nova/state/"{monitors,display-arrangements}.json "$nova/state/toggles/hypr/display-settings.lua"
+
+put() { # <folder of the file> <where to>
+  [[ -d $nova/$1 ]] || return 0
+  mkdir -p "$2"
+  cp -a --remove-destination -- "$nova/$1/." "$2/"
+}
+put config "${XDG_CONFIG_HOME:-$HOME/.config}/nova"
+put calendar "${XDG_DATA_HOME:-$HOME/.local/share}/nova/calendar"
+put state "$state"
+
+[[ ! -s $nova/theme ]] || nova-theme set "$(cat "$nova/theme")" || true
+for picture in "$nova/wallpaper/"*; do
+  if [[ -L $picture ]]; then
+    nova-theme bg set "$(readlink -- "$picture")" || true
+  elif [[ -f $picture ]]; then
+    nova-theme bg add --set -- "$picture" >/dev/null || true
+  fi
+done
+[[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || nova-hyprland-config-reload now || true
+
+echo 'Your settings, look, shortcuts and calendars are here.'
+echo "For those of before: nova unpack $before"
+
+missing() { sort -u -- "$1" 2>/dev/null | grep . | grep -vxFf "$2" || true; }
+pacman -Qq >"$work/here"
+pacman -Slq 2>/dev/null | sort -u >"$work/offered"
+flatpak list --app --columns=application >"$work/flatpaks" 2>/dev/null || true
+missing "$nova/apps" "$work/here" >"$work/missing"
+apps=$(comm -12 "$work/missing" "$work/offered" | paste -sd' ')
+elsewhere=$(comm -23 "$work/missing" "$work/offered" | paste -sd' ')
+flatpaks=$(missing "$nova/flatpaks" "$work/flatpaks" | paste -sd' ')
+[[ -n $apps$elsewhere$flatpaks ]] || exit 0
+echo
+echo 'Apps that were there and are not here. Leave out what you no longer want:'
+[[ -z $apps ]] || echo "  sudo pacman -S $apps"
+[[ -z $flatpaks ]] || echo "  flatpak install flathub $flatpaks"
+[[ -z $elsewhere ]] || echo "  not in CachyOS's repositories: $elsewhere"

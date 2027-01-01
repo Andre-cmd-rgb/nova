@@ -107,6 +107,9 @@ optdepends=(
   'nautilus: a file manager, where there is no other'
   'gvfs-mtp: phones in Nautilus'
   'gvfs-smb: Windows shares in Nautilus'
+  'gvfs-afc: an iPhone in Nautilus'
+  'gvfs-gphoto2: cameras in Nautilus'
+  'gnome-disk-utility: formatting a USB stick'
   'loupe: pictures'
   'mpv: video and music'
   'mpv-mpris: the media keys in mpv'
@@ -123,6 +126,8 @@ optdepends=(
   'pacman-contrib: clearing out old packages after an update'
   'fprintd: unlocking with a fingerprint'
   'fwupd: firmware updates'
+  'bolt: docks on Thunderbolt and USB4'
+  'hunspell-en_us: spelling in English'
   'cups: printing'
 )
 options=(!debug)
