@@ -93,6 +93,14 @@ def main(out):
         part(f"{name}, again", listener.during(lambda: computer.open(name), f"{len(parts)}"))
     maps("all opened")
     (out / "profile.md").write_text("".join(parts))
+    for name in ("settings", "menu"):
+        rounds = []
+        for _ in range(5):
+            for _ in range(15):
+                computer.open(name)
+            time.sleep(12)
+            rounds.append(f"{computer.maps(computer.shell()).total():.0f}")
+        parts.append(f"\n## The shell's memory after each 15 openings of {name}, MB\n\n" + ", ".join(rounds) + "\n")
     computer.user("echo --waitfordebug >wait; nova-restart-shell >/dev/null 2>&1 &")
     time.sleep(2)
     listener = Listener(computer, "on")
