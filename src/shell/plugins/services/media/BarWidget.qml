@@ -20,8 +20,8 @@ Panel {
   readonly property var player: media ? media.activePlayer : null
   readonly property var listed: media ? media.listed : []
   readonly property bool playing: !!player && player.isPlaying
-  readonly property string title: player ? player.trackTitle || "" : ""
-  readonly property string artist: player ? player.trackArtist || "" : ""
+  readonly property string title: Media.line(player?.trackTitle)
+  readonly property string artist: Media.line(player?.trackArtist)
   // Shown for a track with a title or an artist.
   readonly property bool shown: title !== "" || artist !== ""
   // The bar shows a tooltip only while its widget says the pointer is on it.
@@ -188,7 +188,7 @@ Panel {
           font.pixelSize: Style.font.body
         }
         CardLine {
-          text: widget.player?.trackAlbum || ""
+          text: Media.line(widget.player?.trackAlbum)
           color: Commons.Color.quieter(widget.ink, Commons.Color.popups.background, 0.71)
           font.pixelSize: Style.font.bodySmall
         }
@@ -245,7 +245,7 @@ Panel {
           place: "player " + index
           icon: widget.mark(modelData.isPlaying)
           text: Media.label(modelData) || "Media player"
-          note: modelData.trackTitle ? modelData.identity || "" : ""
+          note: Media.line(modelData.trackTitle) ? Media.line(modelData.identity) : ""
           chosen: !!widget.player && Media.playerKey(modelData) === Media.playerKey(widget.player)
           onClicked: widget.media?.choose(modelData)
         }

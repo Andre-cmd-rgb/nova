@@ -65,7 +65,7 @@ ShellRoot {
     check(same(nodes().slice(0, 3).map(n => Model.sinkIcon(n)).concat([Model.sinkIcon(null), Model.sinkIcon({ name: "AirPods Pro" })]), ["󰓃","󰋋","󰍹","󰓃","󰋋"]), "the outputs' glyphs")
     check(same([3, 5, 12, 13].map(i => Model.sourceIcon(nodes()[i])).concat([Model.sourceIcon(null)]), ["󰍬","󰄀","󰋋","󰂯","󰍬"]), "the inputs' glyphs")
     check(same([1, 0.67, 0.5, 0.34, 0.2, 0.01, 0].map(v => Model.speakerIcon(nodes()[0], false, v)).concat([Model.speakerIcon(nodes()[0], true, 1), Model.speakerIcon(nodes()[1], false, 1), Model.speakerIcon(nodes()[1], true, 1), Model.speakerIcon(null, false, 1), Model.speakerIcon({ audio: null }, false, 1)]), ["","","","","","","","","󰋋","󰟎","",""]), "the speaker's glyph by the volume")
-    check(same([Model.appName(" spotify "), Model.appName("Firefox"), Model.appName(""), Model.appName(null)], ["Spotify","Firefox","",""]), "applications' names")
+    check(same([Model.appName(" spotify "), Model.appName("Firefox"), Model.appName(""), Model.appName(null), Model.appName("Two\nlines")], ["Spotify","Firefox","","","Two lines"]), "applications' names")
     const streams = Model.streams(nodes()).slice(0, 2)
     check(same(streams.map(n => Model.streamName(n, players(), streams)), ["Firefox","Spotify"]), "a stream that does not say its name is the player no other stream is")
     check(same(streams.map(n => Model.streamName(n, [], streams)), ["Firefox","Unnamed app"]), "with no players, it has none")

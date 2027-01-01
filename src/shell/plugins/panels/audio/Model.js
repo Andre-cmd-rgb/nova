@@ -75,8 +75,9 @@ function speakerIcon(sink, muted, volume) {
 
 // ---------------------------------------------------------------- streams
 
+// What an application says, as one line.
 function plain(label) {
-  return String(label || "").trim()
+  return String(label || "").slice(0, 400).replace(/\s+/g, " ").trim()
 }
 
 // A name its makers write another way.
