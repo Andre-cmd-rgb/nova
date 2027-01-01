@@ -1,7 +1,8 @@
 #!/bin/bash
 # qml-smoke: open each of Nova's windows, go through its pages, and fail on
 # any QML warning or error, which qmllint cannot see: a property that shadows
-# one of Item's, a singleton of the wrong type, a binding to undefined.
+# one of Item's, a singleton of the wrong type, a binding to undefined. And on
+# what keys alone cannot use (tests/qml/lib/KeysWalk.qml) or not leave.
 #
 #   tools/qml-smoke --root <dir> [--shots <dir>] [--look <look>]... [<window>...]
 #
@@ -54,14 +55,16 @@ mkdir -p "$work/shell" "$work/said"
 scene_bin "$work/bin"
 # Every plugin, as in the shell: a window may use another's files.
 for dir in Commons Ui services plugins; do ln -s "$root/usr/share/nova/shell/$dir" "$work/shell/$dir"; done
+ln -s "$repo/tests/qml/lib" "$work/shell/lib"
 
 # A shell that loads one window, opens it at each page and takes its picture
-# once the page has had time to load, then opens it again with no page named:
-# it must start over at its first.
+# once the page has had time to load, then closes it with Escape and opens it
+# again with no page named: it must start over at its first.
 harness() { # <plugin> <type>
   cat <<EOF
 import QtQuick
 import Quickshell
+import "lib"
 import "plugins/$1"
 
 ShellRoot {
@@ -72,6 +75,10 @@ ShellRoot {
   property bool backed: false
 
   $2 { id: window }
+
+  // The rows that the arrows go through; the calculator's keys, which are
+  // typed; and a month's day numbers: D, W and the arrows do as much.
+  KeysWalk { id: keys; others: ["SidebarRow", "AppTile", "AppRow", "Key", "DayNumber"] }
 
   function names() {
     var all = (window.pages || []).map(p => typeof p === "string" ? p : p.id)
@@ -106,6 +113,7 @@ ShellRoot {
       }
       target.grabToImage(function (result) {
         result.saveToFile(Quickshell.env("SMOKE_OUT") + "-" + (harness.pages[harness.index] || "window") + ".png")
+        keys.walk(target).forEach(said => console.warn("qml-smoke: " + (harness.pages[harness.index] || "the window") + ": " + said))
         harness.index++
         if (harness.index < harness.pages.length) {
           var next = harness.pages[harness.index]
@@ -114,6 +122,9 @@ ShellRoot {
           shot.restart()
           return
         }
+        // What is typed in a search goes first.
+        for (var i = 0; i < 2 && surface.visible; i++) keys.keyClick(Qt.Key_Escape)
+        if (surface.visible) return harness.done("Escape does not close the window")
         if (!harness.pages.length) return harness.done()
         window.open("")
         var first = typeof window.pages[0] === "string" ? window.pages[0] : window.pages[0].id
