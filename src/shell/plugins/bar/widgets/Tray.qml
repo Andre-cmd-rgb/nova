@@ -33,38 +33,38 @@ BarWidget {
   // ------------------------------------------------------- the clicks
 
   function act(item, button, at) {
+    const known = deaf[nameIn(item)]
     if (button === Qt.MiddleButton) item.secondaryActivate()
-    else if (button === Qt.RightButton || item.onlyMenu || deaf[nameIn(item)] === true) openMenu(item, at)
-    else {
-      item.activate()
-      if (deaf[nameIn(item)] === undefined && !asker.running) asker.ask(item, at)
-    }
+    else if (button === Qt.RightButton || item.onlyMenu || known === true) openMenu(item, at)
+    else if (known === false || clicker.running) item.activate()
+    else clicker.click(item, at)
   }
 
   function nameIn(item) {
     return item.id + "\n" + item.title
   }
 
-  // The icons known to do something on a click (false) or nothing (true).
+  // The icons known to take a click (false) or to answer none (true): found
+  // out with the first one.
   property var deaf: ({})
 
   Process {
-    id: asker
+    id: clicker
 
     property var item: null
     property Item at: null
 
-    function ask(item, at) {
-      asker.item = item
-      asker.at = at
-      running = true
+    function click(item, at) {
+      clicker.item = item
+      clicker.at = at
+      exec([decodeURIComponent(String(Qt.resolvedUrl("tray/click.sh")).replace(/^file:\/\//, "")), item.id, item.title])
     }
 
-    command: [decodeURIComponent(String(Qt.resolvedUrl("tray/takes-click.sh")).replace(/^file:\/\//, "")), String(item?.id ?? ""), String(item?.title ?? "")]
     onExited: code => {
       if (!item) return
-      tray.deaf = Object.assign({}, tray.deaf, { [tray.nameIn(item)]: code !== 0 })
-      if (code !== 0 && at) tray.openMenu(item, at)
+      tray.deaf = Object.assign({}, tray.deaf, { [tray.nameIn(item)]: code === 1 })
+      if (code === 2) item.activate()
+      else if (code === 1 && at) tray.openMenu(item, at)
     }
   }
 

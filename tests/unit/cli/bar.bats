@@ -2,7 +2,7 @@
 
 # nova bar: the see-through look, written to shell.json and read back as the
 # menu reads it, and the widgets placed by asking the shell, a stub that
-# writes down each call and answers $ANSWER.
+# writes down each call and answers $ANSWER; and a click on a tray icon.
 
 load ../test_helper
 
@@ -97,4 +97,35 @@ shell setPluginEnabled nova.weather false' ]
   ANSWER=absent run nova-bar remove nova.weather
   [ "$status" -eq 1 ]
   [ "$output" = "nova-bar: the shell is not running" ]
+}
+
+@test "a click on a tray icon: taken, answered by none, or on one that is gone" {
+  cat >"$SCRATCH/bin/busctl" <<'STUB'
+#!/bin/bash
+case "$*" in
+  *RegisteredStatusNotifierItems) echo '{"type":"as","data":[":1.7/org/ayatana/applet",":1.8"]}' ;;
+  *":1.7 /org/ayatana/applet org.kde.StatusNotifierItem Id Title") printf '{"type":"s","data":"%s"}\n' applet "Net work" ;;
+  *":1.8 /StatusNotifierItem org.kde.StatusNotifierItem Id Title") printf '{"type":"s","data":"%s"}\n' chat "" ;;
+esac
+STUB
+  cat >"$SCRATCH/bin/dbus-send" <<'STUB'
+#!/bin/bash
+echo "$*" >>"$CALLS"
+[[ $ANSWER != ok ]] || exit 0
+echo "Error org.freedesktop.DBus.Error.$ANSWER: said by the app" >&2
+exit 1
+STUB
+  chmod +x "$SCRATCH/bin/busctl" "$SCRATCH/bin/dbus-send"
+  click() { run "$REPO_ROOT/src/shell/plugins/bar/widgets/tray/click.sh" "$@"; }
+
+  click chat ""
+  [ "$status" -eq 0 ]
+  [[ $(cat "$CALLS") == *"--dest=:1.8 /StatusNotifierItem org.kde.StatusNotifierItem.Activate int32:0 int32:0" ]]
+  ANSWER=NoReply click applet "Net work"
+  [ "$status" -eq 0 ]
+  ANSWER=UnknownMethod click applet "Net work"
+  [ "$status" -eq 1 ]
+  [[ $(tail -n 1 "$CALLS") == *"--dest=:1.7 /org/ayatana/applet "* ]]
+  click gone ""
+  [ "$status" -eq 2 ]
 }

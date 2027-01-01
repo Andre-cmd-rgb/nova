@@ -29,13 +29,7 @@ BarWidgetService {
     }
   }
 
-  // nova-shell nova.system-update refresh
-  function refresh() {
-    file.reload()
-  }
-
   WatchedFile {
-    id: file
     path: check.wanted ? Commons.Color.stateHome + "/nova/updates.json" : ""
     onLoaded: check.read(text())
     onLoadFailed: check.answer = null

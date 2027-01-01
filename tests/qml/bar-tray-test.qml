@@ -145,11 +145,19 @@ ShellRoot {
 
   function clicks() {
     same(widget.onBar.map(item => item.id), ["discord", "indicator", "steam", "zoom"], "an icon for each app, but for one that hides its own")
-    click(tile("discord"))
     click(tile("steam"), Qt.MiddleButton)
     input.mouseWheel(tile("zoom"), 5, 5, 0, -120)
-    same(told, [["discord", "activate"], ["steam", "middle"], ["zoom", "scroll", -120, false]], "a click, a middle click and the wheel are the app's")
-    check(!widget.menuOpen, "and open no menu")
+    same(told, [["steam", "middle"], ["zoom", "scroll", -120, false]], "a middle click and the wheel are the app's")
+    told = []
+    click(tile("discord"))
+    waiter.when(() => told.length > 0, "a click reaches the app", () => {
+      click(tile("discord"))
+      same([told, widget.menuOpen], [[["discord", "activate"], ["discord", "activate"]], false], "a click is too, and opens no menu")
+      menus()
+    })
+  }
+
+  function menus() {
     click(tile("discord"), Qt.RightButton)
     waiter.when(() => card.visible && rows().length === 1, "a right click opens the menu", () => {
       same(rows().map(row => row.words), ["Quit Discord"], "a right click opens the icon's menu, with Quit last")
@@ -180,8 +188,10 @@ ShellRoot {
         picture("tray-more", () => {
           told = []
           click(rows()[rows().length - 1])
-          same(told, [["viber", "activate"]], "a click there is the app's too")
-          waiter.when(() => !card.visible, "the list closes", onTheBus)
+          waiter.when(() => !card.visible && told.length > 0, "the list closes", () => {
+            same(told, [["viber", "activate"]], "a click there is the app's too")
+            onTheBus()
+          })
         })
       })
     })
