@@ -16,6 +16,7 @@ ShellRoot {
 
   function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
 
+  ConfirmDialog { id: dialog; asking: true; onConfirmed: test.said.push("confirmed") }
   TestCase { id: input; name: "input"; when: false }
   Waiter { id: waiter }
 
@@ -52,6 +53,14 @@ ShellRoot {
 
   function at() { return page.Window.activeFocusItem }
 
+  function hold() {
+    const took = dialog.key({ key: Qt.Key_Return, isAutoRepeat: true })
+    check(took && said.length === 0, "a Return still held from what asked answers no question")
+    dialog.key({ key: Qt.Key_Return, isAutoRepeat: false })
+    check(said.join() === "confirmed", "pressed again, it does")
+    said = []
+  }
+
   Component.onCompleted: waiter.when(() => window.visible && page.activeFocus, "the window has the keys", () => {
     opener.forceActiveFocus()
     input.keyClick(Qt.Key_Return)
@@ -60,6 +69,7 @@ ShellRoot {
   })
 
   function walk() {
+    hold()
     check(sheet.opened, "the second click of a double click leaves it open")
     input.keyClick(Qt.Key_Tab)
     check(at().Accessible.name === "Cancel", "Tab goes on to its buttons")

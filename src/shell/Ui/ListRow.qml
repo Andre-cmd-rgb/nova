@@ -79,7 +79,7 @@ ControlFace {
     _byPointer = false
     if (!tabStop || ![Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) return
     event.accepted = true
-    clicked()
+    if (!event.isAutoRepeat) clicked()
   }
 
   // Under what the row holds, which keeps its own clicks.

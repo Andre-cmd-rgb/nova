@@ -65,8 +65,9 @@ Item {
     onActiveFocusChanged: if (!activeFocus && !list.opened) _byPointer = false
     Keys.onPressed: event => {
       _byPointer = false
-      if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Down].includes(event.key)) dropdown.toggle()
-      else if (event.key === Qt.Key_Escape && list.opened) list.close()
+      if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Down].includes(event.key)) {
+        if (!event.isAutoRepeat) dropdown.toggle()
+      } else if (event.key === Qt.Key_Escape && list.opened) list.close()
       else return
       event.accepted = true
     }

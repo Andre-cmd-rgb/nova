@@ -87,8 +87,9 @@ Popup {
       else if (event.key === Qt.Key_Up || event.text === "k" && !popup._typed) currentIndex = Math.max(0, currentIndex - 1)
       else if (event.key === Qt.Key_Home) currentIndex = 0
       else if (event.key === Qt.Key_End) currentIndex = last
-      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space && !popup._typed) popup.owner.choose(currentIndex)
-      else if (event.text >= " " && event.key !== Qt.Key_Delete) popup._seek(event.text)
+      else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space && !popup._typed) {
+        if (!event.isAutoRepeat) popup.owner.choose(currentIndex)
+      } else if (event.text >= " " && event.key !== Qt.Key_Delete) popup._seek(event.text)
       else return
       event.accepted = true
     }

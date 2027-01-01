@@ -379,12 +379,12 @@ FloatingWindow {
 
   // True for a key the window took; a field has had what it wants of it.
   function handleKey(event) {
-    event.accepted = pressed(event.key, event.modifiers, event.text || "")
+    event.accepted = pressed(event.key, event.modifiers, event.text || "", event.isAutoRepeat)
     return event.accepted
   }
 
-  function pressed(key, modifiers, text) {
-    if (sheet.asking) return sheet.key({ key: key })
+  function pressed(key, modifiers, text, held) {
+    if (sheet.asking) return sheet.key({ key: key, isAutoRepeat: held })
     const ctrl = (modifiers & Qt.ControlModifier) !== 0
     const alt = (modifiers & Qt.AltModifier) !== 0
     if (key === Qt.Key_Escape) {

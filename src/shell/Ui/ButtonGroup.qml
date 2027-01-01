@@ -43,7 +43,7 @@ Row {
     if (event.key === Qt.Key_Left || event.text === "h") _walk(-1)
     else if (event.key === Qt.Key_Right || event.text === "l") _walk(1)
     else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
-      if (_at >= 0 && _at < options.length) changed(Options.valueOf(options[_at]))
+      if (!event.isAutoRepeat && _at >= 0 && _at < options.length) changed(Options.valueOf(options[_at]))
     } else return
     event.accepted = true
   }
