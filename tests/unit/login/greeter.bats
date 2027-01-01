@@ -54,14 +54,23 @@ stub() { # name body
   chmod +x "$SCRATCH/bin/$1"
 }
 
-screen() { # resolution scale
-  printf 'output HEADLESS-1 resolution %s scale %s\ndefault_border none\nexec %s --client\n' "$1" "$2" "$greeter_session" >"$SCRATCH/sway.conf"
+screen() { # {resolution scale}...
+  local number=0
+  {
+    printf 'default_border none\nexec %s --client\n' "$greeter_session"
+    while (($# > 1)); do
+      printf 'output HEADLESS-%s resolution %s scale %s\n' $((++number)) "$1" "$2"
+      shift 2
+    done
+  } >"$SCRATCH/sway.conf"
+  export WLR_HEADLESS_OUTPUTS=$number
 }
 
 desktops() { # name...
-  local name
+  local name file
   for name; do
-    printf '[Desktop Entry]\nName=%s\nExec=x\nDesktopNames=%s\n' "$name" "$name" >"$SCRATCH/data/wayland-sessions/${name,,}.desktop"
+    file=${name,,}
+    printf '[Desktop Entry]\nName=%s\nExec=x\nDesktopNames=%s\n' "$name" "$name" >"$SCRATCH/data/wayland-sessions/${file//[^a-z]/}.desktop"
   done
 }
 
@@ -127,5 +136,37 @@ told() { grep -v '^-j' "$SCRATCH/hyprctl"; }
   people 'max:1000:Max' 'kid:1001:Kid'
   echo kid >"$NOVA_LOGIN_STATE/blank"
   hands shown type:zebra7 key:Return failed still picture:expired key:Right chosen:Kid still picture:no-password key:Return
+  [ "$status" -eq 0 ]
+  [ "$(jq -rs 'map(.username // empty) | join(" ")' "$REQUESTS")" = "max kid" ]
+}
+
+@test "on two displays, an upright one, and one of twice the pixels" {
+  look ada rose-pine
+  desktops Nova Plasma
+  screen 1920x1080 1 1080x1920 1
+  hands shown still picture:two-displays type:zebra7 key:Return
+  [ "$status" -eq 0 ]
+  screen 3840x2160 2
+  hands shown still picture:twice-the-pixels type:zebra7 key:Return
+  [ "$status" -eq 0 ]
+}
+
+@test "forty people on a small display, and a name that means no good" {
+  many=()
+  for n in {10..48}; do many+=("user$n:10$n:Person number $n"); done
+  people 'ada:1000:<b>Ada</b> <img src="file:///etc/passwd"> $(reboot) %n {{x}}' "${many[@]}"
+  desktops Nova Plasma GNOME Sway Niri COSMIC Xfce Budgie LXQt Cinnamon 'A desktop with a very long name of its own (Wayland)'
+  printf 'ada\twayland-sessions/nova\t0\n' >"$NOVA_LOGIN_STATE/greeter/last"
+  screen 1366x768 1
+  hands shown still picture:forty key:Left chosen:Person_number_48 still picture:forty-last key:Right \
+    click:Nova still picture:many-desktops key:Escape still type:zebra7 key:Return
+  [ "$status" -eq 0 ]
+  [ "$(jq -rs 'last | .cmd[1]' "$REQUESTS")" = wayland-sessions/nova ]
+}
+
+@test "a computer nobody has used Nova on yet, small" {
+  screen 1366x768 1
+  desktops Nova Plasma
+  hands shown still picture:first type:zebra7 key:Return
   [ "$status" -eq 0 ]
 }
