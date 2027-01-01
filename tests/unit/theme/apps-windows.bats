@@ -15,12 +15,6 @@ setup() {
 }
 teardown() { teardown_scratch; }
 
-# How much of a quarter of a picture is exactly this colour, in hundredths.
-share() { # picture quarter colour
-  magick "$1" -crop "480x1200+$((480 * $2))+0" +repage -fill black +opaque "$3" -fill white -opaque "$3" \
-    -format '%[fx:int(100*mean)]' info:
-}
-
 @test "GTK 4, GTK 3 and Qt windows take a theme, and the next one while open" {
   local missing
   missing=$(pacman -T sway grim imagemagick python-gobject libadwaita adw-gtk-theme papirus-icon-theme python-pyqt6 plasma-integration breeze || true)
