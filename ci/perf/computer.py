@@ -199,13 +199,14 @@ class Computer:
                     raise TimeoutError(f"no {event} within {timeout} s")
 
     def settle(self):
-        """Until the session is up and what a login starts is done: five seconds on a fiftieth of a processor."""
+        """Until the session is up and what a login starts is done: five seconds on a fiftieth of a
+        processor. Gives the seconds of processor all of it took."""
         self.wait("^openlayer>>nova-bar$", timeout=40)
         end, now = time.monotonic() + 90, 0
         while time.monotonic() < end:
-            before, now = now, int(re.search(r"usage_usec (\d+)", (self.cgroup / "cpu.stat").read_text())[1])
-            if now - before < 100_000:
-                return
+            before, now = now, int(re.search(r"usage_usec (\d+)", (self.cgroup / "cpu.stat").read_text())[1]) / 1e6
+            if now - before < 0.1:
+                return now
             time.sleep(5)
         raise TimeoutError("never still")
 

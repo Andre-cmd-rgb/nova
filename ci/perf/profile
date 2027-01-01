@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Says which line of the shell a number comes from: Qt's own profiler (from
 qt6-declarative) listens to the shell while a computer (computer.py) is left
-alone, and while each of its windows is opened, and the bindings, handlers and
-functions that ran are listed with how often and how long.
+alone, while each of its windows is opened, and while the shell starts, and
+the bindings, handlers and functions that ran are listed with how often and how
+long.
 
   ci/perf/profile <folder>    writes profile.md there
 """
@@ -21,9 +22,9 @@ SHELL = "/usr/share/nova/shell/"
 
 
 class Listener:
-    def __init__(self, computer):
+    def __init__(self, computer, record="off"):
         self.computer = computer
-        command = "exec /usr/lib/qt6/bin/qmlprofiler --attach localhost --port 4000 --record off --interactive --output profile.qtd"
+        command = f"exec /usr/lib/qt6/bin/qmlprofiler --attach localhost --port 4000 --record {record} --interactive --output profile.qtd"
         self.process = subprocess.Popen(computer._as_user(command), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
         time.sleep(3)
 
@@ -36,6 +37,9 @@ class Listener:
         self._say("record")
         time.sleep(0.3)
         what()
+        return self.stop(number)
+
+    def stop(self, number):
         self._say("record")
         time.sleep(1)
         file = f"profile-{number}.qtd"
@@ -62,7 +66,7 @@ def main(out):
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     wrapper = pathlib.Path("/usr/local/bin/quickshell")
-    wrapper.write_text('#!/bin/sh\nexec /usr/bin/quickshell --debug 4000 "$@"\n')
+    wrapper.write_text('#!/bin/sh\nexec /usr/bin/quickshell --debug 4000 $(cat ~/wait 2>/dev/null) "$@"\n')
     wrapper.chmod(0o755)
     computer = Computer("profile")
     computer.start()
@@ -74,8 +78,7 @@ def main(out):
     listener = Listener(computer)
     parts = []
 
-    def part(title, what):
-        rows = listener.during(what, len(parts))
+    def part(title, rows):
         parts.append(f"\n## {title}\n\n| ms | times | kind | where | what |\n|---|---|---|---|---|\n"
                      + "".join("| " + " | ".join(map(str, row)) + " |\n" for row in rows[:40]))
 
@@ -84,11 +87,17 @@ def main(out):
         parts.append(f"\n## The shell's memory, {when}: {held.total():.0f} MB\n\n" + ", ".join(f"{file} {mb:.1f}" for file, mb in held.most_common(25)) + "\n")
 
     maps("after login")
-    part("A minute and a bit, left alone", lambda: time.sleep(70))
+    part("A minute and a bit, left alone", listener.during(lambda: time.sleep(70), "still"))
     for name in WINDOWS:
-        part(f"{name}, the first time", lambda: computer.open(name))
-        part(f"{name}, again", lambda: computer.open(name))
+        part(f"{name}, the first time", listener.during(lambda: computer.open(name), f"{len(parts)}"))
+        part(f"{name}, again", listener.during(lambda: computer.open(name), f"{len(parts)}"))
     maps("all opened")
+    (out / "profile.md").write_text("".join(parts))
+    computer.user("echo --waitfordebug >wait; nova-restart-shell >/dev/null 2>&1 &")
+    time.sleep(2)
+    listener = Listener(computer, "on")
+    time.sleep(4)
+    part("The shell's start", listener.stop("start"))
     (out / "profile.md").write_text("".join(parts))
     print("".join(parts))
 

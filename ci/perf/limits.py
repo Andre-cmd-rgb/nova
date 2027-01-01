@@ -41,6 +41,8 @@ LIMITS = [
      lambda found: found["hands"]["open"]["settings"]["first"]),
     ("Theme on everywhere", "s", 4, "the slowest of three; every app is told at once",
      lambda found: max(found["hands"]["theme"])),
+    ("Processor a first login takes, until all is still", "s", 40, "the daemons' start and the wallpapers' small copies in it",
+     lambda found: found["hands"]["login"]),
     ("Nova's memory after login", "MB", 250, "the shell and all its helpers",
      lambda found: megabytes(found["hands"]["memory"]["start"])),
     ("Nova's memory once all was opened", "MB", 320, "what Qt keeps of windows made once",
