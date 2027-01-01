@@ -92,10 +92,10 @@ ShellRoot {
 
       Section {
         id: listing
-        Line { id: own; label: "Firmware"; detail: "1.59" }
+        ListRow { id: own; label: "Firmware"; detail: "1.59" }
         Rows {
           id: made
-          Line { id: dock; label: "Dock"; detail: "3 → 4" }
+          ListRow { id: dock; label: "Dock"; detail: "3 → 4" }
           Block { joined: true; Rectangle { id: progress; width: parent.width; height: 4 } }
         }
       }
