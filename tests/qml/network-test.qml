@@ -33,6 +33,9 @@ ShellRoot {
       [/switch or a key/.test(Model.emptyText(link({ blocked: true, on: false }), 0)), /NetworkManager is not running/.test(Model.emptyText(link({ service: false }), 0))], [true, true])
     check("with networks to list, no more words", Model.emptyText(link({}), 3), "")
 
+    // By https alone, as a browser has it for these, no network can answer.
+    check("the sign-in page is one a browser opens without https", /^http:\/\/(?!.*(archlinux|gnome)\.org)/.test(Model.PORTAL_PAGE), true)
+
     // Signal.
     check("bars at an edge stay as they are", [Model.steady(39, 41), Model.steady(39, 47), Model.steady(61, 59), Model.steady(61, 54)], [39, 47, 61, 54])
     check("a signal seen first, or gone, is taken at once", [Model.steady(undefined, 41), Model.steady(-1, 20), Model.steady(80, -1)], [41, 20, -1])

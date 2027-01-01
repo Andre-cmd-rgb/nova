@@ -77,7 +77,7 @@ ShellRoot {
   Component.onCompleted: waiter.when(() => notices.length === 1, "behind a portal as the shell starts: a notification", () => {
     const command = notices[0]
     check("Nova's own, the network's name one word of it", [command[0], command.indexOf("--") < command.indexOf("Sign in to " + wifi.name)], ["nova-notification-send", true])
-    check("a click opens the sign-in page", command.slice(-3), ["--exec", "nova-launch-browser", "http://ping.archlinux.org/nm-check.txt"])
+    check("a click opens the sign-in page", command.slice(-3), ["--exec", "nova-launch-browser", "http://networkcheck.kde.org/"])
     change(0)
   })
 

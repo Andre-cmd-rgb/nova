@@ -5,9 +5,10 @@
 // A network's bars, and what a failed join reads as, are Commons/Wifi.js's,
 // which Settings' Wi-Fi page shares.
 
-// A page NetworkManager itself fetches to tell a network that wants a
-// sign-in, which such a network answers with its own.
-var PORTAL_PAGE = "http://ping.archlinux.org/nm-check.txt"
+// A page for a network that wants a sign-in to answer with its own, which it
+// can only without https. Not the one NetworkManager asks for: browsers open
+// every address of archlinux.org's by https alone, and would show an error.
+var PORTAL_PAGE = "http://networkcheck.kde.org/"
 
 // ---- The link
 

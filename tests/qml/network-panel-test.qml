@@ -432,7 +432,7 @@ ShellRoot {
         when(() => !panel.opened, "a click on it opens the page", () => {
           check("and does not leave the network", next.connected, true)
           calls.reload()
-          check("the sign-in page", calls.text().includes("nova-launch-browser http://ping.archlinux.org/nm-check.txt"), true)
+          check("the sign-in page", calls.text().includes("nova-launch-browser http://networkcheck.kde.org/"), true)
           manager.connectivity = NetworkConnectivity.Full
           panel.open()
           when(() => row(next.name) !== null, "the menu is back", go)
