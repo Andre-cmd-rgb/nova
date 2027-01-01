@@ -14,8 +14,10 @@ Column {
   spacing: Style.space(22)
 
   property var shell: null
+  property var run: null
 
-  // PipeWire's; a test has its own.
+  // PipeWire's; a test has its own. Without an answer there is no list.
+  property bool answers: Pipewire.ready
   property var nodes: Pipewire.nodes ? Pipewire.nodes.values : []
   property var selected: Pipewire.defaultAudioSink
   property var source: Pipewire.defaultAudioSource
@@ -134,7 +136,21 @@ Column {
   }
 
   Section {
+    visible: !root.answers
+    Line {
+      label: "Sound is not running"
+      Button {
+        text: "Restart Sound"
+        bordered: true
+        tabStop: true
+        onClicked: root.run(["nova-restart-audio"], null)
+      }
+    }
+  }
+
+  Section {
     title: "OUTPUT"
+    visible: root.answers
 
     Line {
       label: "Device"
@@ -175,6 +191,7 @@ Column {
 
   Section {
     title: "INPUT"
+    visible: root.answers
 
     Line {
       label: "Device"
@@ -224,9 +241,12 @@ Column {
 
   Section {
     title: "APPS"
+    visible: root.answers
 
     Repeater {
-      model: root.apps
+      // By the stream, so that one that comes or goes leaves the others'
+      // sliders in the hand.
+      model: ScriptModel { objectProp: "id"; values: root.apps }
       Volume {
         required property var modelData
         label: modelData.name

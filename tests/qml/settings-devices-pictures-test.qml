@@ -117,7 +117,8 @@ ShellRoot {
     { name: "sound", page: "sound", show: view => hear(view, [speakers, headset, microphone, muted, firefox, loud, nameless], speakers, microphone), ready: view => view.apps.length === 3 },
     { name: "sound-many", page: "sound", show: view => hear(view, [speakers, headset, muted, firefox, loud, nameless].concat(Array.from({ length: many.count }, (none, i) => many.objectAt(i))), headset, muted),
       ready: view => view.apps.length === 30, long: [longName] },
-    { name: "sound-none", page: "sound" },
+    { name: "sound-none", page: "sound", show: view => hear(view, [], null, null) },
+    { name: "sound-off", page: "sound" },
     { name: "keyboard", page: "keyboard", read: { input: input }, ready: view => view.known.length > 0 },
     { name: "keyboard-one", page: "keyboard", read: { input: Object.assign({}, input, { layouts: ["us"], switch: "none", caps: "other", touchpad: null }) }, ready: view => view.known.length > 0 },
     { name: "keyboard-add", page: "keyboard", read: { input: input }, ready: view => view.known.length > 0, over: true,
@@ -146,6 +147,7 @@ ShellRoot {
 
   function hear(view, nodes, sink, source) {
     nodes.forEach((node, i) => { node.id = i + 1 })
+    view.answers = true
     view.nodes = nodes
     view.selected = sink
     view.source = source
