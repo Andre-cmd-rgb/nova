@@ -14,8 +14,23 @@ Item {
   // The calendar's entry in the list (Calendars.qml).
   property var calendar: ({ id: "local", kind: "local", file: "calendar.ics", readOnly: false, tasks: true })
   readonly property string folder: (Quickshell.env("XDG_DATA_HOME") || Quickshell.env("HOME") + "/.local/share") + "/nova/calendar"
-  // The system's time zone, which new events are written in.
+  // The system's time zone, which new events are written in. The days and the
+  // times with no zone are its own: read again when it is another.
   property string zone: ""
+  property string placedIn: ""
+  onZoneChanged: {
+    var moved = placedIn !== ""
+    placedIn = zone
+    if (!loaded) return
+    if (moved) place()
+    else findLacking()
+  }
+  // The zones known from the system (Calendars.qml), and those the file names
+  // that are in neither: an event is at its hour in its own zone, wherever
+  // the computer is now.
+  property var zones: ({})
+  property var lacking: []
+  onZonesChanged: if (lacking.length > 0) place()
   property var root: Model.parse("")
   property var items: []
   property bool loaded: false
@@ -53,8 +68,19 @@ Item {
     if (unreadable) return
     wrote = ""
     root = Model.parse(text)
-    items = Model.items(root, options)
+    place()
     loaded = true
+  }
+
+  function place() {
+    root.known = zones
+    root.zones = null
+    items = Model.items(root, options)
+    findLacking()
+  }
+
+  function findLacking() {
+    lacking = zone === "" ? [] : Model.lackingZones(root, zone)
   }
 
   function look() {

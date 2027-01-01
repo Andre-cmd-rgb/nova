@@ -4,7 +4,8 @@
 # note the line of JSON they are given in $HOME/stub-request, then answer
 # with $HOME/added.json, making $HOME/added-config.json the calendar list;
 # with no answer there, they fail as a wrong password does. google says
-# there is no Google client.
+# there is no Google client. zones answers with those in $HOME/zones, each in
+# a file named for its city.
 printf 'nova-calendar-sync' >>"$HOME/stub-calls"
 for word in "$@"; do printf ' %s' "$word" >>"$HOME/stub-calls"; done
 printf '\n' >>"$HOME/stub-calls"
@@ -20,4 +21,10 @@ case $1 in
     cat "$HOME/added.json"
     ;;
   google) exit 1 ;;
+  zones)
+    shift
+    echo BEGIN:VCALENDAR
+    for zone in "$@"; do cat "$HOME/zones/${zone##*/}" 2>/dev/null; done
+    echo END:VCALENDAR
+    ;;
 esac

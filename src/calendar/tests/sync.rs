@@ -1972,6 +1972,13 @@ fn slow_a_server_sending_a_byte_at_a_time_is_stopped_at_the_time_limit() {
 #[test]
 fn zones_a_file_names_without_their_vtimezone_come_from_the_zone_database() {
     let pc = Pc::new("zones");
+    let told = pc
+        .run(&["zones", "Europe/Rome", "Nowhere/Land"], None)
+        .stdout;
+    pc.check(
+        told.matches("BEGIN:VTIMEZONE").count() == 1 && told.contains("TZID:Europe/Rome"),
+        "the shell is told those it asks for, and one there is not is left out",
+    );
     let parts = |tz: &Component| -> Vec<(String, String)> {
         tz.children
             .iter()

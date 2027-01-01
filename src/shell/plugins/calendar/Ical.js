@@ -191,11 +191,11 @@ function localTime(year, month, date, hours, minutes, seconds, ms) {
 }
 
 // A DATE or DATE-TIME property as { time, allDay, zone }: a date is its day's
-// first moment here, a time ending in Z is UTC, and a time with a TZID the
-// file's VTIMEZONEs define (<zones>, zonesOf) is read on that zone's clock,
-// which is returned with it. Any other time is this computer's: floating, or
-// in a zone the file does not define (the calendar writes the system's own
-// zone, with no VTIMEZONE, and reads it back so). null when unreadable.
+// first moment here, a time ending in Z is UTC, and a time with a TZID among
+// <zones> (the file's VTIMEZONEs, zonesOf, and those Model.js knows) is read
+// on that zone's clock, which is returned with it. Any other time is this
+// computer's: floating, in its own zone, which the calendar writes with no
+// VTIMEZONE, or in one nothing defines. null when unreadable.
 function parseTime(p, zones) {
   if (!p) return null
   var m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/.exec(String(p.value).trim())

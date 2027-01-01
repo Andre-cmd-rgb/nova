@@ -228,6 +228,8 @@ Item {
       required property string modelData
       calendar: calendars.entry(modelData) || calendars.localEntry
       zone: calendars.zone
+      zones: calendars.zones
+      onLackingChanged: zoneTeller.ask()
       onItemsChanged: calendars.version++
       onEdited: if (calendar.kind === "caldav") soon.restart()
       onUnsaved: Quickshell.execDetached(["nova-notification-send", "-u", "critical", "-g", "󰃭", "--app-name", "Calendar", "--",
@@ -264,6 +266,32 @@ Item {
       again = false
       running = true
     }
+  }
+  Connections {
+    target: Commons.Wake
+    function onWoke() { calendars.readZone() }
+  }
+
+  // The zones files name and do not define, each asked for once.
+  property var zones: ({})
+  Process {
+    id: zoneTeller
+    property var asked: []
+    function ask() {
+      if (running) return
+      var names = []
+      for (var id in calendars.stores) names = names.concat(calendars.stores[id].lacking)
+      names = names.filter(function (n, i) { return asked.indexOf(n) < 0 && names.indexOf(n) === i })
+      if (names.length === 0) return
+      asked = asked.concat(names)
+      command = ["nova-calendar-sync", "zones"].concat(names)
+      running = true
+    }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: calendars.zones = Object.assign({}, calendars.zones, Model.readZones(text))
+    }
+    onExited: ask()
   }
 
   Commons.WatchedFile {

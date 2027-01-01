@@ -10,6 +10,8 @@
 //!   nova-calendar-sync remove <id>     an account or a subscription
 //!   nova-calendar-sync set <id> shown=true|false color=<name> name=<text>
 //!   nova-calendar-sync google          exits 0 when Google sign-in is set up
+//!   nova-calendar-sync zones <name>... prints a calendar of those time zones,
+//!       for the shell to read the events whose file does not define theirs
 //!
 //! Where things are:
 //!   ~/.config/nova/calendars.json      the accounts and calendars, written
@@ -698,8 +700,15 @@ fn sweep() -> Result<(), SyncError> {
     Ok(())
 }
 
+fn cmd_zones(names: &[&str]) {
+    let mut zones = ical::new_calendar();
+    let known = names.iter().filter_map(|name| zone::vtimezone(name));
+    zones.children.extend(known);
+    print!("{}", ical::serialize(&[zones]));
+}
+
 const USAGE: &str =
-    "Usage: nova-calendar-sync [sync] [<id>] | add | subscribe | remove <id> | set <id> <key>=<value>... | google";
+    "Usage: nova-calendar-sync [sync] [<id>] | add | subscribe | remove <id> | set <id> <key>=<value>... | google | zones <name>...";
 
 fn run(args: &[&str], pairs: &[String]) -> Result<u8, SyncError> {
     match args {
@@ -710,6 +719,7 @@ fn run(args: &[&str], pairs: &[String]) -> Result<u8, SyncError> {
         ["remove", id] => cmd_remove(id)?,
         ["set", id, _, ..] => cmd_set(id, &pairs[2..])?,
         ["google"] => return Ok(u8::from(google::client().is_err())),
+        ["zones", names @ ..] => cmd_zones(names),
         ["-h" | "--help"] => println!("{USAGE}"),
         _ => {
             eprintln!("{USAGE}");

@@ -61,7 +61,7 @@ computer's `calendar.ics`, written whole after each change and read again when
 another program changes it. What the calendar does not know in it is kept as it
 was. `~/.local/state/nova/calendar-sync/` has what the servers last had.
 
-Times are read in the zone their file defines, and floating ones on this
+Times are read in the zone their file defines or names, and floating ones on this
 computer's clock. An event kept in another zone says its time there.
 
 `Ical.js` is the file format, `Model.js` the items, their repeats, layout,

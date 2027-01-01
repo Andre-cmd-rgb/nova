@@ -163,11 +163,29 @@ function parse(text) {
   return root
 }
 
-// The zones the file's VTIMEZONEs define, read once: an edit made here adds
-// none and takes none away.
+// The zones the file's VTIMEZONEs define, read once (an edit made here adds
+// none and takes none away), and the system's for those it only names
+// (root.known, which the store gives).
 function zonesOf(root) {
-  if (!root.zones) root.zones = Ical.zonesOf(calendarOf(root))
+  if (!root.zones) root.zones = Object.assign({}, root.known, Ical.zonesOf(calendarOf(root)))
   return root.zones
+}
+
+// The zones the file names and nothing defines, but for <own>, the one this
+// computer is in: as the system's zone database would name them, and no more
+// than a calendar can need.
+function lackingZones(root, own) {
+  var zones = zonesOf(root)
+  var found = {}
+  calendarOf(root).components.forEach(function (c) {
+    c.props.forEach(function (p) { if (p.params.TZID && !zones[p.params.TZID]) found[p.params.TZID] = true })
+  })
+  return Object.keys(found).filter(function (name) { return name !== own && /^[A-Za-z0-9_+\/-]{1,64}$/.test(name) }).slice(0, 200)
+}
+
+// The zones a text of VTIMEZONEs defines.
+function readZones(text) {
+  return Ical.zonesOf(calendarOf(Ical.parse(text)))
 }
 
 // The parts of a rule this calendar follows. One with others (an hourly

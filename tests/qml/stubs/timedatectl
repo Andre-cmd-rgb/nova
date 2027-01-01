@@ -1,0 +1,4 @@
+#!/bin/sh
+# timedatectl show -p Timezone --value: the system's zone is the one in
+# $HOME/zone.
+cat "$HOME/zone"
