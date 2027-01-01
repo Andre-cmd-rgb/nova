@@ -121,6 +121,10 @@ history() { # minutes watts
   [ "$("$SCRATCH/nova-battery-info" --shell)" = $'percentage\t62%\nstate\tdischarging\nrate\t7.2W\nsize\t41Wh\ntime\t3h 18m\ncycles\t144\nthreshold\t75-80%' ]
 }
 
+@test "Settings' question of before is answered, with nothing" {
+  [ "$("$nova_battery" empty --json)" = "{}" ]
+}
+
 @test "days older than a month go, and forget leaves nothing" {
   write_file "$record/2020-01-01.tsv" ''
   write_file "$record/2020-01-01.apps" ''
