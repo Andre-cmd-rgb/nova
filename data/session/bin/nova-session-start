@@ -17,11 +17,10 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/nova
 export NOVA_LOGIN=${NOVA_LOGIN:-password}
 
 # What an account has of Nova's, made at its first login: the files a person
-# edits, all comments and examples, and the mark that opens the welcome.
+# edits, all comments and examples.
 first_login() {
-  mkdir -p -- "$config/hypr" "$state"
+  mkdir -p -- "$config/hypr"
   cp -- "$share"/first-login/hypr/*.lua "$config/hypr/"
-  : >"$state/welcome-pending"
 }
 
 # uwsm starts nothing while the last desktop's targets are still up, and the

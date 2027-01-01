@@ -91,18 +91,16 @@ journal() { # text
   [ "$(cd "$HOME" && find . -type f | LC_ALL=C sort)" = "$(
     cd "$NOVA_PATH/first-login/hypr"
     printf './.config/nova/hypr/%s\n' *.lua | LC_ALL=C sort
-    echo ./.local/state/nova/welcome-pending
   )" ]
   diff -r "$NOVA_PATH/first-login/hypr" "$config/hypr"
 }
 
-@test "a login after that changes nothing: a file taken away stays away, and the welcome does not come back" {
+@test "a login after that changes nothing: a file taken away stays away" {
   start
-  rm "$config/hypr/monitors.lua" "$state/welcome-pending"
+  rm "$config/hypr/monitors.lua"
   echo '-- mine' >"$config/hypr/input.lua"
   start
   [ ! -e "$config/hypr/monitors.lua" ]
-  [ ! -e "$state/welcome-pending" ]
   [ "$(cat "$config/hypr/input.lua")" = '-- mine' ]
 }
 
