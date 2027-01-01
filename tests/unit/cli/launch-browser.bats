@@ -113,7 +113,7 @@ $(grep -n '^nova-notification-send .*Firefox is now the default browser' "$CALLS
   browser com.google.Chrome.desktop chrome 'Google Chrome'
   browser org.example.Browser.desktop example 'Example Browser'
   choose firefox.desktop
-  [ "$(nova-default-browser --installed | LC_ALL=C sort)" = $'chrome\nfirefox\norg.example.Browser.desktop Example Browser' ]
+  [ "$(nova-default-browser --installed)" = $'chrome\nfirefox\norg.example.Browser.desktop Example Browser' ]
   nova-default-browser chrome
   [ "$(nova-cmd-default-browser)" = com.google.Chrome.desktop ]
   [ "$(nova-default-browser)" = chrome ]
@@ -122,7 +122,7 @@ $(grep -n '^nova-notification-send .*Firefox is now the default browser' "$CALLS
   grep -q '^nova-notification-send .*Example Browser is now the default browser' "$CALLS"
   # There twice: the package's by its name, Flathub's by its own.
   browser google-chrome.desktop google-chrome-stable
-  [ "$(nova-default-browser --installed | LC_ALL=C sort)" = $'chrome\ncom.google.Chrome.desktop Google Chrome\nfirefox\norg.example.Browser.desktop Example Browser' ]
+  [ "$(nova-default-browser --installed)" = $'chrome\ncom.google.Chrome.desktop Google Chrome\nfirefox\norg.example.Browser.desktop Example Browser' ]
   nova-default-browser com.google.Chrome.desktop
   [ "$(nova-default-browser)" = com.google.Chrome.desktop ]
   nova-default-browser chrome

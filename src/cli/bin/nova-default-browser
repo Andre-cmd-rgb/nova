@@ -23,7 +23,7 @@ browsers=(
 
 # The entries of the apps that open links.
 mapfile -t installed < <(LC_ALL=C gio mime x-scheme-handler/https 2>/dev/null | sed -n '/^Registered/,/^Recommended/s/^\t//p')
-installed() { printf '%s\n' "${installed[@]}" | grep -qxF -- "$1.desktop"; }
+installed() { [[ " ${installed[*]} " == *" $1.desktop "* ]]; }
 
 # What an entry goes by here. Of a browser that is there twice, Flathub's goes
 # by its entry.
@@ -58,7 +58,7 @@ if [[ ${1:-} == --installed ]]; then
     short=$(short_name "${entry%.desktop}")
     [[ $short != *.desktop ]] || short+=" $(called "${entry%.desktop}")"
     echo "$short"
-  done
+  done | LC_ALL=C sort
   exit 0
 fi
 

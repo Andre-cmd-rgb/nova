@@ -107,6 +107,9 @@ default_for() { # type [desktops]
 @test "an app that is not installed is passed over" {
   rm "$SCRATCH/share/applications/org.gnome.TextEditor.desktop"
   apps_changed
+  [ "$(default_for text/plain)" = org.kde.kate.desktop ]
+  rm "$SCRATCH/share/applications/org.kde.kate.desktop"
+  apps_changed
   [ "$(default_for text/plain)" = com.microsoft.VSCode.desktop ]
 }
 

@@ -237,6 +237,7 @@ battery() { # <name>
   stub zeditor
   stub foot
   stub nova-cmd-default-browser 'echo firefox.desktop'
+  ln -s "$(command -v gio)" "$SCRATCH/sys/gio"
   export XDG_DATA_HOME=$SCRATCH/data XDG_DATA_DIRS=$SCRATCH/share
   write_file "$SCRATCH/share/applications/firefox.desktop" \
     $'[Desktop Entry]\nType=Application\nName=Firefox\nExec=/usr/bin/true %u\nMimeType=x-scheme-handler/https;\n'
