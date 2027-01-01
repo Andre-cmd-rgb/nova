@@ -1,5 +1,5 @@
 #!/bin/bash
 
-# nova:summary=Mute or unmute the microphone, and say so
+# nova:summary=Mute or unmute the microphone
 
 exec nova-shell keys microphone

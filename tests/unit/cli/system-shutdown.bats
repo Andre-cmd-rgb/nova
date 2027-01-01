@@ -116,7 +116,7 @@ bin() { "$REPO_ROOT/src/cli/bin/$1" "${@:2}"; }
     # shellcheck disable=SC2086 # the words, a word each
     run bin nova-system-shutdown $words
     [ "$status" -eq 2 ]
-    [ "$output" = "Usage: nova-system-shutdown [--restart] [--anyway]" ]
+    [ "$output" = "Usage: nova system shutdown [--restart] [--anyway]" ]
     fails grep -q "systemd-run\|systemctl\|nova-notification-send" "$CALLS"
   done
 }

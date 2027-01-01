@@ -181,7 +181,7 @@ for arg; do
     --with-desktop-audio) sound+=(default_output) words+=' sound' ;;
     --with-microphone-audio) sound+=(default_input) words+=' microphone' ;;
     --stop-recording) stop; exit ;;
-    *) echo "Usage: nova-capture-screenrecording [--with-desktop-audio] [--with-microphone-audio] | --stop-recording" >&2; exit 2 ;;
+    *) echo "Usage: nova capture screenrecording [--with-desktop-audio] [--with-microphone-audio] | --stop-recording" >&2; exit 2 ;;
   esac
 done
 

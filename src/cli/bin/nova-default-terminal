@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Say or set the default terminal, which xdg-terminal-exec runs
+# nova:summary=Show or set the default terminal
 # nova:args=[--installed | foot|alacritty|ghostty|kitty|konsole|wezterm]
 
 set -euo pipefail
@@ -42,7 +42,7 @@ for terminal in "${terminals[@]}"; do
   [[ $short != "$1" ]] || break
 done
 if [[ $short != "$1" ]]; then
-  echo "Usage: nova-default-terminal [--installed | foot|alacritty|ghostty|kitty|konsole|wezterm]" >&2
+  echo "Usage: nova default terminal [--installed | foot|alacritty|ghostty|kitty|konsole|wezterm]" >&2
   exit 2
 fi
 

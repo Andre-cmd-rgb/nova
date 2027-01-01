@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Toggle the night light (a warmer screen color)
+# nova:summary=Turn the night light on or off
 # nova:args=[on|off|--status]
 
 set -euo pipefail
@@ -36,7 +36,7 @@ case ${1:-} in
   off) target=$day ;;
   '') ;;
   *)
-    echo "Usage: nova-toggle-nightlight [on|off|--status]" >&2
+    echo "Usage: nova toggle nightlight [on|off|--status]" >&2
     exit 2
     ;;
 esac

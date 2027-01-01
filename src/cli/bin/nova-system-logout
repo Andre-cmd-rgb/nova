@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Close every window, then end the session
+# nova:summary=Close every app, then log out
 # nova:args=[--anyway]
 
 set -euo pipefail
@@ -9,7 +9,7 @@ self=$(readlink -f "${BASH_SOURCE[0]}")
 case ${1:-} in
   '' | --anyway) ;;
   *)
-    echo "Usage: nova-system-logout [--anyway]" >&2
+    echo "Usage: nova system logout [--anyway]" >&2
     exit 2
     ;;
 esac

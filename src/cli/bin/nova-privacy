@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Show and change what sandboxed (Flatpak) apps may use
+# nova:summary=Show or change what apps from Flathub may use
 # nova:args=[--json] | allow|deny <app> <permission> | reset <app>
 
 # A Flatpak app may use some things because it was made so, and asks the

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# nova:summary=Shut down, or restart, after closing application windows
+# nova:summary=Close every app, then shut down the computer
 # nova:args=[--restart] [--anyway|--inhibit|--inhibited]
 
 # Three steps, each this script run again:
@@ -19,7 +19,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-system-shutdown [--restart] [--anyway]" >&2
+  echo "Usage: nova system shutdown [--restart] [--anyway]" >&2
   exit 2
 }
 

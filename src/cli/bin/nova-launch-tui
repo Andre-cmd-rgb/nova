@@ -1,12 +1,12 @@
 #!/bin/bash
 
-# nova:summary=Launch a TUI command in the default terminal with Nova styling
+# nova:summary=Open a terminal program in a window of its own
 # nova:args=[--app-id=<app-id>] <command> [args...]
 
 set -euo pipefail
 
 usage() {
-  echo "Usage: nova-launch-tui [--app-id=<app-id>] <command> [args...]" >&2
+  echo "Usage: nova launch tui [--app-id=<app-id>] <command> [args...]" >&2
   exit 2
 }
 

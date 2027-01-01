@@ -122,5 +122,5 @@ systemctl sleep" ]
 @test "log out takes no word but --anyway" {
   run bin nova-system-logout --now
   [ "$status" -eq 2 ]
-  [ "$output" = "Usage: nova-system-logout [--anyway]" ]
+  [ "$output" = "Usage: nova system logout [--anyway]" ]
 }
