@@ -1,6 +1,6 @@
 #!/bin/bash
-# The website as GitHub Pages serves it: this folder, the docs' pictures, a
-# button for each of Nova's themes, and install.sh as `install`.
+# The website as GitHub Pages serves it: this folder, the docs' pictures,
+# Nova's icon, a button for each of its themes, and install.sh as `install`.
 #
 #   site/build <folder>      a new one, or one it may replace
 set -euo pipefail
@@ -9,7 +9,8 @@ export LC_ALL=C.UTF-8 # Rosé Pine
 out=${1:?usage: site/build <folder>}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 mkdir -p "$out"
-cp "$here"/{index.html,style.css,site.js,favicon.svg} "$out"
+cp "$here"/{index.html,style.css,site.js} "$out"
+cp "$here/../theme/wordmark/icon.svg" "$out/favicon.svg"
 cp -rL "$here/images" "$out"
 
 # Until the installer is there, the page's command leads nowhere.
