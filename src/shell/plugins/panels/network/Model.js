@@ -83,11 +83,13 @@ var TIMED_OUT = 3
 var UNCONFIRMED = 10
 var REFUSED = 11
 var IWD = 12
+var UNSEEN = 13
 var LOST = 14
 
 function scriptFailure(code, reasons) {
   if (code === UNCONFIRMED) return "Not confirmed"
   if (code === IWD) return "Cannot join"
+  if (code === UNSEEN) return "Not let in"
   if (code === TIMED_OUT) return Wifi.TIMED_OUT.connect
   return Wifi.failureText(code === REFUSED ? reasons.WifiAuthTimeout : code === LOST ? reasons.WifiNetworkLost : undefined, true, reasons)
 }
@@ -99,11 +101,13 @@ function scriptNote(code, saved) {
     return "This could be someone posing as the network. If your school or office changed its server, forget the network and join again."
   }
   if (code === UNCONFIRMED) return "This could be someone posing as the network, or its server has another domain. Your school or office knows which."
+  if (code === UNSEEN) return "The network said no before it asked for the password. Check the username; if it is right, your school or office knows how else to join."
   if (code === IWD) return "Wi-Fi here runs on iwd, which joins this network only with the settings file your school or office gives."
   return ""
 }
 
 var DOMAIN_NOTE = "To check that the network is the real one, its server's domain is needed. Your school or office knows it."
+var NO_DOMAIN_NOTE = "A server's domain has a dot in it, such as school.edu. Your school or office knows it."
 var UNCHECKED_NOTE = "Without the check, someone posing as the network could get your password."
 
 // <text> as the domain a server's certificate is checked against; "" for

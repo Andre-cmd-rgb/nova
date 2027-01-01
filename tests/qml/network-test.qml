@@ -48,9 +48,9 @@ ShellRoot {
     check("a password just typed and not taken is wrong", [1, 4, 2, 3, 5].map(reason => Model.failure(reason, true, true, reasons)),
       ["Wrong password", "Wrong password", "Check the password", "Check the password", "Network lost"])
     check("one saved that is not there is asked for", Model.failure(1, true, false, reasons), "Password needed")
-    check("the join scripts' ends", [3, 10, 11, 12, 14, 1].map(code => Model.scriptFailure(code, reasons)),
-      ["Timed out connecting", "Not confirmed", "Wrong password", "Cannot join", "Network lost", "Failed to connect"])
-    check("a note where there is more to say", [3, 10, 11, 12, 14, 1].map(code => Model.scriptNote(code, false) !== ""), [false, true, false, true, false, false])
+    check("the join scripts' ends", [3, 10, 11, 12, 13, 14, 1].map(code => Model.scriptFailure(code, reasons)),
+      ["Timed out connecting", "Not confirmed", "Wrong password", "Cannot join", "Not let in", "Network lost", "Failed to connect"])
+    check("a note where there is more to say", [3, 10, 11, 12, 13, 14, 1].map(code => Model.scriptNote(code, false) !== ""), [false, true, false, true, true, false, false])
 
     // The server of a school's network.
     check("a domain", ["Radius.Uni.it.", "uni", "10.0.0.1", "-uni.it", "uni..it", "", null].map(Model.domainName), ["radius.uni.it", "", "", "", "", "", ""])

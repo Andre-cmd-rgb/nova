@@ -101,14 +101,14 @@ try() {
 
 try
 code=$?
-# Some servers (a Windows one's rules on names) turn an anonymous outer
-# identity away before they show a certificate: once more with the real one.
+# Turned away before a certificate was shown, it is not for the password, which
+# was never asked for. Some servers (a Windows one's rules on names) do so with
+# an anonymous outer identity: once more with the real one.
 if ((code == UNSEEN)) && ((${#outer[@]})); then
   nmcli connection modify --temporary uuid "$u" 802-1x.anonymous-identity '' >/dev/null || stop
   try
   code=$?
 fi
-((code != UNSEEN)) || code=$REFUSED
 ((code == 0)) || give_up "$code"
 
 if [[ $kind == new ]]; then

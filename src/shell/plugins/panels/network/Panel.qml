@@ -259,7 +259,7 @@ Ui.Panel {
               JoinForm {
                 id: form
                 readonly property string ssid: row.modelData.slice(5)
-                kind: row.modelData === "other" ? "hidden" : wifi.enterprise(ssid) ? "enterprise" : "password"
+                kind: row.modelData === "other" ? "hidden" : wifi.asksIdentity ? "enterprise" : "password"
                 identity: kind === "enterprise" ? wifi.identityOf(ssid) : ""
                 busy: row.shown.busy === true
                 asksDomain: wifi.asksDomain

@@ -82,6 +82,9 @@ Scope {
   // The menu asks for something else: no prompt opens by itself, which would
   // take the keys from it halfway through a password.
   property bool elsewhere: false
+  // Whether that network wants to know who signs in, as it was when it was
+  // asked: one out of reach for a moment does not take away what was typed.
+  property bool asksIdentity: false
   property bool asksDomain: false
   property string note: ""
   property bool offersUnchecked: false
@@ -90,10 +93,11 @@ Scope {
 
   function ask(ssid) {
     if (asking === ssid) return
-    asking = ssid
+    asksIdentity = enterprise(ssid)
     asksDomain = false
     note = ""
     offersUnchecked = false
+    asking = ssid
   }
 
   // The prompt put away, and what it was doing stopped.
@@ -229,9 +233,10 @@ Scope {
     const profile = _profile(named(ssid))
     const against = Model.domainName(domain) || (domain.trim() === "" ? Model.domainOf(identity) : "")
     if (!profile && checked && against === "") {
-      asksDomain = true
-      note = Model.DOMAIN_NOTE + " " + Model.UNCHECKED_NOTE
+      note = (domain.trim() === "" ? Model.DOMAIN_NOTE : Model.NO_DOMAIN_NOTE) + " " + Model.UNCHECKED_NOTE
       offersUnchecked = true
+      if (asksDomain) refused()
+      asksDomain = true
       return
     }
     _begin(ssid, "connect", { typed: true, script: true, saved: !!profile })

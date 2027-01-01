@@ -428,9 +428,17 @@ ShellRoot {
       press(Qt.Key_Return)
       when(() => field("Server's domain, such as school.edu")?.activeFocus === true, "and what its server is called", () => {
         check("or to join without the check", says("Join Without Checking"), true)
-        picture("school", () => {
-          press(Qt.Key_Escape)
-          when(() => field("Password") === null, "and is put away", go)
+        type("radius")
+        press(Qt.Key_Return)
+        check("one that is none is said to be", [field("Server's domain, such as school.edu").selectedText, all(item => /has a dot in it/.test(item.text)).length], ["radius", 1])
+        radio.networks = { values: [home, phone, cafe, next, far] }
+        when(() => row("eduroam").faint, "the network drops out of reach", () => {
+          check("and what was typed stays", field("Username, such as name@school.edu")?.text, "ana")
+          radio.networks = { values: [home, phone, school, cafe, next, far] }
+          picture("school", () => {
+            press(Qt.Key_Escape)
+            when(() => field("Password") === null, "and is put away", go)
+          })
         })
       })
     })
