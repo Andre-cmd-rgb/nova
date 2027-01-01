@@ -1,0 +1,27 @@
+# In Nova alone (nova-look.service), which apps do not take a file by its kind:
+# a list for one desktop may not say so. Code opens in the text editor you
+# chose, and not in one for the terminal that CachyOS brings, nor JSON in the
+# browser: these name each kind, which counts before the choice for all text.
+# Who chose one of them for text has it for all of these as well.
+[Removed Associations]
+application/json=firefox.desktop;
+text/x-python=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-csrc=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-chdr=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-c++src=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-c++hdr=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-java=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-makefile=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-tex=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-pascal=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-tcl=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-perl=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-dsrc=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-diff=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-patch=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/css=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/rust=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+text/x-sql=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+application/sql=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+application/x-php=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
+application/x-shellscript=micro.desktop;vim.desktop;nvim.desktop;Helix.desktop;
