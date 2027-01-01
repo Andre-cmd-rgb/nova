@@ -1,0 +1,25 @@
+#!/bin/bash
+# T3 Code: a theme in its themes folder, which its windows follow at once. It
+# has the palette for light and for dark, so that whichever a window shows, it
+# is Nova's. A copy, as T3 Code reads no link, and there only while Nova's
+# session runs (nova-web.service): without it, T3 Code shows its own colours.
+set -euo pipefail
+
+dir=${T3CODE_HOME:-$HOME/.t3}/userdata
+theme=$dir/themes/nova.json
+[[ -n ${1:-} ]] || { rm -f -- "$theme"; exit 0; }
+[[ ${XDG_CURRENT_DESKTOP:-} == Nova* && -d $dir ]] || exit 0
+
+new=$(jq '.variants = {(if .appearance == "light" then "dark" else "light" end): .colors}' "$1/t3code.json")
+[[ $new == "$(cat -- "$theme" 2>/dev/null)" ]] || nova-home put "$theme" <<<"$new"
+
+# Chosen for the person once, while no theme was ever chosen. T3 Code goes by
+# the times: each window takes a default over once.
+settings=$(cat -- "$dir/settings.json" 2>/dev/null || echo '{}')
+if jq -e '[.defaultTheme, .defaultThemeSetAt] | all(. == null or . == "")' <<<"$settings" >/dev/null; then
+  settings=$(jq --arg now "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" '
+    . + {defaultTheme: "nova", defaultThemeSetAt: $now} |
+    if (.defaultAppearance // "") == "" then . + {defaultAppearance: "system", defaultAppearanceSetAt: $now} else . end' \
+    <<<"$settings")
+  nova-home put "$dir/settings.json" <<<"$settings"
+fi

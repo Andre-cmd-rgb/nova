@@ -370,407 +370,72 @@
     "widget.shadow": "#00000040"
   },
   "tokenColors": [
-    {
-      "name": "Comments",
-      "scope": [
-        "comment",
-        "punctuation.definition.comment",
-        "string.comment"
-      ],
-      "settings": {
-        "foreground": "{{ muted }}",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Documentation tags",
-      "scope": [
-        "comment keyword.codetag",
-        "comment storage.type",
-        "comment entity.name.type",
-        "comment.block.documentation keyword",
-        "comment.block.documentation storage"
-      ],
-      "settings": {
-        "foreground": "{{ dark_foreground }}",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Keywords",
-      "scope": [
-        "keyword",
-        "keyword.control",
-        "storage",
-        "storage.type",
-        "storage.modifier",
-        "keyword.other.using",
-        "keyword.other.import",
-        "keyword.operator.new",
-        "keyword.operator.expression",
-        "keyword.operator.logical.python"
-      ],
-      "settings": {
-        "foreground": "{{ magenta }}"
-      }
-    },
-    {
-      "name": "Operators",
-      "scope": [
-        "keyword.operator",
-        "punctuation.accessor",
-        "punctuation.separator.key-value"
-      ],
-      "settings": {
-        "foreground": "{{ cyan }}"
-      }
-    },
-    {
-      "name": "Punctuation",
-      "scope": [
-        "punctuation",
-        "meta.brace",
-        "punctuation.definition.tag",
-        "punctuation.section.embedded"
-      ],
-      "settings": {
-        "foreground": "{{ light_foreground }}"
-      }
-    },
-    {
-      "name": "Functions",
-      "scope": [
-        "entity.name.function",
-        "meta.function-call entity.name.function",
-        "support.function",
-        "meta.method-call",
-        "entity.name.method",
-        "variable.function",
-        "support.function.builtin"
-      ],
-      "settings": {
-        "foreground": "{{ blue }}"
-      }
-    },
-    {
-      "name": "Types",
-      "scope": [
-        "entity.name.type",
-        "entity.name.class",
-        "entity.name.struct",
-        "entity.name.enum",
-        "entity.name.interface",
-        "entity.other.inherited-class",
-        "support.type",
-        "support.class",
-        "storage.type.primitive",
-        "storage.type.built-in",
-        "entity.name.namespace",
-        "entity.name.module",
-        "entity.name.type.module"
-      ],
-      "settings": {
-        "foreground": "{{ yellow }}"
-      }
-    },
-    {
-      "name": "Strings",
-      "scope": [
-        "string",
-        "string.quoted",
-        "string.template",
-        "punctuation.definition.string",
-        "markup.inline.raw",
-        "markup.fenced_code"
-      ],
-      "settings": {
-        "foreground": "{{ green }}"
-      }
-    },
-    {
-      "name": "Escapes and patterns",
-      "scope": [
-        "constant.character.escape",
-        "string.regexp",
-        "constant.other.placeholder",
-        "constant.character.format.placeholder"
-      ],
-      "settings": {
-        "foreground": "{{ cyan }}"
-      }
-    },
-    {
-      "name": "Fixed values",
-      "scope": [
-        "constant",
-        "constant.numeric",
-        "constant.language",
-        "constant.character",
-        "variable.other.constant",
-        "variable.other.enummember",
-        "support.constant",
-        "keyword.other.unit"
-      ],
-      "settings": {
-        "foreground": "{{ orange }}"
-      }
-    },
-    {
-      "name": "Variables",
-      "scope": [
-        "variable",
-        "variable.other",
-        "variable.other.readwrite",
-        "meta.definition.variable"
-      ],
-      "settings": {
-        "foreground": "{{ foreground }}"
-      }
-    },
-    {
-      "name": "Language variables",
-      "scope": [
-        "variable.language",
-        "variable.language.this",
-        "variable.language.self",
-        "variable.language.super"
-      ],
-      "settings": {
-        "foreground": "{{ red }}",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Parameters",
-      "scope": [
-        "variable.parameter",
-        "meta.function.parameters variable",
-        "entity.name.variable.parameter"
-      ],
-      "settings": {
-        "foreground": "{{ light_foreground }}",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Properties",
-      "scope": [
-        "variable.other.property",
-        "variable.other.object.property",
-        "support.variable.property",
-        "meta.object-literal.key",
-        "entity.name.tag.yaml",
-        "support.type.property-name",
-        "entity.other.attribute-name.css",
-        "support.type.property-name.css"
-      ],
-      "settings": {
-        "foreground": "{{ cyan }}"
-      }
-    },
-    {
-      "name": "Decorators and macros",
-      "scope": [
-        "meta.decorator",
-        "entity.name.function.decorator",
-        "punctuation.decorator",
-        "entity.name.function.macro",
-        "support.function.macro",
-        "entity.name.function.preprocessor",
-        "meta.preprocessor"
-      ],
-      "settings": {
-        "foreground": "{{ orange }}"
-      }
-    },
-    {
-      "name": "Tags",
-      "scope": [
-        "entity.name.tag",
-        "meta.tag.sgml",
-        "markup.deleted.git_gutter"
-      ],
-      "settings": {
-        "foreground": "{{ red }}"
-      }
-    },
-    {
-      "name": "Attributes",
-      "scope": [
-        "entity.other.attribute-name",
-        "entity.other.attribute-name.html"
-      ],
-      "settings": {
-        "foreground": "{{ yellow }}",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "CSS selectors",
-      "scope": [
-        "entity.other.attribute-name.class.css",
-        "entity.other.attribute-name.id.css",
-        "entity.name.tag.css",
-        "entity.other.attribute-name.pseudo-class.css"
-      ],
-      "settings": {
-        "foreground": "{{ yellow }}"
-      }
-    },
-    {
-      "name": "Shell variables",
-      "scope": [
-        "variable.other.normal.shell",
-        "variable.other.special.shell",
-        "punctuation.definition.variable.shell"
-      ],
-      "settings": {
-        "foreground": "{{ cyan }}"
-      }
-    },
-    {
-      "name": "Invalid",
-      "scope": [
-        "invalid",
-        "invalid.illegal"
-      ],
-      "settings": {
-        "foreground": "{{ red }}"
-      }
-    },
-    {
-      "name": "Deprecated",
-      "scope": [
-        "invalid.deprecated"
-      ],
-      "settings": {
-        "foreground": "{{ orange }}",
-        "fontStyle": "strikethrough"
-      }
-    },
-    {
-      "name": "Headings",
-      "scope": [
-        "markup.heading",
-        "entity.name.section",
-        "markup.heading punctuation.definition.heading"
-      ],
-      "settings": {
-        "foreground": "{{ blue }}",
-        "fontStyle": "bold"
-      }
-    },
-    {
-      "name": "Bold",
-      "scope": [
-        "markup.bold"
-      ],
-      "settings": {
-        "fontStyle": "bold"
-      }
-    },
-    {
-      "name": "Italic",
-      "scope": [
-        "markup.italic"
-      ],
-      "settings": {
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Strikethrough",
-      "scope": [
-        "markup.strikethrough"
-      ],
-      "settings": {
-        "fontStyle": "strikethrough"
-      }
-    },
-    {
-      "name": "Links",
-      "scope": [
-        "markup.underline.link",
-        "string.other.link",
-        "constant.other.reference.link"
-      ],
-      "settings": {
-        "foreground": "{{ accent }}",
-        "fontStyle": "underline"
-      }
-    },
-    {
-      "name": "Quotes",
-      "scope": [
-        "markup.quote"
-      ],
-      "settings": {
-        "foreground": "{{ muted }}",
-        "fontStyle": "italic"
-      }
-    },
-    {
-      "name": "Lists",
-      "scope": [
-        "markup.list punctuation.definition.list.begin",
-        "beginning.punctuation.definition.list"
-      ],
-      "settings": {
-        "foreground": "{{ orange }}"
-      }
-    },
-    {
-      "name": "Inserted",
-      "scope": [
-        "markup.inserted",
-        "meta.diff.header.to-file",
-        "punctuation.definition.inserted"
-      ],
-      "settings": {
-        "foreground": "{{ green }}"
-      }
-    },
-    {
-      "name": "Deleted",
-      "scope": [
-        "markup.deleted",
-        "meta.diff.header.from-file",
-        "punctuation.definition.deleted"
-      ],
-      "settings": {
-        "foreground": "{{ red }}"
-      }
-    },
-    {
-      "name": "Changed",
-      "scope": [
-        "markup.changed",
-        "punctuation.definition.changed"
-      ],
-      "settings": {
-        "foreground": "{{ blue }}"
-      }
-    },
-    {
-      "name": "Diff ranges",
-      "scope": [
-        "meta.diff.range",
-        "meta.diff.header"
-      ],
-      "settings": {
-        "foreground": "{{ magenta }}"
-      }
-    },
-    {
-      "name": "JSON keys",
-      "scope": [
-        "support.type.property-name.json",
-        "meta.mapping.key string.quoted"
-      ],
-      "settings": {
-        "foreground": "{{ cyan }}"
-      }
-    }
+    { "scope": "comment, punctuation.definition.comment, string.comment",
+      "settings": { "foreground": "{{ muted }}", "fontStyle": "italic" } },
+    { "scope": "comment keyword.codetag, comment storage.type, comment entity.name.type, comment.block.documentation keyword, comment.block.documentation storage",
+      "settings": { "foreground": "{{ dark_foreground }}", "fontStyle": "italic" } },
+    { "scope": "keyword, keyword.control, storage, storage.type, storage.modifier, keyword.other.using, keyword.other.import, keyword.operator.new, keyword.operator.expression, keyword.operator.logical.python",
+      "settings": { "foreground": "{{ magenta }}" } },
+    { "scope": "keyword.operator, punctuation.accessor, punctuation.separator.key-value",
+      "settings": { "foreground": "{{ cyan }}" } },
+    { "scope": "punctuation, meta.brace, punctuation.definition.tag, punctuation.section.embedded",
+      "settings": { "foreground": "{{ light_foreground }}" } },
+    { "scope": "entity.name.function, meta.function-call entity.name.function, support.function, meta.method-call, entity.name.method, variable.function, support.function.builtin",
+      "settings": { "foreground": "{{ blue }}" } },
+    { "scope": "entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, entity.name.interface, entity.other.inherited-class, support.type, support.class, storage.type.primitive, storage.type.built-in, entity.name.namespace, entity.name.module, entity.name.type.module",
+      "settings": { "foreground": "{{ yellow }}" } },
+    { "scope": "string, string.quoted, string.template, punctuation.definition.string, markup.inline.raw, markup.fenced_code",
+      "settings": { "foreground": "{{ green }}" } },
+    { "scope": "constant.character.escape, string.regexp, constant.other.placeholder, constant.character.format.placeholder",
+      "settings": { "foreground": "{{ cyan }}" } },
+    { "scope": "constant, constant.numeric, constant.language, constant.character, variable.other.constant, variable.other.enummember, support.constant, keyword.other.unit",
+      "settings": { "foreground": "{{ orange }}" } },
+    { "scope": "variable, variable.other, variable.other.readwrite, meta.definition.variable",
+      "settings": { "foreground": "{{ foreground }}" } },
+    { "scope": "variable.language, variable.language.this, variable.language.self, variable.language.super",
+      "settings": { "foreground": "{{ red }}", "fontStyle": "italic" } },
+    { "scope": "variable.parameter, meta.function.parameters variable, entity.name.variable.parameter",
+      "settings": { "foreground": "{{ light_foreground }}", "fontStyle": "italic" } },
+    { "scope": "variable.other.property, variable.other.object.property, support.variable.property, meta.object-literal.key, entity.name.tag.yaml, support.type.property-name, entity.other.attribute-name.css, support.type.property-name.css",
+      "settings": { "foreground": "{{ cyan }}" } },
+    { "scope": "meta.decorator, entity.name.function.decorator, punctuation.decorator, entity.name.function.macro, support.function.macro, entity.name.function.preprocessor, meta.preprocessor",
+      "settings": { "foreground": "{{ orange }}" } },
+    { "scope": "entity.name.tag, meta.tag.sgml, markup.deleted.git_gutter",
+      "settings": { "foreground": "{{ red }}" } },
+    { "scope": "entity.other.attribute-name, entity.other.attribute-name.html",
+      "settings": { "foreground": "{{ yellow }}", "fontStyle": "italic" } },
+    { "scope": "entity.other.attribute-name.class.css, entity.other.attribute-name.id.css, entity.name.tag.css, entity.other.attribute-name.pseudo-class.css",
+      "settings": { "foreground": "{{ yellow }}" } },
+    { "scope": "variable.other.normal.shell, variable.other.special.shell, punctuation.definition.variable.shell",
+      "settings": { "foreground": "{{ cyan }}" } },
+    { "scope": "invalid, invalid.illegal",
+      "settings": { "foreground": "{{ red }}" } },
+    { "scope": "invalid.deprecated",
+      "settings": { "foreground": "{{ orange }}", "fontStyle": "strikethrough" } },
+    { "scope": "markup.heading, entity.name.section, markup.heading punctuation.definition.heading",
+      "settings": { "foreground": "{{ blue }}", "fontStyle": "bold" } },
+    { "scope": "markup.bold",
+      "settings": { "fontStyle": "bold" } },
+    { "scope": "markup.italic",
+      "settings": { "fontStyle": "italic" } },
+    { "scope": "markup.strikethrough",
+      "settings": { "fontStyle": "strikethrough" } },
+    { "scope": "markup.underline.link, string.other.link, constant.other.reference.link",
+      "settings": { "foreground": "{{ accent }}", "fontStyle": "underline" } },
+    { "scope": "markup.quote",
+      "settings": { "foreground": "{{ muted }}", "fontStyle": "italic" } },
+    { "scope": "markup.list punctuation.definition.list.begin, beginning.punctuation.definition.list",
+      "settings": { "foreground": "{{ orange }}" } },
+    { "scope": "markup.inserted, meta.diff.header.to-file, punctuation.definition.inserted",
+      "settings": { "foreground": "{{ green }}" } },
+    { "scope": "markup.deleted, meta.diff.header.from-file, punctuation.definition.deleted",
+      "settings": { "foreground": "{{ red }}" } },
+    { "scope": "markup.changed, punctuation.definition.changed",
+      "settings": { "foreground": "{{ blue }}" } },
+    { "scope": "meta.diff.range, meta.diff.header",
+      "settings": { "foreground": "{{ magenta }}" } },
+    { "scope": "support.type.property-name.json, meta.mapping.key string.quoted",
+      "settings": { "foreground": "{{ cyan }}" } }
   ],
   "semanticTokenColors": {
     "keyword": "{{ magenta }}",
@@ -795,20 +460,9 @@
     "operator": "{{ cyan }}",
     "property": "{{ cyan }}",
     "variable": "{{ foreground }}",
-    "selfKeyword": {
-      "foreground": "{{ red }}",
-      "fontStyle": "italic"
-    },
-    "parameter": {
-      "foreground": "{{ light_foreground }}",
-      "fontStyle": "italic"
-    },
-    "comment": {
-      "foreground": "{{ muted }}",
-      "fontStyle": "italic"
-    },
-    "*.deprecated": {
-      "fontStyle": "strikethrough"
-    }
+    "selfKeyword": { "foreground": "{{ red }}", "fontStyle": "italic" },
+    "parameter": { "foreground": "{{ light_foreground }}", "fontStyle": "italic" },
+    "comment": { "foreground": "{{ muted }}", "fontStyle": "italic" },
+    "*.deprecated": { "fontStyle": "strikethrough" }
   }
 }

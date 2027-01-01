@@ -1,0 +1,7 @@
+#!/bin/bash
+# Claude Code: a theme to choose in its /theme. An open one follows the file.
+set -euo pipefail
+
+dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+[[ -n ${1:-} && -d $dir ]] || exit 0
+cmp -s -- "$1/claude.json" "$dir/themes/nova.json" || nova-home put "$dir/themes/nova.json" <"$1/claude.json"

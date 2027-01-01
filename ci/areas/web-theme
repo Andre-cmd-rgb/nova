@@ -1,7 +1,10 @@
-# Nova's look in browsers and editors: Firefox, Chrome, VS Code, T3 Code, Claude Code.
-theme/templates/chromium.theme.tpl
+# Nova's look in browsers and editors: Firefox, Chrome, VS Code, Zed, T3 Code, Claude Code.
+ci/areas/web-theme
 theme/templates/vscode-theme.json.tpl
 theme/templates/claude.json.tpl
 theme/templates/t3code.json.tpl
+theme/templates/zed.json.tpl
+theme/templates/firefox*
+theme/apps/web/*
 data/browser/*
 tests/unit/browser/*

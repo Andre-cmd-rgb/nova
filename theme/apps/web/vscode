@@ -1,0 +1,86 @@
+#!/bin/bash
+# VS Code and its kin: an extension with the theme, as Nova Dark and Nova
+# Light, which an open window reads again when it changes. It makes the two the
+# default, so the person's settings.json is never touched and theirs wins. It
+# is there only while Nova's session runs (nova-web.service).
+set -euo pipefail
+
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+name=nova.nova-theme-1.0.0
+new=$(mktemp)
+trap 'rm -f -- "$new"' EXIT
+
+# <file> becomes standard input, all at once. Fails where it was so already.
+put() { # file
+  cat >"$new"
+  ! cmp -s -- "$new" "$1" || return 1
+  cp -- "$new" "$1.nova" && mv -f -- "$1.nova" "$1"
+}
+
+# extensions.json is one line that VS Code writes again and again, so nova-home
+# could not take Nova's entry out of it later: it goes in and out by jq.
+list() { # extensions.json jq-filter
+  local list
+  [[ -s $1 ]] || return 0
+  list=$(jq -c --arg path "${1%/*}/$name" --arg name "$name" \
+    'map(select(.identifier.id != "nova.nova-theme")) '"$2" "$1") || return 0 # does not parse: left alone
+  put "$1" <<<"$list" || touch -c -- "$1"
+}
+
+dress() { # extensions folder, settings files...
+  local extensions=$1 ours defaults=true package
+  shift
+  ours=$extensions/$name
+  [[ -d $ours ]] || nova-home adopt "$ours"
+  mkdir -p -- "$ours"
+  put "$ours/theme.json" <"$theme/vscode-theme.json" || true
+  # Following light and dark would win over a theme named in the settings.
+  ! grep -qsE '^[^/]*"workbench\.colorTheme"' "$@" || defaults=false
+  package=$(jq --argjson defaults "$defaults" 'if $defaults then . else del(.contributes.configurationDefaults) end' <<'JSON'
+{
+  "name": "nova-theme",
+  "displayName": "Nova",
+  "description": "The colours of the Nova desktop",
+  "publisher": "nova",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.70.0" },
+  "categories": ["Themes"],
+  "contributes": {
+    "themes": [
+      { "label": "Nova Dark", "uiTheme": "vs-dark", "path": "./theme.json", "_watch": true },
+      { "label": "Nova Light", "uiTheme": "vs", "path": "./theme.json", "_watch": true }
+    ],
+    "configurationDefaults": {
+      "window.autoDetectColorScheme": true,
+      "workbench.preferredDarkColorTheme": "Nova Dark",
+      "workbench.preferredLightColorTheme": "Nova Light"
+    }
+  }
+}
+JSON
+  )
+  # VS Code reads package.json again only when extensions.json is newer.
+  if put "$ours/package.json" <<<"$package" || ! grep -qsF "$name" "$extensions/extensions.json"; then
+    list "$extensions/extensions.json" '+ [{identifier: {id: "nova.nova-theme"}, version: "1.0.0",
+      location: {"$mid": 1, path: $path, scheme: "file"}, relativeLocation: $name}]'
+  fi
+}
+
+theme=${1:-}
+[[ -z $theme || ${XDG_CURRENT_DESKTOP:-} == Nova* ]] || exit 0
+while IFS='|' read -r folder first second; do
+  extensions=$HOME/$folder/extensions
+  [[ -d $extensions && -O $extensions ]] || continue
+  if [[ -n $theme ]]; then
+    dress "$extensions" "$config/$first/User/settings.json" "$config/$second/User/settings.json"
+  elif [[ -d $extensions/$name ]]; then
+    list "$extensions/extensions.json" ''
+    rm -rf -- "${extensions:?}/$name"
+  fi
+done <<'EOF'
+.vscode|Code|Code
+.vscode-insiders|Code - Insiders|Code - Insiders
+.vscode-oss|VSCodium|Code - OSS
+.cursor|Cursor|Cursor
+.windsurf|Windsurf|Windsurf
+EOF
