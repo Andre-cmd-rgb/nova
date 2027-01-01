@@ -91,21 +91,23 @@ Column {
       detail: "On battery"
       ScreenOff { id: dark; key: "screenOffOnBattery"; side: "battery" }
     }
-  }
-
-  // It counts from the dark screen, which never comes where that is off.
-  Section {
-    title: "WHEN LOCKED ON BATTERY, SLEEP AFTER"
-    visible: root.battery && dark.seconds > 0
-    ButtonGroup {
-      readonly property int seconds: IdleTimes.seconds(root.info.sleepOnBattery, "sleepOnBattery")
-      options: IdleTimes.choices([5, 15, 30, 60], seconds)
-      value: IdleTimes.chosen(seconds)
-      onChanged: value => root.run(["nova-idle-sleep", value], { sleepOnBattery: value === "never" ? 0 : Number(value) * 60 })
+    // It counts from the dark screen, which never comes where that is off.
+    ListRow {
+      id: sleep
+      visible: root.battery && dark.seconds > 0
+      label: "Sleep after"
+      detail: "On battery"
+      ButtonGroup {
+        readonly property int seconds: IdleTimes.seconds(root.info.sleepOnBattery, "sleepOnBattery")
+        options: IdleTimes.choices([5, 15, 30, 60], seconds)
+        value: IdleTimes.chosen(seconds)
+        onChanged: value => root.run(["nova-idle-sleep", value], { sleepOnBattery: value === "never" ? 0 : Number(value) * 60 })
+      }
     }
     footer: Caption {
       width: parent.width
-      text: "Counted from when the screen turns off. Caffeine, sound, a shared screen, an app at work or a login over the network keeps the computer awake."
+      visible: sleep.visible
+      text: "Sleep is counted from when the screen turns off. Caffeine, sound, a shared screen, an app at work or a login over the network keeps the computer awake."
     }
   }
 }

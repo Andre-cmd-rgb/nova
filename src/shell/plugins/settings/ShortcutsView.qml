@@ -288,6 +288,17 @@ Column {
             Button {
               anchors.verticalCenter: parent.verticalCenter
               visible: row.clash !== null
+              text: "Cancel"
+              bordered: true
+              tabStop: true
+              onClicked: {
+                keysButton.forceActiveFocus()
+                root.clash = null
+              }
+            }
+            Button {
+              anchors.verticalCenter: parent.verticalCenter
+              visible: row.clash !== null
               onVisibleChanged: if (visible) forceActiveFocus()
               text: "Replace"
               bordered: true
@@ -295,17 +306,6 @@ Column {
               onClicked: {
                 keysButton.forceActiveFocus()
                 root.take()
-              }
-            }
-            Button {
-              anchors.verticalCenter: parent.verticalCenter
-              visible: row.clash !== null
-              text: "Cancel"
-              bordered: true
-              tabStop: true
-              onClicked: {
-                keysButton.forceActiveFocus()
-                root.clash = null
               }
             }
 

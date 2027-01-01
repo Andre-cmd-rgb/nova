@@ -119,6 +119,9 @@ server() {
   jq -e '.people != [] and .desktops != []' "$runtime/greeter.json" >/dev/null 2>&1 || text_login "found nobody to log in, or no desktop"
 
   paint "$(jq -r .last "$runtime/greeter.json")" wayland-sessions/nova
+  # The displays as whoever logged in last has them, a line each for greeter-hyprland.lua.
+  jq -r '.last as $last | .people[] | select(.id == $last) | .displays[]? | [.mode, .scale, .transform, .output] | join("\t")' \
+    "$runtime/greeter.json" >"$runtime/displays" || true
 
   while true; do
     since=$SECONDS

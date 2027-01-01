@@ -31,6 +31,8 @@ ControlFace {
   property bool bold: false
   property color ink: Commons.Color.foreground
   property color paper: Commons.Color.background
+  readonly property color quiet: Commons.Color.quieter(ink, _behind, 0.6)
+  property color detailColor: quiet
   property int labelFormat: Text.PlainText
   default property alias control: slot.data
 
@@ -157,7 +159,7 @@ ControlFace {
       textFormat: Text.PlainText
       horizontalAlignment: Text.AlignLeft
       wrapMode: Text.Wrap
-      color: Commons.Color.quieter(row.ink, row._behind, 0.6)
+      color: row.detailColor
       font.family: Style.font.family
       font.pixelSize: Style.font.bodySmall
     }

@@ -238,7 +238,7 @@ def downloads(vm):
     vm.click_on("Downloads")
     vm.key("enter", 1.5)
     for name in FOR_DOWNLOAD:
-        vm.click_on(name.split(".")[0])
+        vm.click_on(name)
         vm.key("enter", 3)
         vm.shot(f"{name} opened")
         vm.key("escape", 0.6)
