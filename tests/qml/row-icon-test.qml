@@ -10,7 +10,7 @@ import "lib"
 // starts there too. An app's row without an icon, or with one that will not
 // draw, shows the app's initial, so that a list of apps lines up; another row
 // shows nothing in its place. Where the row is too narrow its control goes
-// under the words.
+// under the words. A section a search opened is lit.
 ShellRoot {
   id: test
 
@@ -93,6 +93,9 @@ ShellRoot {
     const words = all(narrow, i => i.text === narrow.label && i.font !== undefined)[0]
     const wordsEnd = words.mapToItem(narrow, 0, words.height).y, top = control.mapToItem(narrow, 0, 0).y
     same([narrow._under, top > wordsEnd, narrow.height > top + control.height], [true, true, true], "a control too wide for the row goes under its words")
+    const fills = [group, apps].map(section => Array.from(section.children).find(child => child.fillState !== undefined))
+    apps.found = true
+    same(fills.map(face => face.fillState), ["normal", "selected"], "a section a search opened is lit, and only that one")
     console.log("DONE")
     Qt.quit()
   }

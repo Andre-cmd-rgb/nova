@@ -8,8 +8,8 @@ import qs.Commons as Commons
 // The shell's look but for its colours: type, spacing, corners, the states of
 // a control, and motion. Everything in the shell takes them from here.
 //
-// The size of text is shell.toml's [font] base-size (`nova display text
-// size`), and all the rest grows with it. The corners, the gap to the
+// The font is shell.toml's [font] family, and the size of text its base-size
+// (`nova display text size`): all the rest grows with it. The corners, the gap to the
 // screen's edge, and whether things move at all are Hyprland's.
 QtObject {
   id: style
@@ -65,8 +65,9 @@ QtObject {
   function _type(px) { return Math.max(1, Math.round(px * fontScale)) }
 
   readonly property QtObject font: QtObject {
-    // The fontconfig alias that `nova font set` points at the chosen font.
-    readonly property string family: "monospace"
+    // `nova font set` writes it there; fontconfig, which everything else asks
+    // for "monospace", is read only once, at the start.
+    readonly property string family: Commons.Color.shellValues["font.family"] || "monospace"
     readonly property string menuFamily: family
     readonly property int baseSize: style.fontBaseSize
 

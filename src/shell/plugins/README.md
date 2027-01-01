@@ -153,7 +153,7 @@ Paths are under `plugins/`. A linked name has a README of its own.
 | Media | `nova.media` | service `services/media/Service.qml`, widget `services/media/BarWidget.qml` | the MPRIS players, and what plays |
 | Night Light | `nova.nightlight` | service `services/nightlight/Service.qml` | hyprsunset's colour temperature, and its schedule; its section is `settings/NightLightView.qml` |
 | Network sign-in | `nova.network-portal` | service `services/network/Service.qml` | a notification when a network asks to sign in |
-| Settings | `nova.settings` | panel `settings/Panel.qml` | Settings' window, and its search (below) |
+| [Settings](settings/README.md) | `nova.settings` | panel `settings/Panel.qml` | Settings' window, and its search (below) |
 | Welcome | `nova.welcome` | panel `settings/Welcome.qml` | what a new account sees first (below) |
 | App Center | `nova.store` | panel `store/Panel.qml` | the App Center's window (`nova apps store`) |
 

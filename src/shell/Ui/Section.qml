@@ -8,13 +8,14 @@ import qs.Commons as Commons
 // one before has none, nor one that is lit. One without a row (a group of
 // buttons, a chart) is bare, its pieces in the column the titles stand in.
 // <footer> goes under the group: a note on all of it, a button that adds to
-// it.
+// it. <found> lights the whole group, as a search opened it.
 Column {
   id: section
 
   property alias title: header.text
   default property alias content: rows.data
   property alias footer: under.data
+  property bool found: false
 
   readonly property bool framed: rows.held > 0
   readonly property real textInset: Style.normalBorderWidth + Style.spacing.rowPaddingX
@@ -32,8 +33,8 @@ Column {
     id: group
     width: parent.width
     height: rows.height + 2 * Style.normalBorderWidth
-    fillState: section.framed ? "normal" : ""
-    edgeState: fillState
+    fillState: section.found ? "selected" : section.framed ? "normal" : ""
+    edgeState: section.framed ? "normal" : ""
 
     Column {
       id: rows

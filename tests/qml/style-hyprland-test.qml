@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import "lib"
 
 // What Style asks Hyprland, hyprctl a stub that answers $HOME/options.json:
@@ -67,6 +68,9 @@ ShellRoot {
       const m = Style.motion
       check("with animations off nothing moves", [m.follow, m.quick, m.enter, m.leave, m.pop, m.fade, Style.smallRadius], [0, 0, 0, 0, 0, 0, 0])
       check("  and what goes round would not spin", m.beat > 0, true)
+      check("with no font chosen it is fontconfig's", Style.font.family, "monospace")
+      Commons.Color.loadShell('[font]\nfamily = "Iosevka Term"\nbase-size = 18\n')
+      check("the font chosen, and its size, are there at once", [Style.font.family, Style.font.menuFamily, Style.font.body], ["Iosevka Term", "Iosevka Term", 18])
       waiter.stays(() => asked() <= 3, "changes that come together are asked for together", () => {
         console.log("DONE")
         Qt.quit()
