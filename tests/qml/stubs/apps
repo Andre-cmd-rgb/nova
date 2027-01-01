@@ -91,7 +91,9 @@ case $name in
     for url; do
       file=$HOME/shots/$(tr -c 'a-z0-9\n' - <<<"${url#*//}").svg
       IFS=/ read -r _ _ _ colour width <<<"$url"
-      picture "$colour" "$width" >"$file"
+      # Whole or not there, as the real one leaves it: a page before may still
+      # be reading it.
+      [[ -s $file ]] || { picture "$colour" "$width" >"$file.$$" && mv -f "$file.$$" "$file"; }
       printf '%s\t%s\n' "$url" "$file"
     done
     ;;
