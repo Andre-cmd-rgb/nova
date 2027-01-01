@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<!-- Nova's icon: a new star over a dark tile, in the colours of the glass. -->
+<defs>
+<linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3050"/><stop offset="1" stop-color="#0d0f1c"/></linearGradient>
+<linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".34"/><stop offset=".5" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient>
+<linearGradient id="line" gradientUnits="userSpaceOnUse" x1="130" y1="130" x2="382" y2="382"><stop offset="0" stop-color="#46d1f2"/><stop offset=".36" stop-color="#91adff"/><stop offset=".7" stop-color="#cba6ff"/><stop offset="1" stop-color="#f48ec0"/></linearGradient>
+<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="256" cy="256" r="210"><stop offset="0" stop-color="#a9a2ff" stop-opacity=".75"/><stop offset=".45" stop-color="#8a86f5" stop-opacity=".25"/><stop offset="1" stop-color="#7a7cf0" stop-opacity="0"/></radialGradient>
+<radialGradient id="core" gradientUnits="userSpaceOnUse" cx="256" cy="256" r="120"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect x="24" y="24" width="464" height="464" rx="108" fill="url(#night)"/>
+<rect x="24" y="24" width="464" height="464" rx="108" fill="url(#glow)"/>
+<path fill="url(#line)" d="M256 74C267 196 316 245 438 256C316 267 267 316 256 438C245 316 196 267 74 256C196 245 245 196 256 74Z"/>
+<path fill="url(#core)" d="M256 74C267 196 316 245 438 256C316 267 267 316 256 438C245 316 196 267 74 256C196 245 245 196 256 74Z"/>
+<rect x="26" y="26" width="460" height="460" rx="106" fill="none" stroke="url(#edge)" stroke-width="4"/>
+</svg>

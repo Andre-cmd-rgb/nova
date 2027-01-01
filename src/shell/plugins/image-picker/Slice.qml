@@ -5,146 +5,122 @@ import qs.Commons
 import qs.Commons as Commons
 import "ImagePickerModel.js" as Model
 
-// One image of the picker's carousel: a slanted slice of it, or, chosen,
-// the whole image open in the middle. A click opens a slice; on the open
-// one, it takes the image.
+// One picture of the picker's carousel: a slanted slice of it, or, in the
+// middle, the whole of it. Everything follows from how far it is from the
+// middle, so that the carousel glides as one. A click opens a slice; on the
+// open one, it takes the picture.
 Item {
   id: slice
 
   required property int index
-  // ImagePicker.qml, whose image this is.
+  // ImagePicker.qml, whose picture this is.
   required property var picker
 
-  readonly property var image: picker.images[index]
-  readonly property string thumbnail: image ? image.thumbnail : ""
-  readonly property bool themeThumbnail: Model.isThemeThumbnail(thumbnail, Commons.Color.stateHome)
-  readonly property bool kept: picker.positions[index] >= 0
-  readonly property bool chosen: kept && index === picker.chosen
-  // How far it is from the chosen one, among the images the filter keeps:
-  // slices more than 16 away are not drawn.
-  readonly property int offset: picker.positions[index] - picker.chosenPosition
-  readonly property bool nearby: kept && Math.abs(offset) <= 16
+  readonly property var image: picker.images[index] ?? null
+  readonly property int position: picker.positions[index] ?? -1
+  readonly property bool chosen: position >= 0 && index === picker.chosen
+  // In slices: 0 in the middle, less to the left. And how open it is for it.
+  readonly property real away: position - picker.at
+  readonly property real open: Math.max(0, 1 - Math.abs(away))
 
-  // A slice loads its thumbnail once it comes near the chosen one, and
-  // keeps it, so that moving through the carousel does not have Qt drop
-  // and decode textures again, until the picker lets them all go.
-  property bool loads: false
-  // Its picture is asked for: loaded, and not let go.
-  readonly property bool shows: !picker.thumbnailsReleased && loads
-  onNearbyChanged: if (nearby) loads = true
-  Component.onCompleted: loads = nearby
+  // What it is made of is there while it is near, and a little longer, so
+  // that going back and forth reads no picture twice.
+  property bool made: false
+  readonly property bool near: position >= 0 && Math.abs(away) <= picker.beside + 1
+  readonly property bool far: position < 0 || Math.abs(away) > picker.beside + 8
+  onNearChanged: if (near) made = true
+  onFarChanged: if (far) made = false
+  Component.onCompleted: made = near
 
-  Connections {
-    target: slice.picker
-    function onThumbnailsReleasedChanged() {
-      if (slice.picker.thumbnailsReleased) slice.loads = slice.nearby
-    }
-  }
+  visible: near
+  x: (picker.room.width - picker.expandedWidth) / 2 + (away <= 0 ? away * picker.pitch
+    : away < 1 ? away * (picker.expandedWidth - picker.lean)
+    : picker.expandedWidth - picker.lean + (away - 1) * picker.pitch)
+  y: (picker.expandedHeight - height) / 2
+  z: -Math.abs(away)
+  width: picker.sliceWidth + (picker.expandedWidth - picker.sliceWidth) * open
+  height: picker.sliceHeight + (picker.expandedHeight - picker.sliceHeight) * open
 
-  visible: nearby
-  x: chosen ? picker.openX
-    : offset < 0 ? picker.openX + offset * picker.pitch
-    : picker.openX + picker.expandedWidth + picker.sliceSpacing + (offset - 1) * picker.pitch
-  width: chosen ? picker.expandedWidth : picker.sliceWidth
-  height: chosen ? picker.expandedHeight : picker.sliceHeight
-  y: chosen ? 0 : (picker.expandedHeight - picker.sliceHeight) / 2
-  z: chosen ? 100 : 50 - Math.min(Math.abs(offset), 40)
-
-  // The slice's corners: a parallelogram leaning by skewOffset.
-  readonly property real lean: Math.abs(picker.skewOffset)
-  readonly property real topLeft: picker.skewOffset >= 0 ? lean : 0
-  readonly property real topRight: picker.skewOffset >= 0 ? width : width - lean
-  readonly property real bottomRight: picker.skewOffset >= 0 ? width - lean : width
-  readonly property real bottomLeft: picker.skewOffset >= 0 ? 0 : lean
-
-  // The two layers below, each a texture the slice's size, are there only
-  // while the slice is drawn: one shut out of the carousel, or the picker
-  // shut, lets them go. `visible` is the slice's as drawn, its parents'
-  // with it.
-  readonly property bool drawn: visible
-
-  // The parallelogram, white, as the mask the image is cut out by.
-  Item {
-    id: outline
+  Loader {
     anchors.fill: parent
-    visible: false
-    layer.enabled: slice.drawn
-
-    Parallelogram { inside: "white" }
-  }
-
-  // The image, cut out, and dimmed unless it is the chosen one.
-  Item {
-    anchors.fill: parent
-    layer.enabled: slice.drawn
-    layer.smooth: true
-    layer.effect: MultiEffect {
-      maskEnabled: true
-      maskSource: outline
-      maskThresholdMin: 0.3
-      maskSpreadAtMin: 0.3
-    }
-
-    // A picture nova-theme could make no thumbnail of is not decoded in
-    // the shell (it may be anything a Pictures app wrote): its name, on a
-    // plain ground.
-    Rectangle {
-      anchors.fill: parent
-      visible: slice.thumbnail === ""
-      color: Util.alpha(slice.picker.ink, 0.08)
-
-      Text {
+    active: slice.made
+    sourceComponent: Item {
+      // The slice's shape, as the mask the picture is cut out by: a texture,
+      // as the picture's, only while it shows.
+      Item {
+        id: outline
         anchors.fill: parent
-        anchors.margins: Style.space(12)
-        visible: slice.chosen
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        textFormat: Text.PlainText
-        text: slice.image ? Model.fileOf(slice.image.path) : ""
-        color: slice.picker.ink
-        font.pixelSize: Style.font.title
-        wrapMode: Text.WrapAnywhere
-        elide: Text.ElideRight
+        visible: false
+        layer.enabled: slice.visible
+
+        Parallelogram { inside: "white" }
+      }
+
+      Item {
+        anchors.fill: parent
+        layer.enabled: slice.visible
+        layer.smooth: true
+        layer.effect: MultiEffect {
+          maskEnabled: true
+          maskSource: outline
+          maskThresholdMin: 0.3
+          maskSpreadAtMin: 0.3
+        }
+
+        // Under a picture being read; and for one that nova-theme could
+        // make no thumbnail of, its name: it is not decoded here, as it may
+        // be anything.
+        Rectangle {
+          anchors.fill: parent
+          color: Commons.Color.popups.background
+
+          Text {
+            anchors.fill: parent
+            anchors.margins: Style.space(12)
+            visible: slice.chosen && !!slice.image && slice.image.thumbnail === ""
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: slice.image ? Model.fileOf(slice.image.path) : ""
+            color: slice.picker.ink
+            font.family: Style.font.family
+            font.pixelSize: Style.font.title
+            wrapMode: Text.WrapAnywhere
+            elide: Text.ElideRight
+          }
+        }
+
+        Image {
+          readonly property string thumbnail: slice.image ? slice.image.thumbnail : ""
+          // Read at the pixels of the open slice, whatever this one shows,
+          // so that gliding reads none again.
+          readonly property size pixels: Qt.size(Math.round(slice.picker.expandedWidth * slice.picker.ratio),
+            Math.round(slice.picker.expandedHeight * slice.picker.ratio))
+
+          anchors.fill: parent
+          // picture-paths: nova-theme's own thumbnail as it is
+          // (Model.isThemeThumbnail); any other from a copy, as the rows and
+          // the folders may name a pipe, or an SVG naming one
+          source: Model.isThemeThumbnail(thumbnail, Commons.Color.stateHome) ? Util.fileUrl(thumbnail)
+            : Pictures.safe(thumbnail, "", { thumb: Math.max(pixels.width, pixels.height) })
+          sourceSize: pixels
+          fillMode: Image.PreserveAspectCrop
+          autoTransform: true
+          asynchronous: Util.loadsAsync(source)
+          retainWhileLoading: true
+        }
+
+        Rectangle {
+          anchors.fill: parent
+          color: Util.alpha(Commons.Color.background, 0.2 * (1 - slice.open))
+        }
+      }
+
+      Parallelogram {
+        edge: slice.chosen ? slice.picker.selectedBorder : slice.picker.unselectedBorder
+        edgeWidth: 1 + (Style.space(3) - 1) * slice.open
       }
     }
-
-    Image {
-      anchors.fill: parent
-      // picture-paths: nova-theme's own thumbnail as it is
-      // (Model.isThemeThumbnail: made through nova-sandboxed, in its state
-      // folder, as Settings › Appearance shows it), so that the background
-      // and theme pickers open with no copy to wait for; any other, or the
-      // picture with none, from a copy drawn no larger than the open slice
-      // on a 2x screen (Commons/Pictures.qml): the rows and the folders come
-      // from whoever asks, and a file there may be a pipe, or an SVG naming
-      // one, which Qt would open and wait on. A 50-megapixel photo is drawn
-      // smaller first.
-      source: slice.themeThumbnail ? (slice.shows ? Util.fileUrl(slice.thumbnail) : "")
-        : Pictures.safe(slice.shows ? slice.thumbnail : "", "",
-          { thumb: 2 * Math.max(slice.picker.expandedWidth, slice.picker.expandedHeight) })
-      // Decoded at the open slice's size, the largest any slice is drawn,
-      // so that moving the choice reloads none: the 1536x864 thumbnails
-      // are made for a 2x screen. It is decoded off the main thread, so
-      // that the picker opens and moves while some thirty pictures decode,
-      // kept in Qt's cache and drawn smooth, as Image does unless told
-      // otherwise.
-      sourceSize: Qt.size(slice.picker.expandedWidth, slice.picker.expandedHeight)
-      fillMode: Image.PreserveAspectCrop
-      // Turned as the camera says, as a picture drawn smaller is.
-      autoTransform: true
-      asynchronous: Util.loadsAsync(source)
-    }
-
-    Rectangle {
-      anchors.fill: parent
-      color: Util.alpha(slice.picker.dimColor, slice.chosen ? 0 : 0.42)
-    }
-  }
-
-  // Its edge, thicker and in the theme's colour when chosen.
-  Parallelogram {
-    edge: slice.chosen ? slice.picker.selectedBorder : slice.picker.unselectedBorder
-    edgeWidth: slice.chosen ? Style.space(3) : 1
   }
 
   MouseArea {
@@ -153,8 +129,7 @@ Item {
     onClicked: slice.chosen ? slice.picker.accept() : slice.picker.choose(slice.index)
   }
 
-  // The slice's shape, over the whole slice: filled <inside>, edged <edge>
-  // <edgeWidth> wide, either clear.
+  // The slice's shape: filled <inside>, edged <edge> <edgeWidth> wide.
   component Parallelogram: Shape {
     id: shape
 
@@ -170,11 +145,11 @@ Item {
       fillColor: shape.inside
       strokeColor: shape.edge
       strokeWidth: shape.edgeWidth
-      startX: slice.topLeft; startY: 0
-      PathLine { x: slice.topRight; y: 0 }
-      PathLine { x: slice.bottomRight; y: slice.height }
-      PathLine { x: slice.bottomLeft; y: slice.height }
-      PathLine { x: slice.topLeft; y: 0 }
+      startX: slice.picker.lean; startY: 0
+      PathLine { x: slice.width; y: 0 }
+      PathLine { x: slice.width - slice.picker.lean; y: slice.height }
+      PathLine { x: 0; y: slice.height }
+      PathLine { x: slice.picker.lean; y: 0 }
     }
   }
 }

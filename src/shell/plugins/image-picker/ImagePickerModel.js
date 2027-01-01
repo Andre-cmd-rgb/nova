@@ -1,10 +1,8 @@
 .import "../../Commons/ThemeThumbnails.js" as ThemeThumbnails
 
-// The image picker's list: the images a request brings, what each is called,
-// and which of them a filter keeps.
+// The picture picker's list: the pictures a request brings, what each is
+// called, which of them a filter keeps, and the colours one gives a theme.
 
-// A path's file name, and that without its extension: "/w/tokyo-night.png"
-// is "tokyo-night.png", named "tokyo-night" and captioned "Tokyo Night".
 function fileOf(path) {
   return String(path || "").split("/").pop()
 }
@@ -13,54 +11,72 @@ function nameOf(path) {
   return fileOf(path).replace(/\.[^.]+$/, "")
 }
 
+// "/w/tokyo-night+folds.jpg" is "Tokyo Night · Folds".
 function captionOf(path) {
-  return nameOf(path).replace(/[-_]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase())
+  return nameOf(path).replace(/\+/g, " · ").replace(/[-_]+/g, " ").replace(/(^|\s)\S/g, letter => letter.toUpperCase())
 }
 
-// The images in <text>, a line each: the image's path and, after a tab, its
-// thumbnail's. A row with no tab (a folder's listing, Nova's own pictures)
-// is shown as itself; one whose thumbnail is empty (nova-theme could not
-// make one) is not decoded here at all, and shows its name. Of images with
-// the same file name, in two folders, the first is kept. Each carries its
-// caption, and its name and caption lower-cased for the filter.
+// The pictures in <text>, a line each: the path and, after a tab each, its
+// thumbnail's and the name of the added folder it is in. One with no
+// thumbnail named is shown as itself; one whose thumbnail is empty
+// (nova-theme could make none) is not decoded at all, and shows its name.
 function parse(text) {
-  const files = new Set()
-  const firstOfItsName = ([path]) => !!path && !files.has(fileOf(path)) && !!files.add(fileOf(path))
-  return String(text || "").split("\n").map(line => line.split("\t")).filter(firstOfItsName).map(([path, thumbnail]) => {
-    const caption = captionOf(path)
-    return { path, thumbnail: thumbnail === undefined ? path : thumbnail, caption, name: nameOf(path).toLowerCase(), words: caption.toLowerCase() }
-  })
+  return merge([], String(text || "").split("\n").map(line => line.split("\t")).filter(([path]) => !!path)
+    .map(([path, thumbnail = path, folder = ""]) => {
+      const caption = captionOf(path)
+      return { path, thumbnail, folder, caption, words: (caption + " " + nameOf(path) + " " + folder).toLowerCase() }
+    }))
 }
 
-// Whether <thumbnail> is one of nova-theme's own, shown as it is
-// (Commons/ThemeThumbnails.js; a tile is not one). Any other path a request
-// names may be anything (a pipe, an SVG naming one), and is shown from a
-// copy.
+// <images>, and those of <more> that are not in them yet.
+function merge(images, more) {
+  const paths = new Set(images.map(image => image.path))
+  return images.concat(more.filter(({ path }) => !paths.has(path) && !!paths.add(path)))
+}
+
+// Whether <thumbnail> is one of nova-theme's own, shown as it is. Any other
+// path may be anything (a pipe, an SVG naming one): a copy is shown.
 function isThemeThumbnail(thumbnail, stateHome) {
   return ThemeThumbnails.isThumbnail(thumbnail, stateHome)
 }
 
-// Whether <filter> keeps <image>: what is typed, lower-cased, found in its
-// name or its caption, so "lake at" finds lake_at_dawn.png. Everything is
-// kept with nothing typed.
-function keeps(image, filter) {
-  const typed = String(filter || "").toLowerCase()
-  return image.name.includes(typed) || image.words.includes(typed)
-}
-
-// Each image's place among those <filter> keeps, -1 for one it drops, all in
-// one pass.
+// Each image's place among those <filter> keeps, -1 for one it drops: "lake
+// at" keeps lake_at_dawn.png, as its name and its caption are looked in.
 function positions(images, filter) {
+  const typed = String(filter || "").toLowerCase()
   let kept = 0
-  return images.map(image => keeps(image, filter) ? kept++ : -1)
-}
-
-// The first image <filter> keeps, -1 if none.
-function firstKept(images, filter) {
-  return images.findIndex(image => keeps(image, filter))
+  return images.map(image => image.words.includes(typed) ? kept++ : -1)
 }
 
 // Where the image at <path> is in <images>; the first for one not there.
 function indexOf(images, path) {
   return Math.max(0, images.findIndex(image => image.path === path))
+}
+
+// A request for backgrounds, rather than for themes, whose pictures are
+// nova-theme's previews.
+function areBackgrounds(images) {
+  return !images.some(image => image.path.includes("/nova/theme-previews/"))
+}
+
+// What a colors.toml has for <key>, "" for nothing.
+function valueOf(toml, key) {
+  const found = new RegExp("^" + key + "\\s*=\\s*\"([^\"]*)\"", "m").exec(String(toml || ""))
+  return found ? found[1] : ""
+}
+
+// How the theme with this colors.toml reads its picture: "auto", "dark" or
+// "light"; "" for a theme with colours of its own. <chosen> is the word
+// `nova-theme adaptive` keeps, over the theme's.
+function adaptiveMode(toml, chosen) {
+  const written = valueOf(toml, "adaptive")
+  const word = written && (String(chosen || "").trim() || written)
+  return word === "daylight" ? valueOf(toml, "mode") : word
+}
+
+// The colours `nova-theme palette` took from a picture, null for none.
+function swatch(toml) {
+  const ground = valueOf(toml, "background")
+  const hues = ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"].map(key => valueOf(toml, key)).filter(Boolean)
+  return ground && hues.length > 0 ? { ground, ink: valueOf(toml, "foreground"), hues } : null
 }

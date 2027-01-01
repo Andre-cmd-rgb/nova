@@ -4,275 +4,160 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 
-// The desktop's background, on every screen (Desktop.qml). A new one comes
-// in over the last through a band that widens from the middle, and a
-// theme's new colours as its background starts to come in. nova-theme says
-// what changed through the background IPC target; at startup, and on
-// refresh, the background is the file $XDG_STATE_HOME/nova/current/background
-// links to.
+// The desktop's background: one picture on every screen, or a screen's own,
+// each shown by its Desktop.qml. nova-theme says what changed through the
+// `background` IPC target; as the shell starts, the picture is the one
+// $XDG_STATE_HOME/nova/current/background links to.
 Item {
   id: background
 
   readonly property string link: Commons.Color.stateHome + "/nova/current/background"
 
-  // The background chosen last, by which choosing it again is told apart,
-  // and the path it is shown by once it is in: the same file, by a path a
-  // theme's next render leaves in place.
-  property string chosen: ""
-  property string chosenFinal: ""
+  // Every screen's picture, but for one with its own: the file, as it was
+  // named and with its links followed; its URL, another at each change, as a
+  // theme's next picture can be a new file by the last one's path; and
+  // whether it is known yet.
+  property string path: ""
+  property string file: ""
+  property url picture: ""
+  property bool known: false
+  property int serial: 0
 
-  // What the screens draw: `shown`, and while a new one comes in,
-  // `outgoing` under the band and `incoming` through it. Once it is in,
-  // `shown` is the new one, and the band's two images are let go when every
-  // screen has drawn it (`settling` until then).
-  property string shown: ""
-  // The shown image's source, new at each change, as a theme's background
-  // can be a new file by the path of the last one, to be read again.
-  property url shownSource: ""
-  property string outgoing: ""
-  property string incoming: ""
-  property bool settling: false
-  property real progress: 1
-  // Each screen's desktop.
+  // For the change being made: what the last picture is read from, where
+  // its own file went with its theme, and whether the picture comes at once,
+  // for one that could not be read.
+  property url last: ""
+  property bool quiet: false
+
+  // Each screen's own picture, by the screen's key; kept in `kept`.
+  property var own: ({})
+
   readonly property alias desktops: screens
 
-  // Each change has a number, and comes in once, started by the first
-  // screen to have the new image ready.
-  property int serial: 0
-  property int revealed: -1
-
-  // A theme's colours and shell settings, held until its background starts
-  // to come in.
-  property bool themeWaiting: false
-  property string waitingColors: ""
-  property string waitingShell: ""
-
-  // The picture shown that could not be read, looked for again once.
-  property string lostFor: ""
-
-  function readLink() {
-    if (!linkReader.running) linkReader.running = true
+  // A monitor is the same one on another port.
+  function keyOf(screen) {
+    return screen.serialNumber ? screen.model + " " + screen.serialNumber : screen.name
   }
 
-  // <path> brought in over <from>, or over what is shown, then shown by
-  // <final>. Choosing again what was chosen last does nothing, unless
-  // <force>. With <instant>, or with nothing shown yet, it is shown at once.
-  function bring(from, path, final, instant, force) {
-    const clean = value => String(value || "").trim()
-    const next = clean(path)
-    if (!next || (!force && next === chosen)) return
-    chosen = next
-    chosenFinal = final ? clean(final) : next
+  function pictureOf(screen) {
+    const mine = own[keyOf(screen)]
+    return mine ? Util.fileUrl(mine) : picture
+  }
+
+  // <path> on <screen> alone; "" for the same as the others again.
+  function setOwn(screen, path) {
+    const next = Object.assign({}, own)
+    if (path) next[keyOf(screen)] = path
+    else delete next[keyOf(screen)]
+    keep(next)
+  }
+
+  function keep(next) {
+    own = next
+    kept.setText(JSON.stringify(next, null, 2) + "\n")
+  }
+
+  function bring(next, options) {
+    const named = String(next || "").trim()
+    if (!named) return
+    quiet = !!options.quiet
+    last = options.from ? Util.fileUrl(options.from) : ""
     serial++
-    revealed = -1
-    reveal.stop()
-    settling = false
-
-    if (instant || !shown) {
-      outgoing = ""
-      incoming = ""
-      show(chosenFinal)
-      progress = 1
-      return
-    }
-    outgoing = clean(from) || shown
-    incoming = next
-    progress = 0
+    path = named
+    file = options.file || named
+    picture = Util.fileUrl(named) + "?v=" + serial
+    known = true
+    last = ""
+    quiet = false
   }
 
-  function show(path) {
-    shown = path
-    shownSource = path ? Util.fileUrl(path) + "?v=" + serial : ""
+  // A picture that cannot be read, on <desktop>: a screen's own gives way to
+  // the others'; the others' to what the link names, or the first that
+  // nova-theme offers, looked for once.
+  property string lostFor: ""
+  function lost(desktop) {
+    if (own[keyOf(desktop.modelData)]) return setOwn(desktop.modelData, "")
+    if (finder.running || lostFor === path) return
+    lostFor = path
+    finder.running = true
   }
 
-  // The band's images go once every screen has drawn the new one under
-  // them, so that none is bare while it loads.
-  function settle() {
-    if (!settling) return
-    for (var i = 0; i < screens.instances.length; i++) {
-      if (!screens.instances[i].showing) return
-    }
-    incoming = ""
-    outgoing = ""
-    settling = false
+  // One just chosen that is no picture: what is shown stays, and choosing it
+  // again tries again.
+  function refused() {
+    file = ""
   }
 
-  // A background that cannot be read does not come in: what is shown
-  // stays, and choosing it again tries again.
-  function giveUp() {
-    if (!incoming || settling) return
-    reveal.stop()
-    chosen = ""
-    incoming = ""
-    outgoing = ""
-    progress = 1
-    takeTheme()
-  }
-
-  // The old picture under a change could not be read (deleted meanwhile):
-  // the new one is shown at once, with nothing to come in over.
-  function revealAtOnce() {
-    if (!incoming || progress >= 1) return
-    reveal.stop()
-    revealed = serial
-    takeTheme()
-    progress = 1
-    show(chosenFinal || incoming)
-    settling = true
-    settle()
-  }
-
-  // The picture shown, by <source>, could not be read again (a copy pruned,
-  // a cache emptied): what the link names if it can be read, else Nova's for
-  // the theme (the first `nova-theme bg list` offers), shown at once. If
-  // that one cannot be read either, or there is none, nothing is shown
-  // until the next change.
-  function lost(source) {
-    if (incoming || recovering.running || String(source) !== String(shownSource)) return
-    if (lostFor === shown) {
-      show("")
-      return
-    }
-    lostFor = shown
-    recovering.running = true
-  }
-
-  function found() {
-    lostFor = ""
-  }
-
-  function bringWithTheme(from, path, final, colorsB64, shellB64) {
-    bring(from, path, final, false, true)
-    waitingColors = Util.decodeBase64(colorsB64)
-    waitingShell = Util.decodeBase64(shellB64)
-    themeWaiting = true
-    themeFallback.restart()
-    if (!incoming || progress >= 1) takeTheme()
-  }
-
-  // Commons.Color.loadShell brings Style along: the type scale changes with
-  // the colours.
-  function takeTheme() {
-    if (!themeWaiting) return
-    themeFallback.stop()
-    Commons.Color.loadColors(waitingColors)
-    Commons.Color.loadShell(waitingShell)
-    Style.scheduleRefresh()
-    themeWaiting = false
-    waitingColors = ""
-    waitingShell = ""
-  }
-
-  // From the screen that has the new image ready first.
-  function startReveal(desktop) {
-    if (!incoming) return
-    desktop.bandDrawn = true
-    if (revealed === serial) return
-    revealed = serial
-    takeTheme()
-    reveal.restart()
-  }
-
-  // A double-click on the desktop: the theme picker for the right button,
-  // the background picker for the left. Either may change the link.
+  // A double-click on the desktop.
   function pick(theme) {
-    var picker = theme ? themePicker : backgroundPicker
-    if (!picker.running) picker.running = true
-  }
-
-  Process {
-    id: backgroundPicker
-    command: ["nova-theme", "bg", "pick"]
-    onExited: background.readLink()
-  }
-
-  Process {
-    id: themePicker
-    command: ["nova-theme", "pick"]
-    onExited: background.readLink()
+    Quickshell.execDetached(theme ? ["nova-theme", "pick"] : ["nova-theme", "bg", "pick"])
   }
 
   Process {
     id: linkReader
+    running: true
     command: ["readlink", "-f", background.link]
     stdout: StdioCollector {
-      onStreamFinished: background.bring("", text.trim(), "", false, false)
+      onStreamFinished: {
+        const file = text.trim()
+        if (file !== background.file) background.bring(file, {})
+        background.known = true
+      }
     }
   }
 
   Process {
-    id: recovering
-    // The link's picture, or the first nova-theme offers: Nova's for the theme.
+    id: finder
     command: ["sh", "-c", "readlink -e -- \"$1\" || nova-theme bg list | head -n 1", "sh", background.link]
     stdout: StdioCollector {
-      onStreamFinished: {
-        const path = text.trim()
-        if (background.incoming) return
-        if (path) background.bring("", path, path, true, true)
-        else background.show("")
-      }
+      onStreamFinished: background.bring(text, { quiet: true })
     }
+  }
+
+  FileView {
+    id: kept
+    path: Commons.Color.stateHome + "/nova/screen-backgrounds.json"
+    atomicWrites: true
+    blockLoading: true
+    printErrors: false
   }
 
   IpcHandler {
     target: "background"
 
-    function refresh(): void {
-      background.readLink()
-    }
-
+    // Chosen for every screen.
     function set(path: string): void {
-      background.bring("", path, path, false, false)
+      if (Object.keys(background.own).length > 0) background.keep({})
+      if (path !== background.file) background.bring(path, {})
     }
 
-    // The same picture drawn anew (Nova's wallpaper at the screens' size,
-    // or as installed again): shown at once, with no band to bring it in.
-    function swap(path: string): void {
-      background.bring("", path, path, true, false)
-    }
-
+    // A theme's colours at once, as the windows take them, and its picture.
+    // <finalPath> names <path> by way of the theme in use, and stays when
+    // the theme is made again.
     function themeTransition(fromPath: string, path: string, finalPath: string, colorsB64: string, shellB64: string): void {
-      background.bringWithTheme(fromPath, path, finalPath, colorsB64, shellB64)
+      Commons.Color.loadColors(Util.decodeBase64(colorsB64))
+      Commons.Color.loadShell(Util.decodeBase64(shellB64))
+      Style.scheduleRefresh()
+      if (path !== background.file) background.bring(finalPath || path, { file: path, from: fromPath })
     }
   }
 
-  // A while after each new background (the first as the shell starts: at
-  // login, after an update's restart), nova-theme makes what Settings and
-  // the background picker would wait for as they open: the thumbnails of a
-  // picture just added, of Nova's wallpapers after an update
-  // (Commons/Backgrounds.qml, which keeps the list for Settings).
-  onChosenChanged: aheadOfPickers.restart()
+  // What Settings and the picker would wait for as they open (a new
+  // picture's thumbnail, Nova's after an update) is made a while after.
+  onPathChanged: aheadOfPickers.restart()
   Timer {
     id: aheadOfPickers
     interval: 10000
     onTriggered: Commons.Backgrounds.read()
   }
 
-  // The theme's colours come in even if no screen gets to start the reveal.
-  Timer {
-    id: themeFallback
-    interval: 300
-    onTriggered: background.takeTheme()
-  }
-
-  NumberAnimation {
-    id: reveal
-    target: background
-    property: "progress"
-    from: 0
-    to: 1
-    duration: Style.motion.fade
-    easing.type: Easing.InOutCubic
-    onFinished: {
-      background.progress = 1
-      if (!background.incoming) return
-      background.show(background.chosenFinal || background.incoming)
-      background.settling = true
-      background.settle()
+  Component.onCompleted: {
+    try {
+      own = JSON.parse(kept.text() || "{}") || {}
+    } catch (e) {
+      own = {}
     }
   }
-
-  Component.onCompleted: readLink()
 
   Variants {
     id: screens

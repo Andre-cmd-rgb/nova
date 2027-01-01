@@ -1,7 +1,5 @@
-# What every cursor of Nova's is drawn with, read by theme/cursor/build. The
-# sources in theme/cursor/src are drawn on a grid of 24 units, a unit being a
-# pixel at the size of 24; these are in the same units. Change one here and
-# every cursor follows.
+# What every cursor of Nova's is drawn with, read by theme/cursor/build, in the
+# sources' units: a pixel at the size of 24.
 
 # The body: a deep charcoal, on everything from a white page to a black
 # terminal, with a white edge round it and a soft shadow under it.
@@ -9,8 +7,7 @@ INK='#141820'
 EDGE_COLOR='#ffffff'
 # The white edge, outside every shape.
 EDGE=1.25
-# The corners of every filled shape, rounded by this much (the lines' ends and
-# joins are round too).
+# The corners of every filled shape.
 RADIUS=0.5
 # Arrows, the I-beam, the crosshair, rings: one weight.
 LINE=2
@@ -23,9 +20,8 @@ SHADOW_BLUR=0.85
 SHADOW_Y=0.85
 SHADOW_OPACITY=0.36
 
-# The colour of the spinner and of the badges (copy, link, help, menu), with
-# white marks on it. A clear blue, legible on the charcoal of the spinner's
-# track (4.4:1) and under white marks (4.1:1).
+# The spinner and the badges (copy, link, help, menu): a blue that stands out on
+# the spinner's charcoal track (4.4:1) and under white marks (4.1:1).
 ACCENT='#3478f6'
 
 # The badges' circle: its radius (it grows by RADIUS, as every filled shape
@@ -34,15 +30,7 @@ BADGE_R=3.75
 BADGE_X=17.25
 BADGE_Y=17.25
 
-# XCursor's sizes, each drawn from the SVG at that size: 24 is a display at 1x;
-# 48 at 2x, and what 1.6x asks for from apps that load cursors themselves
-# (24 times the scale rounded up); 72 and 96 at 3x and 4x. The sizes in
-# between serve apps that ask for 24 times a fractional scale: XCursor gives
-# the nearest. Hyprland draws its own from the SVGs, at any size.
-# X11 apps are told 24 twice: XCURSOR_SIZE in the session's environment
-# (env.lua), which libXcursor and xcb-cursor read before anything else, and
-# Gtk/CursorThemeSize in the XSETTINGS (nova-hyprland-x11-scale). Under
-# Nova's XWayland, drawn at 2, only an app that multiplies that by the
-# scale itself asks for 48; one that takes XCURSOR_SIZE as it is asks for
-# 24, at any scale.
+# XCursor's sizes, each drawn from the SVG at that size: 24 is a display at 1x,
+# 48 one at 2x (and at 1.6x, for apps that round the scale up), 72 and 96 at 3x
+# and 4x; those between serve apps that ask for 24 times a fractional scale.
 XCURSOR_SIZES='24 32 40 48 64 72 96'

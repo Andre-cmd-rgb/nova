@@ -1,379 +1,384 @@
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
+import qs.Ui
 import "ImagePickerModel.js" as Model
 
-// The image picker: the images side by side as slanted slices (Slice.qml),
-// the chosen one open in the middle, for nova-theme's backgrounds and
-// themes or any folder of pictures. A request comes through the shell's
-// image-picker IPC target or a summon: the images as rows (a path and its
-// thumbnail's) or the folders to list, the image to start on, and two
-// files. The choice is written to the answer file, then the done file is
-// made, which is what the one asking waits for; a request dismissed or
-// replaced gets its done file alone.
+// The picture picker: nova-theme's backgrounds or themes side by side as
+// slanted slices (Slice.qml), the chosen one open in the middle and, on a
+// card under it, its name and what can be done. A request comes through the
+// shell's image-picker IPC target or a summon; the choice is written to its
+// answer file, then its done file is made, which is what the one asking
+// waits for. One dismissed or replaced gets its done file alone.
 Item {
   id: selector
 
+  // The shell, as it hands itself to an overlay (services/Panels.qml).
+  property var shell: null
+
   // ---------------------------------------------------------------- the request
 
-  // Where its images come from, which to start on, where the answer goes.
-  // A request with no done file has no one waiting on it.
-  property string dirs: Commons.Color.stateHome + "/nova/current/theme/backgrounds"
   property string startOn: ""
   property string answerFile: ""
   property string doneFile: ""
   property bool waiting: false
-  property bool showLabels: false
-  property bool filterable: false
-  // One more at every request: what arrives for an older one (a folder's
-  // listing, rows parsed a turn later, an answer written) is let go.
+  // One more at each request: what comes for an older one is let go.
   property int serial: 0
 
-  // The images, the rows they were parsed from, the one chosen, the filter.
+  property bool opened: false
+  // Out of sight while the file picker asks for a folder.
+  property bool away: false
+
   property var images: []
-  property string parsedRows: ""
-  property bool loaded: false
   property int chosen: 0
   property string query: ""
   readonly property var positions: Model.positions(images, query)
-  readonly property int chosenPosition: positions[chosen] >= 0 ? positions[chosen] : 0
+  // The chosen picture, null when the filter keeps none.
+  readonly property var picture: positions[chosen] >= 0 ? images[chosen] : null
+  readonly property bool backgrounds: Model.areBackgrounds(images)
 
-  // Open, and laid out: the slices show once the images are in and placed.
-  property bool opened: false
-  property bool settled: false
-  onOpenedChanged: if (!opened) settled = false
+  // The place the carousel stands at: it glides from picture to picture, and
+  // jumps where the way is long.
+  property real at: Math.max(0, positions[chosen] ?? 0)
+  property bool gliding: false
+  Behavior on at {
+    enabled: selector.gliding
+    NumberAnimation { duration: Style.motion.pop; easing.type: Easing.OutCubic }
+  }
 
-  // The picker stays loaded, so that it opens at once, and with it every
-  // slice's decoded thumbnail and texture: some 30 screen-sized images, a
-  // lot to hold for a picker that is shut. Shut for two minutes, it lets
-  // them go; the next open decodes the slices near the chosen one again.
-  property bool thumbnailsReleased: false
+  // The picker stays loaded, so that it opens at once; its pictures, some 5
+  // MB each, go two minutes after it shuts.
   Timer {
     interval: 120000
-    running: !selector.opened && !selector.thumbnailsReleased
-    onTriggered: selector.thumbnailsReleased = true
+    running: !selector.opened && selector.images.length > 0
+    onTriggered: selector.images = []
   }
 
   // The shell's summon and hide; open() takes the request as JSON.
   function open(payload) {
-    var request = {}
+    let request = {}
     try {
       request = JSON.parse(payload || "{}") || {}
     } catch (e) {
-      request = {}
+      console.warn("image picker: " + e)
     }
-    start(String(request.imageDirs || dirs), String(request.imageRows || ""), String(request.selectedImage || startOn),
-      String(request.selectionFile || ""), String(request.doneFile || ""), isTrue(request.showLabels), isTrue(request.filterable))
+    start(request.imageDirs, request.imageRows, request.selectedImage, request.selectionFile, request.doneFile)
   }
 
   function close() {
     cancel()
   }
 
-  function isTrue(value) {
-    return value === true || value === "true"
-  }
-
-  // A new request, over whatever was open: one still waiting gets its done
-  // file. Rows already parsed show at once; new rows a turn later, the
-  // window up meanwhile; folders once they are listed.
-  function start(fromDirs, rows, startOnImage, answer, done, labels, filter) {
-    if (waiting && doneFile && doneFile !== done) markDone(doneFile)
+  // The pictures of <rows> (ImagePickerModel.js), then those in <dirs>, a
+  // folder a line, and for backgrounds in the folders a person added.
+  function start(dirs, rows, startOnImage, answer, done) {
+    if (waiting && doneFile !== done) release(doneFile)
     serial++
-    thumbnailsReleased = false
-    dirs = fromDirs
-    startOn = startOnImage
-    answerFile = answer
-    doneFile = done
-    waiting = !!done
-    showLabels = labels
-    filterable = filter
+    startOn = startOnImage || ""
+    answerFile = answer || ""
+    doneFile = done || ""
+    waiting = doneFile !== ""
     query = ""
-    settled = false
-
-    if (rows && rows === parsedRows && images.length > 0) {
-      chosen = Model.indexOf(images, startOn)
-      loaded = true
-      opened = true
-      settleFor(serial)
-    } else if (rows) {
-      var forSerial = serial
-      images = []
-      chosen = 0
-      loaded = true
-      opened = true
-      Qt.callLater(function () {
-        if (forSerial === selector.serial) selector.useRows(rows)
-      })
-    } else {
-      images = []
-      chosen = 0
-      loaded = false
-      opened = false
-      listDirs(serial, fromDirs)
-    }
+    note = ""
+    scope = "all"
+    away = false
+    screen = focusedScreen()
+    themeColors.reload()
+    gliding = false
+    images = Model.parse(rows)
+    chosen = Model.indexOf(images, startOn)
+    opened = images.length > 0
+    takeKeys()
+    const folders = String(dirs || "").split("\n").filter(Boolean)
+    if (folders.length > 0 || backgrounds) run(["list"].concat(folders), take)
   }
 
-  // Nothing to show is no picker: its scrim would hold the keyboard with no
-  // image to take the keys, and the one asking would wait for good.
-  function useRows(rows) {
-    var parsed = Model.parse(rows)
-    if (parsed.length === 0) {
-      cancel()
-      return
-    }
-    parsedRows = rows
-    chosen = Model.indexOf(parsed, startOn)
-    images = parsed
-    loaded = true
+  function focusedScreen() {
+    const monitor = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland.focusedMonitor : null
+    return Quickshell.screens.find(screen => monitor && screen.name === monitor.name) || Quickshell.screens[0] || null
+  }
+
+  // What the folders hold. Nothing to show at all is no picker: its scrim
+  // would hold the keyboard, and the one asking would wait for good.
+  function take(text) {
+    const first = chosen === 0
+    gliding = false
+    images = Model.merge(images, Model.parse(text))
+    if (images.length === 0) return cancel()
+    if (first) chosen = Model.indexOf(images, startOn)
+    if (opened) return
     opened = true
-    settleFor(serial)
-  }
-
-  // The slices show, and take the keys, a turn after the images are in,
-  // once laid out, if the request is still the same.
-  function settleFor(forSerial) {
-    Qt.callLater(function () {
-      if (forSerial === selector.serial && selector.opened && selector.loaded && selector.images.length > 0) {
-        selector.settled = true
-        selector.takeKeys()
-      }
-    })
+    takeKeys()
   }
 
   function takeKeys() {
-    if (opened && loaded && settled) carousel.forceActiveFocus()
+    Qt.callLater(() => carousel.forceActiveFocus())
   }
 
   // ---------------------------------------------------------------- the choice
 
-  // The chosen image's path, or "" when the filter hides it.
-  function choice() {
-    if (images.length === 0 || !keeps(chosen)) return ""
-    return images[chosen].path
-  }
-
-  function caption() {
-    var path = choice()
-    if (!path) return query ? "No matches" : ""
-    return Model.captionOf(path)
-  }
-
-  function keeps(index) {
-    return index >= 0 && index < images.length && Model.keeps(images[index], query)
-  }
-
   function choose(index) {
-    if (images.length === 0) return
-    index = Math.max(0, Math.min(images.length - 1, index))
-    if (keeps(index)) chosen = index
+    if (!(positions[index] >= 0)) return
+    gliding = Math.abs(positions[index] - at) < 2 * beside
+    chosen = index
   }
 
-  // The next image the filter keeps, one way or the other, round the end.
-  function step(direction) {
-    const count = images.length
-    for (let away = 1; away <= count; away++) {
-      const index = ((chosen + direction * away) % count + count) % count
-      if (keeps(index)) return choose(index)
-    }
+  // One step goes round the end; a longer one stops there.
+  function step(by) {
+    const kept = images.map((image, index) => index).filter(index => positions[index] >= 0)
+    if (kept.length === 0) return
+    const to = positions[chosen] + by
+    choose(kept[Math.abs(by) === 1 ? (to + kept.length) % kept.length : Math.max(0, Math.min(kept.length - 1, to))])
   }
 
-  // A new filter; if it hides the chosen image, the first it keeps is
-  // chosen.
+  // A filter that hides the chosen picture chooses the first it keeps.
   function search(text) {
+    gliding = false
     query = text
-    if (keeps(chosen)) return
-    var first = Model.firstKept(images, query)
-    if (first >= 0) chosen = first
+    if (!picture) chosen = Math.max(0, positions.indexOf(0))
   }
 
-  // The chosen image is the answer: written, then the done file made, and
-  // the picker shut once both are, unless another request came meanwhile.
+  // The picture is the answer, unless it is for this screen alone, which is
+  // the background's to keep.
   function accept() {
-    var path = choice()
-    if (!path || !answerFile) {
-      cancel()
-      return
+    if (!picture) return
+    if (scope === "this") {
+      desktops.setOwn(screen, picture.path)
+      return cancel()
     }
+    if (!answerFile) return cancel()
     answering.forSerial = serial
-    answering.command = ["bash", "-c", "printf '%s\\n' \"$1\" >\"$2\"; : >\"$3\"", "answer", path, answerFile, doneFile]
-    dropRequest()
+    answering.command = ["sh", "-c", "printf '%s\\n' \"$1\" >\"$2\"; [ -z \"$3\" ] || : >\"$3\"", "answer", picture.path, answerFile, doneFile]
+    drop()
     answering.running = true
   }
 
   function cancel() {
-    if (waiting) markDone(doneFile)
-    dropRequest()
+    if (waiting) release(doneFile)
+    drop()
     opened = false
   }
 
-  function dropRequest() {
+  function drop() {
     waiting = false
     answerFile = ""
     doneFile = ""
   }
 
-  // A done file, for a request that ends with no answer.
-  function markDone(path) {
-    if (path) Quickshell.execDetached(["bash", "-c", ": >\"$1\"", "release", path])
-  }
-
-  // ---------------------------------------------------------------- the folders
-
-  // The folders' images, listed by list.sh. A listing asked for while one
-  // runs waits for it, and only the latest waits.
-  function listDirs(forSerial, fromDirs) {
-    if (listing.running) {
-      listing.nextSerial = forSerial
-      listing.nextDirs = fromDirs
-      return
-    }
-    listing.forSerial = forSerial
-    listing.nextSerial = 0
-    listing.nextDirs = ""
-    listing.command = [Quickshell.env("NOVA_PATH") + "/shell/plugins/image-picker/list.sh", fromDirs]
-    listing.running = true
-  }
-
-  Process {
-    id: listing
-    property int forSerial: 0
-    property int nextSerial: 0
-    property string nextDirs: ""
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        if (listing.forSerial === selector.serial) selector.useRows(String(text || ""))
-      }
-    }
-    onExited: {
-      var queued = nextSerial
-      var queuedDirs = nextDirs
-      forSerial = 0
-      nextSerial = 0
-      nextDirs = ""
-      if (queued > 0 && queued === selector.serial) selector.listDirs(queued, queuedDirs)
-    }
+  // A request that ends with no answer.
+  function release(done) {
+    Quickshell.execDetached(["sh", "-c", ": >\"$1\"", "release", done])
   }
 
   Process {
     id: answering
     property int forSerial: 0
-    onExited: {
-      if (forSerial === selector.serial) selector.opened = false
+    onExited: if (forSerial === selector.serial) selector.opened = false
+  }
+
+  // ---------------------------------------------------------------- folders
+
+  // What became of a folder asked for, when it is not among the pictures.
+  property string note: ""
+
+  function addFolder() {
+    away = true
+    note = ""
+    run(["add"], (text, error) => {
+      away = false
+      note = error.trim().split("\n").pop()
+      images = Model.merge(images, Model.parse(text))
+      const added = Model.parse(text)[0]
+      if (added) {
+        query = ""
+        choose(Model.indexOf(images, added.path))
+      }
+      takeKeys()
+    })
+  }
+
+  function removeFolder(folder) {
+    run(["remove", folder], () => {
+      gliding = false
+      const at = chosen
+      images = images.filter(image => image.folder !== folder)
+      chosen = Math.min(at, images.length - 1)
+      takeKeys()
+    })
+  }
+
+  // folders.sh <words>, and <then> with what it says, for this request.
+  function run(words, then) {
+    const script = decodeURIComponent(String(Qt.resolvedUrl("folders.sh")).replace(/^file:\/\//, ""))
+    folders.createObject(selector, { command: [script].concat(words), then, forSerial: serial, running: true })
+  }
+
+  Component {
+    id: folders
+
+    Process {
+      id: asking
+      property var then: null
+      property int forSerial: 0
+      stdout: StdioCollector {}
+      stderr: StdioCollector {}
+      onRunningChanged: {
+        if (running) return
+        if (forSerial === selector.serial) then(stdout.text, stderr.text)
+        asking.destroy()
+      }
     }
+  }
+
+  // ---------------------------------------------------------------- screens
+
+  // The screen the picker is on, and which ones the choice is for, "all" or
+  // "this" (plugins/background).
+  property var screen: null
+  property string scope: "all"
+  readonly property var desktops: shell ? shell.serviceFor("nova.background") : null
+  readonly property bool perScreen: backgrounds && Quickshell.screens.length > 1 && !!desktops
+
+  // ---------------------------------------------------------------- the colours
+
+  // The adaptive theme takes its colours from the background. While it is
+  // the one in use, the card shows what the chosen picture would give:
+  // `nova-theme palette`, asked once the carousel rests, kept by picture.
+  property string adaptive: ""
+  property var given: ({})
+  readonly property var swatch: picture ? given[picture.path] || null : null
+
+  onPictureChanged: resting.restart()
+
+  Timer {
+    id: resting
+    interval: 150
+    onTriggered: selector.askColors()
+  }
+
+  function askColors() {
+    if (!opened || !adaptive || !backgrounds || !picture || given[picture.path] !== undefined || palette.running) return
+    palette.path = picture.path
+    palette.command = ["nova-theme", "palette", picture.path].concat(adaptive === "auto" ? [] : [adaptive])
+    palette.running = true
+  }
+
+  Process {
+    id: palette
+    property string path: ""
+    stdout: StdioCollector {}
+    onExited: {
+      selector.given = Object.assign({}, selector.given, { [path]: Model.swatch(stdout.text) })
+      selector.askColors()
+    }
+  }
+
+  FileView {
+    id: themeColors
+    path: Commons.Color.themeDir + "/colors.toml"
+    printErrors: false
+    onLoaded: {
+      adaptiveWord.reload()
+      const mode = Model.adaptiveMode(text(), adaptiveWord.text())
+      if (mode !== selector.adaptive) selector.given = {}
+      selector.adaptive = mode
+      selector.askColors()
+    }
+  }
+
+  FileView {
+    id: adaptiveWord
+    path: Commons.Color.stateHome + "/nova/adaptive"
+    blockAllReads: true
+    printErrors: false
   }
 
   // ---------------------------------------------------------------- sizes
 
-  // Colours from the [image-picker] section of the theme's shell.toml. The
-  // slices not chosen, and the outline of the words, are dimmed with the
-  // theme's background itself, not a surface's.
-  readonly property color dimColor: Commons.Color.background
   readonly property color ink: Commons.Color.imagePicker.text
   readonly property color selectedBorder: Commons.Color.imagePicker.selectedBorder
   readonly property color unselectedBorder: Commons.Color.imagePicker.unselectedBorder
+  readonly property size room: screen ? Qt.size(screen.width, screen.height) : Qt.size(1280, 800)
+  readonly property real ratio: surface.devicePixelRatio
 
-  // The carousel at full size suits a screen some 770 px tall or more. On
-  // a smaller one (a 1024x600 panel) it shrinks, to about
-  // 60% of the screen's height; the names and the filter under it keep
-  // their size.
-  readonly property real fit: {
-    if (!(surface.width > 0 && surface.height > 0)) return 1
-    var room = Math.min(surface.height * 0.62, surface.height - Style.space(40) - Style.space(30) - wordsHeight)
-    return Math.max(0.5, Math.min(1, room / 475, (surface.width - Style.space(80)) / 768))
-  }
-  readonly property int expandedWidth: Math.round(768 * fit)
-  readonly property int expandedHeight: Math.round(475 * fit)
-  readonly property int sliceWidth: Math.round(108 * fit)
-  readonly property int sliceHeight: Math.round(432 * fit)
-  readonly property int sliceSpacing: Math.round(-30 * fit)
-  readonly property int skewOffset: Math.round(28 * fit)
-  // From one slice to the next, and the carousel: the open one and six
-  // and a half slices each side.
-  readonly property real pitch: sliceWidth + sliceSpacing
-  readonly property int railWidth: expandedWidth + 13 * pitch
-  readonly property real openX: (railWidth - expandedWidth) / 2
-  // Under the carousel: the name, the filter, both or neither.
-  readonly property int wordsHeight: Style.space(showLabels ? (filterable ? 104 : 74) : (filterable ? 60 : 30))
+  // The open slice is half the screen high where a thumbnail's 864 pixels
+  // stay sharp at that, and never so wide that no slice shows beside it.
+  readonly property int expandedHeight: Math.round(Math.min(room.height * 0.5, Math.max(Style.space(475), 900 / ratio), room.width * 0.42))
+  readonly property int expandedWidth: Math.round(expandedHeight * 1.6)
+  readonly property int sliceHeight: Math.round(expandedHeight * 0.91)
+  readonly property int sliceWidth: Math.round(expandedHeight * 0.23)
+  readonly property int lean: Math.round(expandedHeight * 0.06)
+  // From one slice to the next, which overlap, and how many show each side.
+  readonly property int pitch: sliceWidth - lean
+  readonly property int beside: Math.ceil((room.width - expandedWidth) / 2 / pitch)
 
   // ---------------------------------------------------------------- the window
 
   PanelWindow {
     id: surface
 
-    visible: selector.opened
+    screen: selector.screen
+    visible: selector.opened && !selector.away
     anchors { top: true; bottom: true; left: true; right: true }
     color: "transparent"
     WlrLayershell.namespace: "nova-image-picker"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: selector.opened && selector.loaded ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     exclusionMode: ExclusionMode.Ignore
 
     Rectangle {
       anchors.fill: parent
-      visible: selector.opened && selector.loaded
       color: Commons.Color.imagePicker.scrim
     }
 
-    // A click beside the carousel dismisses it.
+    // A click above or below the carousel dismisses it; the wheel turns it.
     MouseArea {
       anchors.fill: parent
-      enabled: selector.opened && selector.loaded
+      property int turned: 0
       onClicked: selector.cancel()
+      onWheel: wheel => {
+        turned += wheel.angleDelta.y + wheel.angleDelta.x
+        const steps = Math.trunc(turned / 120)
+        turned -= 120 * steps
+        for (let i = 0; i < Math.abs(steps); i++) selector.step(steps > 0 ? -1 : 1)
+      }
     }
 
+    // Escape clears the filter, then closes; typing is the filter, edited as
+    // everywhere in the shell. Tab walks on to the card's buttons.
     Item {
+      id: page
       anchors.centerIn: parent
-      visible: selector.opened && selector.loaded && selector.settled && selector.images.length > 0
-      width: Math.min(parent.width - Style.space(80), selector.railWidth + Style.space(40))
-      height: selector.expandedHeight + Style.space(30) + selector.wordsHeight
-
-      MouseArea {
-        anchors.fill: parent
-        onClicked: {}
+      width: parent.width
+      height: selector.expandedHeight + Style.space(20) + card.height
+      Keys.onPressed: event => {
+        const typed = event.text.length === 1 && event.text >= " " && event.text !== "\x7f"
+          && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+          && (event.text !== " " || selector.query !== "")
+        if (event.key === Qt.Key_Escape) selector.query ? selector.search("") : selector.cancel()
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) selector.accept()
+        else if (event.key === Qt.Key_Left) selector.step(-1)
+        else if (event.key === Qt.Key_Right) selector.step(1)
+        else if (event.key === Qt.Key_PageUp) selector.step(-Math.max(2, selector.beside))
+        else if (event.key === Qt.Key_PageDown) selector.step(Math.max(2, selector.beside))
+        else if (event.key === Qt.Key_Home) selector.step(-selector.images.length - 1)
+        else if (event.key === Qt.Key_End) selector.step(selector.images.length + 1)
+        else if (Util.editsFilter(event, selector.query)) selector.search(Util.editedFilter(event, selector.query))
+        else if (typed) selector.search(selector.query + event.text)
+        else return
+        event.accepted = true
       }
 
       Item {
         id: carousel
-        anchors.top: parent.top
-        anchors.topMargin: Style.space(30)
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: selector.wordsHeight
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: selector.railWidth
+        width: parent.width
+        height: selector.expandedHeight
         focus: true
-        Component.onCompleted: forceActiveFocus()
-
-        // Escape clears the filter, then closes; Return takes the image;
-        // the arrows and Tab go round the images. With a filter, typing is
-        // the filter, edited as everywhere in the shell.
-        Keys.priority: Keys.BeforeItem
-        Keys.onPressed: function (event) {
-          var key = event.key
-          var typed = event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127
-            && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)
-          if (key === Qt.Key_Escape) {
-            if (selector.query) selector.search("")
-            else selector.cancel()
-          } else if (key === Qt.Key_Return || key === Qt.Key_Enter) {
-            selector.accept()
-          } else if (selector.filterable && Util.editsFilter(event, selector.query)) {
-            selector.search(Util.editedFilter(event, selector.query))
-          } else if (key === Qt.Key_Left || key === Qt.Key_Backtab || (key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) {
-            selector.step(-1)
-          } else if (key === Qt.Key_Right || key === Qt.Key_Tab) {
-            selector.step(1)
-          } else if (selector.filterable && typed) {
-            selector.search(selector.query + event.text)
-          } else {
-            return
-          }
-          event.accepted = true
-        }
+        activeFocusOnTab: true
 
         Repeater {
           model: selector.images.length
@@ -383,40 +388,131 @@ Item {
         }
       }
 
-      // The chosen image's name, and under it the filter, outlined in the
-      // theme's background so that they read over any picture.
-      Text {
-        id: name
-        anchors.top: carousel.bottom
-        anchors.topMargin: Style.space(16)
-        anchors.horizontalCenter: carousel.horizontalCenter
-        width: selector.expandedWidth
-        visible: selector.showLabels
-        horizontalAlignment: Text.AlignHCenter
-        textFormat: Text.PlainText
-        text: selector.caption()
-        color: selector.ink
-        style: Text.Outline
-        styleColor: Util.alpha(selector.dimColor, 0.7)
-        font.pixelSize: Style.font.display
-        font.weight: Font.DemiBold
-        elide: Text.ElideRight
-      }
+      BorderSurface {
+        id: card
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width - Style.space(32), Math.max(selector.expandedWidth - 2 * selector.lean, words.width + controls.width + Style.space(60)))
+        height: Math.max(words.height, controls.height) + inset.top + inset.bottom
+        padding: Style.spacing.popupPadding
+        radius: Style.cornerRadius
+        color: Commons.Color.popups.background
+        frame: Border.popupSpec(Commons.Color.popups.border, Style.surfaceBorderWidth)
 
-      Text {
-        anchors.top: name.bottom
-        anchors.topMargin: Style.space(8)
-        anchors.horizontalCenter: carousel.horizontalCenter
-        width: selector.expandedWidth
-        visible: selector.filterable && selector.query
-        horizontalAlignment: Text.AlignHCenter
-        textFormat: Text.PlainText
-        text: selector.query
-        color: Commons.Color.quieter(selector.ink, Commons.Color.imagePicker.background, 0.85)
-        style: Text.Outline
-        styleColor: Util.alpha(selector.dimColor, 0.7)
-        font.pixelSize: Style.font.title
-        elide: Text.ElideRight
+        MouseArea { anchors.fill: parent }
+
+        Column {
+          id: words
+          // In the middle where there is nothing beside it.
+          x: controls.width > 0 ? card.inset.left : (card.width - width) / 2
+          anchors.verticalCenter: parent.verticalCenter
+          width: Style.space(260)
+          spacing: Style.spacing.xxs
+
+          Text {
+            width: parent.width
+            horizontalAlignment: controls.width > 0 ? Text.AlignLeft : Text.AlignHCenter
+            textFormat: Text.PlainText
+            text: selector.picture ? selector.picture.caption : "No Matches"
+            color: Commons.Color.popups.text
+            font.family: Style.font.family
+            font.pixelSize: Style.font.title
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+          }
+
+          Text {
+            width: parent.width
+            horizontalAlignment: controls.width > 0 ? Text.AlignLeft : Text.AlignHCenter
+            textFormat: Text.PlainText
+            text: selector.query ? "“" + selector.query + "”" : selector.note || (selector.picture?.folder ?? "") || "Type to search"
+            color: selector.query ? Commons.Color.accent : Commons.Color.quieter(Commons.Color.popups.text, Commons.Color.popups.background, 0.7)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.body
+            elide: Text.ElideRight
+          }
+        }
+
+        Row {
+          id: controls
+          anchors.right: parent.right
+          anchors.rightMargin: card.inset.right
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.spacing.panelGap
+
+          // The colours the picture gives the theme, on its background.
+          Rectangle {
+            id: swatch
+            anchors.verticalCenter: parent.verticalCenter
+            visible: selector.backgrounds && selector.adaptive !== ""
+            width: visible ? Style.space(8 * 18 + 46) : 0
+            height: Style.spacing.controlHeight
+            radius: Math.min(Style.cornerRadius, height / 2)
+            opacity: selector.swatch ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Style.motion.quick } }
+
+            // The last one stays while it fades.
+            property var colors: null
+            readonly property var next: selector.swatch
+            onNextChanged: if (next) colors = next
+            color: colors ? colors.ground : "transparent"
+            border.width: Style.spacing.hairline
+            border.color: Util.alpha(Commons.Color.popups.text, 0.2)
+
+            Row {
+              anchors.centerIn: parent
+              spacing: Style.spacing.md
+
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Aa"
+                color: swatch.colors ? swatch.colors.ink : "transparent"
+                font.family: Style.font.family
+                font.pixelSize: Style.font.body
+                font.weight: Font.DemiBold
+              }
+
+              Repeater {
+                model: swatch.colors ? swatch.colors.hues : []
+
+                Rectangle {
+                  required property string modelData
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Style.space(12)
+                  height: width
+                  radius: width / 2
+                  color: modelData
+                }
+              }
+            }
+          }
+
+          ButtonGroup {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: selector.perScreen
+            options: [{ value: "all", label: "All Screens" }, { value: "this", label: "This Screen" }]
+            value: selector.scope
+            onChanged: value => selector.scope = value
+          }
+
+          Button {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !!selector.picture && selector.picture.folder !== ""
+            text: "Remove Folder"
+            bordered: true
+            tabStop: true
+            onClicked: selector.removeFolder(selector.picture.folder)
+          }
+
+          Button {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: selector.backgrounds
+            text: "Add Folder…"
+            bordered: true
+            tabStop: true
+            onClicked: selector.addFolder()
+          }
+        }
       }
     }
   }

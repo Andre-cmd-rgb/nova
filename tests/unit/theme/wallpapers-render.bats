@@ -1,73 +1,87 @@
 #!/usr/bin/env bats
 
-# theme/wallpapers/render, with a stand-in for the theme engine that draws a
-# small flat picture: three JPEGs for every palette, one for each design
-# (<theme>.jpg the stepped row, <theme>+wave.jpg, <theme>+depth.jpg), the
-# installer's default (catppuccin) among them, and a failure where one would
-# be missing (a palette without its colors.toml, one the engine refuses)
-# rather than a theme left with the wordmark unseen.
+# Nova's wallpapers: theme/wallpapers/draw.rs's own tests, what render makes
+# of a theme, and the pictures installed.
 
 load ../test_helper
 
+INSTALLED=${NOVA_ROOT:-/tmp/nova-root}/usr/share/nova/wallpapers
+
 setup() {
-  command -v vips >/dev/null || needs vips
   setup_scratch
-  # nova-theme wallpaper --design <design> <colors.toml> <out.jpg> <WxH>: a
-  # 4x4 grey, saved by vips as the engine does, each file's design written
-  # down in designs.log; or the engine's refusal where the palette's file
-  # says "refuse".
+  # Draws a grey picture, or refuses a palette that says so, as the theme
+  # engine does one with a word that is no colour.
   ENGINE=$SCRATCH/nova-theme
   cat >"$ENGINE" <<'STUB'
 #!/bin/bash
 [[ $1 == wallpaper && $2 == --design ]] || exit 2
-design=$3
-shift 3
-if grep -q refuse "$1"; then echo "nova-theme: $1: wallpaper: \"bleu\" is not a color" >&2; exit 1; fi
-printf 'P6\n4 4\n255\n' >"$2.ppm"
-head -c 48 /dev/zero | tr '\0' '\200' >>"$2.ppm"
-vips copy "$2.ppm" "$2"
-rm "$2.ppm"
-echo "$(basename "$2") $design" >>"${0%/*}/designs.log"
+if grep -q refuse "$4"; then echo "nova-theme: no color" >&2; exit 1; fi
+{ printf 'P6\n16 10\n255\n'; head -c 480 /dev/zero | tr '\0' '\200'; } >"$5"
 STUB
   chmod +x "$ENGINE"
 }
 
 teardown() { teardown_scratch; }
 
-@test "every palette gets its three wallpapers, each of its design, catppuccin's among them" {
-  run "$REPO_ROOT/theme/wallpapers/render" "$ENGINE" "$SCRATCH/out"
-  [ "$status" -eq 0 ]
-  local palette theme count=0
-  for palette in "$REPO_ROOT"/theme/palettes/*/; do
-    theme=$(basename "$palette")
-    [ -s "$SCRATCH/out/$theme.jpg" ]
-    [ -s "$SCRATCH/out/$theme+wave.jpg" ]
-    [ -s "$SCRATCH/out/$theme+depth.jpg" ]
-    grep -qx "$theme.jpg stepped" "$SCRATCH/designs.log"
-    grep -qx "$theme+wave.jpg wave" "$SCRATCH/designs.log"
-    grep -qx "$theme+depth.jpg depth" "$SCRATCH/designs.log"
-    count=$((count + 3))
-  done
-  [ "$(find "$SCRATCH/out" -name '*.jpg' | wc -l)" -eq "$count" ]
-  [ -s "$SCRATCH/out/catppuccin.jpg" ]
-  # JPEGs, by their first bytes.
-  [ "$(head -c 3 "$SCRATCH/out/catppuccin.jpg" | od -An -tx1 | tr -d ' ')" = ffd8ff ]
+theme() { # name lines
+  mkdir -p "$SCRATCH/themes/$1"
+  [[ -z ${2:-} ]] || printf '%s\n' "$2" >"$SCRATCH/themes/$1/colors.toml"
 }
 
-@test "a palette folder without its colors.toml fails the render, naming it" {
-  mkdir -p "$SCRATCH/themes/good" "$SCRATCH/themes/empty"
-  echo 'background = "#000000"' >"$SCRATCH/themes/good/colors.toml"
-  run "$REPO_ROOT/theme/wallpapers/render" "$ENGINE" "$SCRATCH/out" "$SCRATCH/themes/good" "$SCRATCH/themes/empty"
-  [ "$status" -eq 1 ]
+@test "the designs' own tests" {
+  rustc --edition 2021 -O --test -o "$SCRATCH/draw" "$REPO_ROOT/theme/wallpapers/draw.rs"
+  "$SCRATCH/draw"
+}
+
+@test "a theme without its colours, or with a word that is no colour, fails the render" {
+  theme empty
+  run "$REPO_ROOT/theme/wallpapers/render" "$ENGINE" "$SCRATCH/out" "$SCRATCH/themes/empty"
+  [ "$status" -ne 0 ]
   [[ $output == *"$SCRATCH/themes/empty has no colors.toml"* ]]
+  theme typo 'wallpaper = "refuse"'
+  run "$REPO_ROOT/theme/wallpapers/render" "$ENGINE" "$SCRATCH/out" "$SCRATCH/themes/typo"
+  [ "$status" -ne 0 ]
+  [ ! -e "$SCRATCH/out/typo.jpg" ]
 }
 
-@test "a palette the engine refuses fails the render" {
-  mkdir -p "$SCRATCH/themes/typo"
-  echo 'wallpaper = "refuse"' >"$SCRATCH/themes/typo/colors.toml"
-  run "$REPO_ROOT/theme/wallpapers/render" "$ENGINE" "$SCRATCH/out" "$SCRATCH/themes/typo"
-  [ "$status" -eq 1 ]
-  [[ $output == *'"bleu" is not a color'* ]]
-  [ ! -e "$SCRATCH/out/typo.jpg" ]
-  [ ! -e "$SCRATCH/out/typo+wave.jpg" ]
+@test "every theme has every picture, at 3840x2400, and the package is under 15 MB" {
+  local palette design file bytes=0
+  for palette in "$REPO_ROOT"/theme/palettes/*/; do
+    palette=$(basename "$palette")
+    for design in '' +folds +horizon +rings +reeds +ridges; do
+      file=$INSTALLED/$palette$design.jpg
+      [ "$(vipsheader -f width "$file")x$(vipsheader -f height "$file")" = 3840x2400 ]
+      bytes=$((bytes + $(stat -c %s "$file")))
+    done
+  done
+  echo "$bytes bytes"
+  ((bytes < 15000000))
+}
+
+# For whoever looks at them: every design in every theme, in CI's pictures.
+@test "sheets of the pictures" {
+  local shots=${NOVA_SHOTS:-/tmp/nova-shots}/wallpapers design file
+  mkdir -p "$shots"
+  for design in stepped folds horizon rings reeds ridges; do
+    for file in "$REPO_ROOT"/theme/palettes/*/; do
+      file=$(basename "$file")
+      [[ $design == stepped ]] || file+=+$design
+      vipsthumbnail "$INSTALLED/$file.jpg" --size 640x400 -o "$SCRATCH/$file.png"
+      echo "$SCRATCH/$file.png"
+    done >"$SCRATCH/$design.txt" &
+  done
+  wait
+  for design in stepped folds horizon rings reeds ridges; do
+    vips arrayjoin "$(tr '\n' ' ' <"$SCRATCH/$design.txt")" "$shots/$design.jpg[Q=90]" --across 4
+  done
+  cp "$INSTALLED"/{catppuccin,catppuccin-latte,nord}{,+folds,+horizon,+rings,+reeds,+ridges}.jpg "$shots/"
+  for size in 16 24 32 48 64 128 256 512; do
+    rsvg-convert -w "$size" -h "$size" "$REPO_ROOT/theme/wordmark/icon.svg" -o "$SCRATCH/icon-$size.png"
+  done
+  montage "$SCRATCH"/icon-*.png -tile 8x -geometry +8+8 -background '#808080' "$shots/icons.png"
+}
+
+@test "the wordmark is the one tools/render-wordmark draws" {
+  diff "$REPO_ROOT/theme/wordmark/nova.svg.tpl" <("$REPO_ROOT/tools/render-wordmark")
+  diff "$REPO_ROOT/theme/wordmark/nova.txt" <("$REPO_ROOT/tools/render-wordmark" --text)
 }

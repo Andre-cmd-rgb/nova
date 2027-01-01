@@ -1,35 +1,28 @@
 # Maintainer: Andre-cmd-rgb <https://github.com/Andre-cmd-rgb/nova>
 #
-# Nova's wallpapers: three pictures drawn for each of its themes, in the
-# theme's colors, by the theme engine (src/theme/src/wallpaper.rs), saved by
-# vips as /usr/share/nova/wallpapers/<theme>.jpg, <theme>+wave.jpg and
-# <theme>+depth.jpg (theme/wallpapers/render). The thirty-six pictures at
-# 3840x2400 are 34 MB that do not compress: in the nova package, every update
-# of Nova would download them again. In a package of their own, whose
-# version comes from the commits to what they are drawn from (pkgver below),
-# an update downloads them only when that changed. nova depends on it.
+# Nova's wallpapers, drawn for each of its themes in the theme's colours
+# (theme/wallpapers/render). In a package of their own, whose version is that
+# of what they are drawn from (theme/wallpapers/version), so that an update of
+# Nova downloads them again only when they changed. nova depends on it.
 #
 # Source: this repository, as packaging/nova/PKGBUILD has it (NOVA_SOURCE).
 
 pkgname=nova-wallpapers
 pkgver=0
 pkgrel=1
-pkgdesc="Nova's wallpapers, three drawn for each of its themes"
+pkgdesc="Nova's wallpapers, drawn in the colours of each of its themes"
 arch=(any)
 url='https://github.com/Andre-cmd-rgb/nova'
 license=(MIT)
 makedepends=(
   git            # pkgver() and the VCS source
   libvips        # vips: the pictures saved as JPEGs
-  rust           # the theme engine, which draws them
+  rust           # what draws them
 )
 options=(!debug)
 _repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)
 source=("nova::${NOVA_SOURCE:-git+file://$_repo}")
 sha256sums=(SKIP)
-# <UTC day of the last commit to what they are drawn from>.<how many commits
-# to it>, from the checkout's history: theme/wallpapers/version says which
-# files, and nova's package() asks for at least the version it gives.
 pkgver() {
   nova/theme/wallpapers/version
 }
