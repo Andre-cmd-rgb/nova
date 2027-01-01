@@ -28,6 +28,7 @@ ShellRoot {
   FileView { id: listFile; path: test.home + "/pr-list"; printErrors: false; onSaved: test.saved() }
   FileView { id: failFile; path: test.home + "/pr-fail"; printErrors: false; onSaved: test.saved() }
   FileView { id: driversFailFile; path: test.home + "/pr-drivers-fail"; printErrors: false; onSaved: test.saved() }
+  FileView { id: jobs; path: Quickshell.env("XDG_RUNTIME_DIR") + "/nova/apps/jobs"; blockWrites: true; printErrors: false }
   FileView { id: ranFile; path: test.home + "/pr-ran"; blockAllReads: true; printErrors: false; onSaved: test.saved() }
 
   property var then: null
@@ -260,10 +261,18 @@ ShellRoot {
     until(() => ran().length === 8, "Turn On runs"),
     () => {
       same(ran()[7], "start", "Turn On… has nova-printers turn it on")
-      page.listing = { printers: [], service: "absent" }
+      write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "absent" }), () => page.refresh())
+    },
+    until(() => page.absent, "the page reads that CUPS is not installed"),
+    () => {
       const install = button(page, "Install…")
       same([printerText("Printing"), install.visible, button(page, "Turn On…").visible], [true, true, false], "where CUPS is not installed, it can be had there")
       install.clicked()
+      jobs.setText(JSON.stringify({ id: "cups", state: "done", text: "", progress: 100, error: "" }) + "\n")
+    },
+    until(() => ran().length === 9, "CUPS is installed"),
+    () => {
+      same(ran()[8], "start", "and turned on with it, with no second button to find")
       write(ranFile, "", () => write(listFile, JSON.stringify({ printers: [], default: "", admin: { allowed: true, groups: ["wheel"] }, service: "on" }), () => page.refresh()))
     },
     until(() => page.loaded && !page.off && ran().length === 0, "the page reads that it is on"),

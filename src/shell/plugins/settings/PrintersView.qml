@@ -194,7 +194,9 @@ Column {
       extras: ["ipp-usb"]
       label: "Printing"
       offer: "Finds the printers on this network and on a cable, and prints from every app."
-      onStageChanged: if (stage === "done") root.refresh()
+      after: "Turning it on…"
+      // Arch leaves CUPS off, and who installs printing here wants to print.
+      onStageChanged: if (stage === "done" && root.absent) root.run(["start"])
     }
 
     Line {
