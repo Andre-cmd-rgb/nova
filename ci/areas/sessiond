@@ -3,7 +3,6 @@ ci/areas/sessiond
 src/session/daemon/*
 src/session/systemd/*
 src/session/install.mk
-src/session/xdph.conf
 src/sd/*
 src/cli/bin/nova-caffeine
 src/cli/bin/nova-tray-quit

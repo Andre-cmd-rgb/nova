@@ -2,7 +2,7 @@
 //! card: a screen, a window, or an area drawn with slurp.
 //!
 //! xdg-desktop-portal-hyprland runs it for each request (custom_picker_binary
-//! in src/session/xdph.conf), with the windows it can share in
+//! in data/skel/.config/hypr/xdph.conf), with the windows it can share in
 //! XDPH_WINDOW_SHARING_LIST and the screens in XDPH_OUTPUT_SHARING_LIST, and
 //! reads the choice from its standard output: "[SELECTION]<flags>/<what>",
 //! with "r" in the flags when the app may share it again without asking.

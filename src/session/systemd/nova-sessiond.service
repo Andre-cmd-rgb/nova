@@ -5,10 +5,8 @@ Documentation=https://github.com/Andre-cmd-rgb/nova/blob/main/ARCHITECTURE.md
 # greeter's.
 ConditionUser=!@system
 # The duties ask the shell to lock and talk to Hyprland, so they need the
-# session's environment, which uwsm has set once wayland-session-waitenv is
-# done: still before graphical-session.target, so that the lock before sleep
-# is there early.
-After=dbus.socket wayland-session-waitenv.service
+# session's environment: nova-session.target starts once it is there.
+After=dbus.socket
 Requires=dbus.socket
 PartOf=nova-session.target
 ConditionEnvironment=NOVA_PATH
