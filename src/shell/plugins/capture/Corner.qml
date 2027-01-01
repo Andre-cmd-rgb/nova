@@ -11,8 +11,9 @@ import qs.Ui
 PanelWindow {
   id: corner
 
-  // { still, file }: the picture shown, a copy only Nova can write, and where
-  // what was taken is. An app that may write there could have swapped it.
+  // { still, file, screen }: the picture shown, a copy only Nova can write,
+  // where what was taken is, and the screen it is shown on. An app that may
+  // write there could have swapped it.
   property var shot: null
   readonly property bool video: !!shot && !/\.png$/.test(shot.file)
   property bool up: false

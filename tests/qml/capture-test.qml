@@ -380,9 +380,19 @@ ShellRoot {
         waiter.when(() => read("nova-shell") !== "", "a region over both is taken", () =>
           run(`magick identify -format '%wx%h' "$(sed -n 5p "$1/nova-shell")"`, size => {
             same(size, "320x160", "at the finer screen's scale")
-            unplugged(made)
+            stays(made)
           }))
       })
+    })
+  }
+
+  function stays(made) {
+    capture.focusedName = made
+    capture.show(test.shots + "/two-screens.png", test.home + "/some.png")
+    waiter.when(() => capture.corner && capture.corner.up, "the corner comes on the screen in focus", () => {
+      capture.focusedName = "HEADLESS-1"
+      same(capture.corner.screen.name, made, "and stays there, as it is dragged to another")
+      unplugged(made)
     })
   }
 

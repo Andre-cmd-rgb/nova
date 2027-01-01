@@ -63,7 +63,7 @@ Item {
   readonly property var screens: Array.prototype.map.call(Quickshell.screens, s => ({
     name: s.name, x: s.x, y: s.y, w: s.width, h: s.height, ratio: ratios[s.name] || 1, still: order.indexOf(s.name)
   }))
-  readonly property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : screens.length ? screens[0].name : ""
+  property string focusedName: Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : screens.length ? screens[0].name : ""
   readonly property var focused: screens.find(s => s.name === focusedName) || screens[0]
 
   // Where each screen is, and where it was as the stills were made: they are
@@ -219,7 +219,7 @@ Item {
   // ---- the corner -----------------------------------------------------------
 
   function show(still, file) {
-    shot = { still: still, file: file }
+    shot = { still: still, file: file, screen: focusedName }
     if (/\.png$/.test(file)) last = shot
   }
 
@@ -237,7 +237,8 @@ Item {
     active: !!capture.shot
 
     Corner {
-      screen: Array.prototype.find.call(Quickshell.screens, s => s.name === capture.focusedName) || null
+      // The one in focus as it came: another may be while it is dragged there.
+      screen: Array.prototype.find.call(Quickshell.screens, s => s.name === capture.shot?.screen) || null
       shot: capture.shot
       onMarkup: capture.markup()
       onGone: capture.shot = null
