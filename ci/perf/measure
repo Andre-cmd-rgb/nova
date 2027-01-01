@@ -92,6 +92,7 @@ def quiet(computer, found, seconds):
     computer.user("nova-idle-lock 30")  # a lock falls due within the five minutes
     computer.settle(20)
     still(computer, found, seconds)
+    found["missed"] = computer.missed()
 
 
 def night(computer, found, seconds):

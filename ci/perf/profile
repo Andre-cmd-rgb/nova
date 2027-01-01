@@ -23,7 +23,7 @@ SHELL = "/usr/share/nova/shell/"
 class Listener:
     def __init__(self, computer):
         self.computer = computer
-        command = "exec /usr/lib/qt6/bin/qmlprofiler --attach localhost --port 4000 --record off --interactive --output /tmp/profile.qtd"
+        command = "exec /usr/lib/qt6/bin/qmlprofiler --attach localhost --port 4000 --record off --interactive --output profile.qtd"
         self.process = subprocess.Popen(computer._as_user(command), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
         time.sleep(3)
 
@@ -38,11 +38,11 @@ class Listener:
         what()
         self._say("record")
         time.sleep(1)
-        file = f"/tmp/profile-{number}.qtd"
+        file = f"profile-{number}.qtd"
         self._say(f"output {file}")
         time.sleep(1.5)
         self._say("clear")
-        return self._read(pathlib.Path(f"/perf/{self.computer.name}/changes{file}"))
+        return self._read(pathlib.Path(f"/perf/{self.computer.name}/changes/home/sam/{file}"))
 
     @staticmethod
     def _read(file):
@@ -66,7 +66,11 @@ def main(out):
     wrapper.chmod(0o755)
     computer = Computer("profile")
     computer.start()
-    computer.settle(15)
+    try:
+        computer.settle(15)
+    except TimeoutError:
+        computer.save(out)
+        raise
     listener = Listener(computer)
     parts = []
 

@@ -268,6 +268,17 @@ class Computer:
                 found.append({"process": name, "nova": nova, "mb": round((total - drawing) / 1024, 1), "drawing": round(drawing / 1024, 1)})
         return sorted(found, key=lambda row: -row["mb"])
 
+    def missed(self, seconds=9):
+        """Folders a program waits for that are not there, which GLib looks for every four seconds
+        for ever: [(process, path)]."""
+        who = self.processes()
+        pids = [word for pid, (name, _) in who.items() if name != "systemd" for word in ("-p", str(pid))]
+        said = subprocess.run(["timeout", "-s", "INT", str(seconds), "strace", "-f", "-e", "trace=inotify_add_watch", "-e", "status=failed", *pids],
+                              capture_output=True, text=True, errors="replace").stderr
+        threads = self.names()
+        return sorted({(threads.get(int(pid), ("gone",))[0], path)
+                       for pid, path in re.findall(r'pid +(\d+)\] inotify_add_watch\(\d+, "([^"]+)"', said)})
+
     # Its buses
 
     def bus(self, which):
@@ -309,8 +320,13 @@ class Computer:
         since = self.keyboard.press(how) if "+" in how else self.run(how)
         took = self.wait(event, since) - since
         time.sleep(0.25)
-        closing = self.keyboard.press("escape" if name != "settings" else "super+w")
-        self.wait("^closewindow>>" if name == "settings" else event.replace("open", "close"), closing)
+        key, gone = ("super+w", "^closewindow>>") if name == "settings" else ("escape", event.replace("open", "close"))
+        closing = self.keyboard.press(key)
+        try:
+            self.wait(gone, closing, 1)
+        except TimeoutError:  # the first only put its field away (weather's, asking for a town)
+            self.keyboard.press(key)
+            self.wait(gone, closing)
         time.sleep(0.05)
         return took * 1000
 
@@ -325,12 +341,13 @@ class Computer:
         return {"theme": name, "on": on, "done": time.monotonic() - since}
 
     def shot(self, file):
-        self.user("timeout 5 grim /tmp/shot.png", check=False)  # a dark screen gives no frame
-        shutil.copy(f"/perf/{self.name}/changes/tmp/shot.png", file)
+        self.user("timeout 5 grim shot.png", check=False)  # a dark screen gives no frame
+        shutil.copy(f"/perf/{self.name}/changes/home/sam/shot.png", file)
 
     def save(self, out):
         """What a failure leaves to look at."""
         (out / f"{self.name}-journal.txt").write_text(self.root("journalctl", "--no-pager", "-o", "short-monotonic", check=False))
+        shutil.copy(f"/tmp/perf-{self.name}.log", out / f"{self.name}-start.txt")
         (out / f"{self.name}-devices.txt").write_text(self.user("hyprctl devices; hyprctl configerrors", check=False))
         (out / f"{self.name}-events.txt").write_text("".join(f"{moment - self.started:.3f} {event}\n" for moment, event in self.events))
         try:

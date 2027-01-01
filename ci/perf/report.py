@@ -76,5 +76,7 @@ def write(found, file):
                   "\nSeconds of processor: " + (", ".join(f"{who} {spent}" for who, spent in still["processor"].items()) or "none") + "\n",
                   "\nFile events read: " + (", ".join(f"{who} {times}" for who, times in still["file events"].items()) or "none") + "\n",
                   "\nD-Bus: " + (", ".join(f"{row['from']} {row['message']} ×{row['times']} ({row['bus']})" for row in still["messages"][:30]) or "nothing") + "\n"]
+    parts.append("\nLooked for every four seconds, as they are not there: "
+                 + (", ".join(f"{path} ({who})" for who, path in found["quiet"]["missed"]) or "nothing") + "\n")
     file.write_text("\n".join(parts))
     return over
