@@ -14,7 +14,8 @@
 
 set -euo pipefail
 
-server=${NOVA_PRINTERS_SERVER:-ipp://%2Frun%2Fcups%2Fcups.sock/}
+# Not CUPS's socket, which ipptool takes for no address since CUPS 2.4.21.
+server=${NOVA_PRINTERS_SERVER:-ipp://localhost/}
 NOVA_REQUESTER=$(id -un)
 export NOVA_REQUESTER
 cups_files=${NOVA_PRINTERS_CUPS_FILES:-/etc/cups/cups-files.conf}
@@ -154,8 +155,14 @@ ipp() { # operation
   # A request CUPS answers with an error is not a failure of ipptool's:
   # the status says it.
   out=$(ipptool -X "$server" "$dir/request.test" 2>/dev/null || true)
+  if [[ $out != *"<key>StatusCode</key>"* ]]; then
+    # CUPS sleeps until its socket is asked, which lpstat does, and waits for
+    # the answer.
+    lpstat -a >/dev/null 2>&1 || true
+    out=$(ipptool -X "$server" "$dir/request.test" 2>/dev/null || true)
+  fi
   rm -rf "$dir"
-  [[ $out == *"<plist"* ]] || return 1
+  [[ $out == *"<key>StatusCode</key>"* ]] || return 1
   printf '%s\n' "$out" | plist_json | jq -c '
     (.Tests[0] // {}) as $t
     | { status: ($t.StatusCode // ""), groups: (($t.ResponseAttributes // [])[1:]) }'
