@@ -27,10 +27,6 @@ Item {
   property string detail: ""
   property bool joined: false
   property string icon: ""
-  // The row a search in Settings opened, lit a moment: its group hides the
-  // hairlines next to it (Section.qml). Settings' search alone sets it; a
-  // page that lights a row of its own says so with a `lit` of its own.
-  property bool found: false
   // An app's row: where its icon is none or will not draw, the app's
   // initial on a tile in its place, so that a list's apps line up.
   property bool app: false

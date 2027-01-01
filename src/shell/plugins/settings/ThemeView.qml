@@ -33,8 +33,10 @@ Column {
   // <changes>: what it sets, by its path in what this view was given, which
   // Settings shows at once (SettingsState); null for none.
   signal command(var argv, var changes)
-  // What went wrong outside those commands, to say as Settings says theirs.
+  // What went wrong outside those commands, said under <pictures>, or as the
+  // welcome says it.
   signal failed(string message)
+  property alias pictures: pictures
 
   // The backgrounds offered: {path, thumbnail, tile, nova, file}.
   readonly property var backgrounds: root.background ? Commons.Backgrounds.rows : []
@@ -316,6 +318,7 @@ Column {
   // The user's pictures, and Add Pictures…, which copies more in, under
   // them as Settings' other lists have their Add buttons.
   Section {
+    id: pictures
     title: "YOUR PICTURES"
     visible: root.background
     Tiles {
@@ -333,7 +336,11 @@ Column {
       text: picking.running ? "Adding…" : "Add Pictures…"
       bordered: true
       enabled: !picking.running
-      onClicked: picking.running = true
+      tabStop: true
+      onClicked: {
+        pictures.failure = ""
+        picking.running = true
+      }
     }
   }
 }

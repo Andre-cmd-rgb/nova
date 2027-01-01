@@ -1,395 +1,250 @@
 #!/bin/bash
 
 # nova:summary=Open Settings
-# nova:args=[wifi|bluetooth|mobile-data|notifications|sound|displays|keyboard|shortcuts|dictation|printers|battery|performance|screentime|appearance|bar|lock|privacy|apps|language|date-time|updates|about] | state [<section>...]
+# nova:args=[<page>] | state [<section>...]
 
-# Settings is a shell window (shell/plugins/settings). `state` is the one call
-# it makes to fill itself: everything it shows, as JSON, read through the same
-# commands the CLI offers, so the window and the CLI never disagree. Any piece
-# that cannot be read comes back empty rather than failing the whole call.
-# `state <section>...` gives those sections of it alone (appearance, bar,
-# lock, ...: the keys of the whole), which is what Settings reads again after
-# a change.
+# `state` is what Settings shows, as JSON, read through the commands a person
+# would use. Each section of it has a function below, read_<section>, that
+# prints the section's JSON; the sections asked for are read side by side.
+# What a section could not read, it says on stderr, a line each: that goes in
+# the answer's `failed`, by section, and the page shows it. One command that
+# fails takes away no more than its own piece.
 
 set -euo pipefail
 
 NOVA_PATH=${NOVA_PATH:-/usr/share/nova}
+# Elsewhere in the tests.
 DMI=${NOVA_DMI_PATH:-/sys/class/dmi/id}
 RFKILL=${NOVA_RFKILL_PATH:-/sys/class/rfkill}
-USB=${NOVA_USB_PATH:-/sys/bus/usb/devices}
-# The tests', and the pictures', stand-ins (tools/screenshots): /proc, and the
-# two files nova update keeps its release and Arch's date in.
 PROC=${NOVA_PROC:-/proc}
-REPOFILE=${NOVA_REPOFILE:-/etc/pacman.d/nova-repo}
-MIRRORLIST=${NOVA_MIRRORLIST:-/etc/pacman.d/nova-mirrorlist}
-# The installer's word that Chrome is still to come (nova-browser-install).
-BROWSER_PENDING=${NOVA_BROWSER_PENDING:-/var/lib/nova/browser-pending}
-# The shell's settings as the shell has them (in_effect): the same path the
-# shell reads, which is not under XDG_CONFIG_HOME.
+OS_RELEASE=${NOVA_OS_RELEASE:-/etc/os-release}
+PACMAN_LOG=${NOVA_PACMAN_LOG:-/var/log/pacman.log}
+# The shell's settings as the shell has them: in_effect, CLOCK_ENTRY.
 source nova-shell-config
 
-PAGES="wifi bluetooth notifications sound displays keyboard shortcuts dictation printers battery performance appearance bar lock privacy apps language date-time updates about"
+SECTIONS="has appearance battery radios bluetooth displays input nightlight doNotDisturb bar lock apps time locale clock about"
+plugins=$NOVA_PATH/shell/plugins
 
-# Settings reads all of this each time it opens, and after a change made in it
-# the sections that change can alter (`state <section>...`, StateSections.js),
-# so the JSON is made with as few jq as can make it: each is some 6 ms of a
-# processor's time. A part hands its command's text on as it is, and jq
-# makes it JSON once, here or in the jq that puts the parts together.
-#
-# A text's lines, in jq: what `jq -R . | jq -s .` makes of it, an empty line
-# kept, and no line after the last newline.
-LINES='def lines: [splits("\n")] | if .[-1] == "" then .[:-1] else . end;'
-# A command's text as JSON, an object or an array, or the fallback for any
-# other text, none or more than one value. Every part checks a command's JSON
-# with this one: a second check, in bash with jq -e, went by the last of
-# several values and handed `5 {...}` to --argjson, which failed the whole
-# state.
-# shellcheck disable=SC2016 # jq's own variables
-JSON_OR='def json_or(f): (try fromjson catch null) as $v | if ($v | type) == "object" or ($v | type) == "array" then $v else f end;'
-
-# Lines on stdin as a JSON array of strings.
-lines_json() { jq -Rsc "$LINES lines"; }
-
-# A command's output, or nothing if it fails or is missing.
-quiet() { "$@" 2>/dev/null || true; }
-
-# A command's output when it succeeds; nothing when it fails.
-succeeded() {
-  local out
-  out=$("$@" 2>/dev/null) && printf '%s\n' "$out"
-}
-
-themes_json() {
-  quiet nova-theme list --colors |
-    jq -Rsc "$LINES"' lines | map(split("\t") | {name: .[0], background: (.[1] // ""), foreground: (.[2] // ""), accent: (.[3] // "")})'
-}
-
-text_size() {
-  local size
-  size=$(quiet nova-display-text-size | sed -n -E 's/^text size: ([0-9]+) px$/\1/p')
-  echo "${size:-12}"
-}
-
-# What one battery holds when full now and what it held new, and in what:
-# in µWh (wh), or in µAh made µWh by its design voltage, so that two
-# batteries add up; in µAh as they are (ah) where it gives no voltage, which
-# one battery's health does not need. Fails where it gives neither.
-battery_held() { # battery -> full design unit
-  local full design volts unit=wh
-  if full=$(cat "$1/energy_full" 2>/dev/null) && design=$(cat "$1/energy_full_design" 2>/dev/null); then :
-  elif full=$(cat "$1/charge_full" 2>/dev/null) && design=$(cat "$1/charge_full_design" 2>/dev/null); then
-    volts=$(cat "$1/voltage_min_design" 2>/dev/null || true)
-    if [[ $volts =~ ^[1-9][0-9]*$ && $full =~ ^[0-9]+$ && $design =~ ^[0-9]+$ ]]; then
-      full=$((full * volts / 1000000)) design=$((design * volts / 1000000))
-    else
-      unit=ah
-    fi
-  else
-    return 1
-  fi
-  [[ $full =~ ^[0-9]+$ && $design =~ ^[0-9]+$ ]] || return 1
-  echo "$full $design $unit"
-}
-
-# Health is what the batteries hold now against what they held new, the
-# computer's own (whatever their firmware calls them: BAT0, BATT, CMB0; not a
-# mouse's), and of a ThinkPad's two both together; cycles each one's count.
-# lid is what a closed lid does plugged in, powerButton what the button
-# does, hibernate how long sleep on battery lasts before it hibernates (empty
-# on a computer that cannot). empty is where this battery runs out, as
-# Battery Life learned it from the times it did (nova battery empty): the
-# gauge's percent counted as empty, 0 where none is learned.
-battery_json() {
-  local bat bats full=0 design=0 f d u count health=null cycles=() held=()
-  if ! bats=$(nova-hw-battery 2>/dev/null); then
-    echo '{"present":false}'
+# What <command> prints; where it fails, or hangs, a line that says <what>
+# could not be read, and why.
+ask() { # <what> <command>...
+  local what=$1 said code=0
+  shift
+  if ! command -v "$1" >/dev/null; then
+    echo "$what: $1 is not installed" >&2
     return
   fi
-  while IFS= read -r bat; do
-    if read -r f d u < <(battery_held "$bat"); then held+=("$f $d $u"); fi
-    count=$(cat "$bat/cycle_count" 2>/dev/null || true)
-    [[ ! $count =~ ^[0-9]+$ ]] || cycles+=("$count")
-  done <<<"$bats"
-  # Added up in one unit: a battery in µAh with no voltage beside one in µWh
-  # is left out of the sum, which the other then is alone.
-  local only=ah
-  [[ " ${held[*]} " != *" wh "* ]] || only=wh
-  for f in "${held[@]}"; do
-    read -r f d u <<<"$f"
-    [[ $u == "$only" ]] || continue
-    full=$((full + f)) design=$((design + d))
-  done
-  ((design > 0)) && health=$((full * 100 / design))
-  jq -nc \
-    --argjson health "$health" --argjson cycles "$(printf '%s\n' "${cycles[@]}" | jq -sc 'map(numbers)')" \
-    --arg lid "$(quiet nova-power-lid)" --arg powerButton "$(quiet nova-power-button)" \
-    --arg hibernate "$(quiet nova-power-hibernate)" \
-    --arg limit "$(succeeded nova-battery-limit --json)" \
-    --arg empty "$(succeeded nova-battery empty --json)" \
-    "$JSON_OR"' ($limit | json_or({kind: "none", limit: null, on: false, start: null, lowest: null, highest: null})) as $limit
-      | ($empty | json_or({percent: 0, runs: 0, hibernate: 0})) as $empty
-      | {present: true, health: $health, cycles: $cycles, limit: $limit,
-      lid: $lid, powerButton: $powerButton, hibernate: $hibernate, empty: $empty}'
+  said=$(mktemp -p "$work")
+  timeout "${NOVA_SETTINGS_PATIENCE:-5}" "$@" 2>"$said" || code=$?
+  ((code != 124)) || echo "$1 took too long" >"$said"
+  ((code == 0)) || echo "$what: $(tail -n 1 "$said" | sed "s/^$1: //" | grep . || echo "$1 failed ($code)")" >&2
 }
 
-# The radios this computer has, by rfkill type (wlan, bluetooth, wwan), switched
-# off or not: Settings has a page for each.
-radios_json() {
-  cat "$RFKILL"/rfkill*/type 2>/dev/null | sort -u | lines_json
-}
-
-# The bar widgets that may be switched off, by their manifests'
-# barWidget.switchable: the others are always on the bar. One that shows only
-# while another plugin is on (barWidget.shownWith: Screen Time's) names it,
-# by id and by name.
-# All the manifests are read by one jq: a broken one, which the build
-# refuses (tools/plugin-index), leaves the list empty.
-widgets_json() {
-  local manifests=()
-  mapfile -d '' manifests < <(find "$NOVA_PATH/shell/plugins" \( -name manifest.json -o -name '*.manifest.json' \) -print0 2>/dev/null)
-  ((${#manifests[@]} > 0)) && jq -sc 'map(objects) | (map({key: (.id // ""), value: .name}) | from_entries) as $names
-      | map(select(((.kinds // []) | index("bar-widget")) != null and .barWidget.switchable == true)
-        | {id, name: (.barWidget.displayName // .name)}
-          + ((.barWidget.shownWith | strings | {shownWith: ., shownWithName: ($names[.] // .)}) // {}))
-      | sort_by(.name | ascii_downcase)' -- "${manifests[@]}" 2>/dev/null || echo '[]'
-}
-
-# The default apps, and the installed ones to choose from: each helper's
-# own list (--installed), the one it sets from. A copy here lacked Brave
-# Origin, which nova-default-browser takes. browserPending: Chrome installs by
-# itself once online, as the installer could not build it.
-defaults_json() {
-  local pending=false
-  [[ ! -e $BROWSER_PENDING ]] || pending=true
-  jq -nc \
-    --argjson pending "$pending" \
-    --arg browser "$(quiet nova-default-browser)" \
-    --arg editor "$(quiet nova-default-editor)" \
-    --arg terminal "$(quiet nova-default-terminal)" \
-    --arg browsers "$(quiet nova-default-browser --installed)" \
-    --arg editors "$(quiet nova-default-editor --installed)" \
-    --arg terminals "$(quiet nova-default-terminal --installed)" \
-    "$LINES"' {browser: $browser, editor: $editor, terminal: $terminal,
-      browsers: ($browsers | lines), editors: ($editors | lines), terminals: ($terminals | lines),
-      browserPending: $pending}'
-}
-
-# How many lines a command prints; 0 when it fails.
-count_lines() { "$@" 2>/dev/null | grep -c . || true; }
-
-# true or false, as a command succeeds or not.
 yes_no() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
 
-fonts_json() { quiet nova-font-list | lines_json; }
+# In jq: a text's lines, and a command's JSON object, or an empty one.
+JQ='def lines: split("\n") | map(select(. != ""));
+  def object: (try fromjson catch null) | objects // {};'
 
-# The windows' borders and the gaps between them, each on unless the
-# Hyprland toggle that takes it away is (nova-hyprland-toggle window-no-borders,
-# window-no-gaps). No gaps takes the borders away too, which Appearance says
-# beside its switch for them.
-windows_json() {
-  local borders=true gaps=true
-  if nova-hyprland-toggle-enabled window-no-borders 2>/dev/null; then borders=false; fi
-  if nova-hyprland-toggle-enabled window-no-gaps 2>/dev/null; then gaps=false; fi
-  printf '{"borders":%s,"gaps":%s}\n' "$borders" "$gaps"
+# What this computer has, which says which pages show (pages.json).
+read_has() {
+  printf '{"wifi":%s,"bluetooth":%s,"battery":%s,"firmware":%s}\n' \
+    "$(yes_no grep -qsx wlan "$RFKILL"/rfkill*/type)" "$(yes_no grep -qsx bluetooth "$RFKILL"/rfkill*/type)" \
+    "$(yes_no nova-hw-battery)" "$(yes_no command -v fwupdmgr)"
 }
 
-# Whether this system tests release candidates: nova update's own file
-# (CANDIDATES there), which `nova update --candidates on` makes; that
-# command says it in a sentence, for people.
-candidates_json() {
-  local file=${NOVA_UPDATE_CANDIDATES:-${XDG_CONFIG_HOME:-$HOME/.config}/nova/update-candidates}
-  if [[ -e $file ]]; then echo true; else echo false; fi
+# adaptive is empty for a theme that is not, which nova-theme says by failing.
+read_appearance() {
+  jq -nc \
+    --arg theme "$(ask "the theme" nova-theme current)" \
+    --arg themes "$(ask "the themes" nova-theme list --colors)" \
+    --arg adaptive "$(nova-theme adaptive 2>/dev/null)" \
+    --arg background "$(ask "the background" nova-theme bg current)" \
+    --arg backgrounds "$(ask "the backgrounds" nova-theme bg list)" \
+    --arg font "$(ask "the font" nova-font-current)" \
+    --arg fonts "$(ask "the fonts" nova-font-list)" \
+    --arg size "$(ask "the text size" nova-display-text-size)" \
+    --argjson bare "$(yes_no nova-hyprland-toggle-enabled window-no-borders)" \
+    --argjson tight "$(yes_no nova-hyprland-toggle-enabled window-no-gaps)" \
+    "$JQ"' {theme: $theme, adaptive: $adaptive, background: $background, backgrounds: ($backgrounds | lines | length),
+      themes: ($themes | lines | map(split("\t") | {name: .[0], background: (.[1] // ""), foreground: (.[2] // ""), accent: (.[3] // "")})),
+      font: $font, fonts: ($fonts | lines),
+      textSize: ([$size | scan("text size: ([0-9]+) px") | .[0] | tonumber] | first // 12),
+      windowBorders: ($bare | not), windowGaps: ($tight | not)}'
 }
 
-# Fingerprint setup needs fprintd and a reader it can drive. Asking starts
-# fprintd if it is not running, which it leaves again once idle: a third of a
-# second, and the reader woken, every time Settings reads its state. So the
-# answer is kept for this boot in the runtime folder, for as long as the same
-# USB devices are plugged in (a reader is one, or built in): a reader for all
-# that time, none for a minute of it, as an fprintd only just started may not
-# have found its reader yet. No answer from fprintd is not kept.
+# The settings of the shell's own (shell.json), which state() puts in
+# $work/config.
+of_config() { jq -c "$@" "$work/config"; }
+
+read_nightlight() { of_config '.nightlight | objects // {}'; }
+
+read_doNotDisturb() { of_config '.doNotDisturb | objects // {}'; }
+
+read_clock() {
+  of_config "$CLOCK_ENTRY"' | if . == null then {} else
+    {format: ((.format | strings) // ""), formatAlt: ((.formatAlt | strings) // ""),
+     hours: (if (.hours | tostring) == "12" then 12 else 24 end)} end'
+}
+
+# widgets are the ones with a switch: barWidget.switchable in their manifests.
+read_bar() {
+  local widgets
+  widgets=$(ask "the widgets" jq -c 'map(.manifest | select(.barWidget.switchable? == true)
+    | {id, name: (.barWidget.displayName // .name)}) | sort_by(.name | ascii_downcase)' "$plugins/index.json")
+  of_config --argjson widgets "${widgets:-[]}" '(.bar.transparent == true) as $transparent
+    | ([.bar.layout | objects | (.left, .center, .right) | arrays | .[]]) as $entries
+    | ($entries | map(objects | select(.id == "nova.tray")) | first // {}) as $tray
+    | {transparent: $transparent, widgets: $widgets,
+       shown: ($entries | map(if type == "string" then . else objects | select(.off != true) | .id // empty end)),
+       hiddenTray: [$tray.hidden | arrays | .[] | strings],
+       hiddenTrayNames: (($tray.names | objects | with_entries(select(.value | type == "string"))) // {})}'
+}
+
+read_lock() {
+  of_config --slurpfile nova "$DEFAULTS_FILE" --argjson fingerprint "$(yes_no fingerprint_reader)" '
+    (($nova[0].idle // {}) + (.idle | objects // {} | with_entries(select(.value | type == "number")))) as $idle
+    | {seconds: $idle.lock, screenOff: $idle.screenOff, screenOffOnBattery: $idle.screenOffOnBattery, fingerprint: $fingerprint}'
+}
+
+# Asking wakes fprintd and the reader, so a yes is kept for this boot.
 fingerprint_reader() {
-  local devices plugged="" vendor kept=${XDG_RUNTIME_DIR:-}/nova/fingerprint-reader
+  local kept=${XDG_RUNTIME_DIR:-/run/user/$UID}/nova/fingerprint-reader
+  [[ ! -e $kept ]] || return 0
   command -v fprintd-enroll >/dev/null || return 1
-  for vendor in "$USB"/*/idVendor; do
-    [[ -r $vendor ]] && plugged+="$(<"$vendor"):$(<"${vendor%/*}/idProduct") "
-  done
-  if [[ -n ${XDG_RUNTIME_DIR:-} && -r $kept ]] && { IFS= read -r devices && IFS= read -r found; } <"$kept" &&
-    [[ $devices == "${plugged:-none}" ]] && { [[ $found == yes ]] || [[ -n $(find "$kept" -newermt '-1 minute' 2>/dev/null) ]]; }; then
-    [[ $found == yes ]]
-    return
-  fi
-  devices=$(busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager \
-    net.reactivated.Fprint.Manager GetDevices 2>/dev/null) || return 1
-  found=no
-  [[ $devices != "ao "[1-9]* ]] || found=yes
-  if [[ -n ${XDG_RUNTIME_DIR:-} ]] && mkdir -p "${kept%/*}" 2>/dev/null; then
-    printf '%s\n%s\n' "${plugged:-none}" "$found" >"$kept.$$" 2>/dev/null && mv -f "$kept.$$" "$kept" 2>/dev/null
-  fi
-  [[ $found == yes ]]
+  [[ $(busctl --system call net.reactivated.Fprint /net/reactivated/Fprint/Manager \
+    net.reactivated.Fprint.Manager GetDevices) == "ao "[1-9]* ]] || return 1
+  mkdir -p "${kept%/*}"
+  : >"$kept"
 }
 
-header_value() { # file key: a "# key: value" line nova update writes
-  [[ -r $1 ]] && sed -n -E "s/^# $2: *(.*)$/\1/;T;p;q" "$1"
-  return 0
+# health: what the batteries hold of what they held new, in per cent, a
+# ThinkPad's two together.
+read_battery() {
+  local batteries bat unit full new now=0 was=0 health=null cycles=() count present=false lid="" hibernate="" limit="" empty=""
+  batteries=$(nova-hw-battery 2>/dev/null) || batteries=""
+  if [[ -n $batteries ]]; then
+    present=true
+    while IFS= read -r bat; do
+      for unit in energy charge; do
+        if read -r full 2>/dev/null <"$bat/${unit}_full" && read -r new 2>/dev/null <"$bat/${unit}_full_design"; then
+          now=$((now + full)) was=$((was + new))
+          break
+        fi
+      done
+      if read -r count 2>/dev/null <"$bat/cycle_count"; then cycles+=("$count"); fi
+    done <<<"$batteries"
+    ((was == 0)) || health=$((now * 100 / was))
+    lid=$(ask "what closing the lid does" nova-power-lid)
+    # It fails where the computer cannot hibernate.
+    hibernate=$(nova-power-hibernate 2>/dev/null)
+    limit=$(ask "the charge limit" nova-battery-limit --json)
+    empty=$(ask "where the battery runs out" nova-battery empty --json)
+  fi
+  jq -nc --argjson present "$present" --argjson health "$health" --arg cycles "${cycles[*]}" \
+    --arg lid "$lid" --arg button "$(ask "what the power button does" nova-power-button)" \
+    --arg hibernate "$hibernate" --arg limit "$limit" --arg empty "$empty" \
+    "$JQ"' {present: $present, health: $health, cycles: ($cycles | split(" ") | map(tonumber)),
+      limit: ($limit | object), empty: ($empty | object), lid: $lid, powerButton: $button, hibernate: $hibernate}'
 }
 
-about_json() {
-  local model cpu mem_kb disk
-  # The name is in another DMI field from maker to maker; nova-hw-model knows.
-  model=$(NOVA_DMI_PATH=$DMI nova-hw-model 2>/dev/null || true)
-  cpu=$(sed -n -E 's/^model name\s*:\s*//p;T;q' "$PROC/cpuinfo" 2>/dev/null | sed -E 's/\((R|TM)\)//g; s/ CPU//; s/ @.*//; s/ +/ /g')
-  mem_kb=$(awk '/^MemTotal:/ { print $2; exit }' "$PROC/meminfo" 2>/dev/null || echo 0)
-  disk=$(df -B1 --output=size,avail / 2>/dev/null | awk 'NR == 2 { print $1 "\t" $2 }')
+read_radios() { cat "$RFKILL"/rfkill*/type 2>/dev/null | jq -Rnc '[inputs] | unique'; }
+
+read_bluetooth() { ask "Bluetooth Low Energy" nova-bluetooth-le --json; }
+
+read_displays() { ask "the displays" nova-monitor list --json; }
+
+read_input() { ask "the keyboard and the pointer" nova-input --json; }
+
+read_time() { ask "the date and the time" nova-time --json; }
+
+read_locale() { ask "the language and the region" nova-locale --json; }
+
+read_apps() {
   jq -nc \
-    --arg version "$(pacman -Q nova 2>/dev/null | awk '{ sub(/-[0-9]+$/, "", $2); print $2 }')" \
-    --arg release "$(header_value "$REPOFILE" nova-release)" \
-    --arg archDate "$(header_value "$MIRRORLIST" arch-date)" \
-    --arg model "$model" --arg vendor "$(cat "$DMI/sys_vendor" 2>/dev/null || true)" \
-    --arg cpu "$cpu" --argjson memory "$((${mem_kb:-0} * 1024))" \
-    --arg disk "$disk" --arg kernel "$(uname -r)" --arg hostname "$(cat "$PROC/sys/kernel/hostname" 2>/dev/null || true)" \
-    '{version: $version, release: $release, archDate: $archDate, model: $model, vendor: $vendor,
-      cpu: $cpu, memory: $memory, kernel: $kernel, hostname: $hostname,
-      disk: ($disk | split("\t") | {size: ((.[0] // "0") | tonumber), free: ((.[1] // "0") | tonumber)})}'
+    --arg browser "$(ask "the web browser" nova-default-browser)" \
+    --arg browsers "$(ask "the web browsers" nova-default-browser --installed)" \
+    --arg editor "$(ask "the editor" nova-default-editor)" \
+    --arg editors "$(ask "the editors" nova-default-editor --installed)" \
+    --arg terminal "$(ask "the terminal" nova-default-terminal)" \
+    --arg terminals "$(ask "the terminals" nova-default-terminal --installed)" \
+    "$JQ"' {browser: $browser, editor: $editor, terminal: $terminal,
+      browsers: ($browsers | lines), editors: ($editors | lines), terminals: ($terminals | lines)}'
 }
 
-# The state's sections, the keys of its JSON in their order, and the parts
-# each is made from. `nova-settings state <section>...` reads those alone:
-# Settings reads the whole as it opens, and after a change only the
-# sections the change can alter (settings/StateSections.js): a few of the
-# processes the whole starts.
-SECTIONS="appearance battery radios bluetooth displays input nightlight doNotDisturb bar lock apps time locale clock updates about"
-declare -A PARTS_OF=(
-  [appearance]="theme themes background backgrounds adaptive font fonts textSize windows"
-  [battery]=battery [radios]=radios [bluetooth]=bluetooth
-  [displays]=displays [input]=input [nightlight]=config [doNotDisturb]=config
-  [bar]="config widgets" [lock]="config idleDefaults fingerprint"
-  [apps]=defaults [time]=time [locale]=locale [clock]=config [updates]=candidates [about]=about
-)
-# The parts that are JSON (--argjson below), null where not read; the others
-# are text, none where not read.
-JSON_PARTS="themes backgrounds fonts textSize battery radios widgets fingerprint defaults about candidates"
+# The maker and the model. Lenovo has the model's name in the version, and a
+# computer put together at home has only its board's.
+computer() {
+  local vendor model
+  vendor=$(dmi sys_vendor) model=$(dmi product_name)
+  if [[ $vendor == LENOVO ]]; then vendor=Lenovo model=$(dmi product_version); fi
+  if [[ -z $model ]]; then vendor=$(dmi board_vendor) model=$(dmi board_name); fi
+  vendor=$(sed -E 's/,? (inc|corp|corporation|co|ltd|gmbh|computer|technology|international|electronics)\b.*//I; s/^ASUSTeK$/ASUS/' <<<"$vendor")
+  if [[ ${model,,} == "${vendor,,}"* ]]; then echo "$model"; else echo "$vendor $model"; fi
+}
 
-# Each part is read at once, all of them side by side, into a file of its own:
-# the whole takes as long as the slowest part, not as long as all of them one
-# after another. A part runs without errexit, as a command substitution
-# would: one that stumbles halfway gives what it has, never an empty file
-# that breaks the whole. The parts that are a command's JSON as it is are
-# checked in the jq that puts them together (json_or there). A part no
-# section asked for is not read, and the answer leaves out the sections it
-# would have made.
+dmi() { # <field> -> what the maker wrote in it
+  local text
+  read -r text 2>/dev/null <"$DMI/$1" || return 0
+  case ${text,,} in
+    "to be filled"* | "default string" | "system "* | "not "* | none | unknown | o.e.m.*) ;;
+    *) echo "$text" ;;
+  esac
+}
+
+graphics() {
+  lspci -mm 2>/dev/null | awk -F'"' '$2 ~ /VGA|3D|Display/ {
+    vendor = $4; name = $6
+    if (match(vendor, /\[[^]\/]*/)) vendor = substr(vendor, RSTART + 1, RLENGTH - 1)
+    else sub(/,? (Corporation|Inc).*/, "", vendor)
+    if (match(name, /\[.*\]/)) name = substr(name, RSTART + 1, RLENGTH - 2)
+    print vendor " " name
+  }'
+}
+
+# CachyOS has no versions: the day it was last updated says how new it is.
+read_about() {
+  jq -nc \
+    --arg computer "$(computer)" --arg gpu "$(graphics)" \
+    --arg cpu "$(sed -n -E '/^model name/{s/^[^:]*: *//; s/\((R|TM)\)//g; s/ CPU//; s/ @.*//; s/ +/ /g; p; q}' "$PROC/cpuinfo")" \
+    --argjson memory "$(awk '/^MemTotal:/ { printf "%.0f", $2 * 1024 }' "$PROC/meminfo")" \
+    --arg disk "$(df -B1 --output=size,avail / | tail -n 1)" \
+    --arg kernel "$(uname -r)" --arg hostname "$(cat "$PROC/sys/kernel/hostname")" \
+    --arg system "$(sed -n -E 's/^PRETTY_NAME="?([^"]*)"?$/\1/p' "$OS_RELEASE")" \
+    --arg updated "$(tac "$PACMAN_LOG" 2>/dev/null | grep -m 1 'starting full system upgrade' | cut -c 2-11)" \
+    --arg packages "$(pacman -Q nova hyprland quickshell qt6-base 2>/dev/null)" \
+    "$JQ"' ($packages | lines | map(split(" ") | {key: .[0], value: (.[1] | sub("^[0-9]+:"; "") | sub("-[0-9.]+$"; ""))})
+      | from_entries) as $packages
+    | {version: ($packages.nova // ""), packages: ($packages | del(.nova)), system: $system, updated: $updated, kernel: $kernel,
+       computer: $computer, cpu: $cpu, gpu: ($gpu | lines), memory: $memory,
+       disk: ([$disk | splits(" +") | tonumber?] | {size: (.[0] // 0), free: (.[1] // 0)}), hostname: $hostname}'
+}
+
 state() {
-  local dir section name sections=${*:-$SECTIONS} wanted=' '
-  for section in $sections; do
-    if [[ -z ${PARTS_OF[$section]:-} ]]; then
-      echo "nova-settings: no section '$section' of the state; the sections are: $SECTIONS" >&2
-      return 2
-    fi
-    wanted+="${PARTS_OF[$section]} "
+  local section args=()
+  # shellcheck disable=SC2086 # a word each
+  (($#)) || set -- $SECTIONS
+  for section; do
+    [[ " $SECTIONS " == *" $section "* ]] || usage_error "no section '$section' of the state; the sections are: $SECTIONS"
   done
-  dir=$(mktemp -d)
+  work=$(mktemp -d)
   # shellcheck disable=SC2064 # the folder made now
-  trap "rm -rf -- '$dir'" EXIT
-  # shellcheck disable=SC2068 # each section's parts are words
-  for name in ${PARTS_OF[@]}; do
-    if [[ " $JSON_PARTS " == *" $name "* ]]; then printf null >"$dir/$name"; else : >"$dir/$name"; fi
-  done
-  part() { # name command...
-    local name=$1
-    [[ $wanted == *" $name "* ]] || return 0
-    shift
+  trap "rm -rf -- '$work'" EXIT
+  in_effect >"$work/config" 2>/dev/null || echo '{}' >"$work/config"
+  for section; do
+    args+=(--rawfile "$section" "$work/$section.json" --rawfile "why_$section" "$work/$section.why")
+    # No errexit: a section that stumbles gives the rest.
     (
-      # No errexit: a part that stumbles halfway gives what it has (above).
-      set +e
-      "$@"
-    ) >"$dir/$name" 2>/dev/null &
-  }
-  part config succeeded in_effect
-  # Nova's own idle times, for a setting the user's shell.json lacks.
-  part idleDefaults succeeded jq -c '.idle | objects' "$DEFAULTS_FILE"
-  part theme quiet nova-theme current
-  part themes themes_json
-  part background quiet nova-theme bg current
-  part backgrounds count_lines nova-theme bg list
-  part adaptive quiet nova-theme adaptive
-  part font quiet nova-font-current
-  part fonts fonts_json
-  part textSize text_size
-  part windows windows_json
-  part battery battery_json
-  part radios radios_json
-  part bluetooth succeeded nova-bluetooth-le --json
-  part displays succeeded nova-monitor list --json
-  part input succeeded nova-input --json
-  part widgets widgets_json
-  part fingerprint yes_no fingerprint_reader
-  part defaults defaults_json
-  part about about_json
-  part candidates candidates_json
-  part time succeeded nova-time --json
-  part locale succeeded nova-locale --json
+      set +eo pipefail
+      "read_$section"
+    ) >"$work/$section.json" 2>"$work/$section.why" &
+  done
   wait
-  jq -nc \
-    --arg theme "$(<"$dir/theme")" \
-    --argjson themes "$(<"$dir/themes")" \
-    --arg background "$(<"$dir/background")" \
-    --argjson backgrounds "$(<"$dir/backgrounds")" \
-    --arg adaptive "$(<"$dir/adaptive")" \
-    --arg font "$(<"$dir/font")" \
-    --argjson fonts "$(<"$dir/fonts")" \
-    --argjson textSize "$(<"$dir/textSize")" \
-    --arg windows "$(<"$dir/windows")" \
-    --argjson battery "$(<"$dir/battery")" \
-    --argjson radios "$(<"$dir/radios")" \
-    --arg bluetooth "$(<"$dir/bluetooth")" \
-    --arg displays "$(<"$dir/displays")" \
-    --arg input "$(<"$dir/input")" \
-    --arg config "$(<"$dir/config")" \
-    --arg idleDefaults "$(<"$dir/idleDefaults")" \
-    --argjson widgets "$(<"$dir/widgets")" \
-    --argjson fingerprint "$(<"$dir/fingerprint")" \
-    --argjson defaults "$(<"$dir/defaults")" \
-    --argjson about "$(<"$dir/about")" \
-    --argjson candidates "$(<"$dir/candidates")" \
-    --arg time "$(<"$dir/time")" \
-    --arg locale "$(<"$dir/locale")" \
-    --argjson firmware "$(command -v fwupdmgr >/dev/null && echo true || echo false)" \
-    --arg sections "$sections" \
-    "$JSON_OR"' ($config | json_or({})) as $config | ($idleDefaults | json_or({})) as $nova | ($bluetooth | json_or(null)) as $bluetooth
-      | ($displays | json_or({displays: [], pending: null})) as $displays | ($input | json_or({})) as $input
-      | ($windows | json_or({})) as $windows
-      | {appearance: {theme: $theme, themes: $themes, background: $background, backgrounds: $backgrounds,
-                   font: $font, fonts: $fonts, textSize: $textSize, adaptive: $adaptive,
-                   windowBorders: ($windows.borders != false), windowGaps: ($windows.gaps != false)},
-      battery: $battery,
-      radios: $radios,
-      bluetooth: $bluetooth,
-      displays: $displays,
-      input: $input,
-      nightlight: ($config.nightlight | objects // {}),
-      doNotDisturb: ($config.doNotDisturb | objects // {}),
-      bar: {transparent: ($config.bar.transparent == true),
-            widgets: $widgets,
-            shown: [($config.bar.layout // {}) | (.left // [], .center // [], .right // [])[]
-              | if type == "string" then . else (objects | select(.off != true) | .id // empty) end],
-            hiddenTray: [($config.bar.layout // {}) | (.left // [], .center // [], .right // [])[]
-              | select(.id? == "nova.tray") | (.hidden // [])[] | strings],
-            hiddenTrayNames: ([($config.bar.layout // {}) | (.left // [], .center // [], .right // [])[]
-              | select(.id? == "nova.tray") | .names | objects | with_entries(select(.value | type == "string"))] | add // {})},
-      lock: {seconds: (if ($config.idle.lock | type) == "number" then $config.idle.lock else 300 end),
-             screenOff: ($config.idle.screenOff | numbers // $nova.screenOff),
-             screenOffOnBattery: ($config.idle.screenOffOnBattery | numbers // $nova.screenOffOnBattery),
-             fingerprint: $fingerprint},
-      apps: $defaults,
-      time: ($time | json_or({})),
-      locale: ($locale | json_or({})),
-      clock: ($config | '"$CLOCK_ENTRY"'
-        | if . == null then {} else {format: ((.format | strings) // ""), formatAlt: ((.formatAlt | strings) // ""),
-          hours: (if (.hours | tostring) == "12" then 12 else 24 end)} end),
-      updates: {candidates: $candidates, firmware: $firmware},
-      about: $about}
-      | ($sections | [splits(" +") | select(. != "")]) as $sections
-      | with_entries(select(.key as $key | $sections | index($key)))'
+  jq -nc "${args[@]}" '$ARGS.named as $read
+    | [$read | keys_unsorted[] | select(startswith("why_") | not)
+        | {key: ., value: (($read[.] | try fromjson catch null) // null), why: ($read["why_" + .] | rtrimstr("\n"))}
+        | if .value == null and .why == "" then .why = "it gave no answer" else . end]
+    | (map({key, value}) | from_entries) + {failed: (map(select(.why != "") | {key, value: .why}) | from_entries)}'
 }
 
 case ${1:-} in
@@ -397,14 +252,13 @@ case ${1:-} in
     shift
     state "$@"
     ;;
-  -h | --help) echo "Usage: nova settings [${PAGES// /|}] | nova settings state [${SECTIONS// /|}]..." ;;
+  -h | --help) echo "Usage: nova settings [<page>] | nova settings state [<section>...]" ;;
   *)
     page=${1:-}
-    if [[ -n $page && " $PAGES " != *" $page "* ]]; then
-      echo "nova-settings: no page '$page'; the pages are: $PAGES" >&2
-      exit 2
+    if [[ -n $page ]] && ! jq -e --arg page "$page" 'any(.id == $page)' "$plugins/settings/pages.json" >/dev/null; then
+      usage_error "no page '$page'; the pages are: $(jq -r 'map(.id) | join(" ")' "$plugins/settings/pages.json")"
     fi
     nova-shell shell summon nova.settings "$(jq -nc --arg page "$page" '{page: $page}')" >/dev/null ||
-      { echo "nova-settings: could not open Settings; is the shell running?" >&2; exit 1; }
+      fail "could not open Settings; is the shell running?"
     ;;
 esac

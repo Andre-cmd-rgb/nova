@@ -1,0 +1,118 @@
+// stub: bin/nova-theme backgrounds
+import QtQuick
+import Quickshell
+import "plugins/settings" as Settings
+import "lib"
+
+// Settings' own pages, each given what nova-settings says: what they show
+// of it, and the command each of their controls runs, with what it sets.
+ShellRoot {
+  id: test
+
+  property var ran: []
+  readonly property var run: (argv, changes) => { test.ran = [argv.join(" "), changes] }
+
+  function same(got, want, what) {
+    const ok = JSON.stringify(got) === JSON.stringify(want)
+    console.log((ok ? "ok   " : "FAIL ") + what + (ok ? "" : ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want)))
+  }
+
+  function all(item, match) {
+    let found = match(item) ? [item] : []
+    for (const child of item.children) found = found.concat(all(child, match))
+    return found
+  }
+
+  // The row with this label that shows, and the control in it.
+  function row(view, label) {
+    return all(view, item => item.label === label && item.settingsRow === true && item.visible)[0] || null
+  }
+
+  function control(view, label) {
+    return all(row(view, label), item => item.options !== undefined)[0]
+  }
+
+  FloatingWindow {
+    implicitWidth: 600
+    implicitHeight: 900
+
+    Item { id: over; width: 560; height: 600 }
+
+    Column {
+      width: 560
+
+      Settings.AppearanceView {
+        id: appearance
+        width: parent.width
+        run: test.run
+        info: ({ theme: "nord", fonts: ["Hack", "Inter"], font: "Hack", textSize: 13, windowBorders: true, windowGaps: false })
+      }
+      Settings.BarView {
+        id: bar
+        width: parent.width
+        run: test.run
+        info: ({ transparent: true, widgets: [{ id: "nova.cpu", name: "CPU" }, { id: "nova.weather", name: "Weather" }], shown: ["nova.clock", "nova.weather"] })
+      }
+      Settings.LockView {
+        id: lock
+        width: parent.width
+        run: test.run
+        overlayParent: over
+        info: ({ seconds: 300, screenOff: 300, screenOffOnBattery: 60, fingerprint: false })
+      }
+      Settings.AppsView {
+        id: apps
+        width: parent.width
+        run: test.run
+        info: ({ browser: "firefox", browsers: ["firefox"], editor: "zeditor", editors: ["code", "zed"], terminal: "foot", terminals: [] })
+      }
+      Settings.AboutView {
+        id: about
+        width: parent.width
+        info: ({
+          version: "2.0.0rc.1", packages: { hyprland: "0.57.2", quickshell: "0.3.2" }, system: "CachyOS", updated: "2026-12-30", kernel: "7.0.1-1-cachyos",
+          computer: "Lenovo ThinkPad X1", cpu: "Intel Core i7", gpu: ["Intel Iris Xe Graphics"], memory: 33285996544, disk: { size: 1000204886016, free: 5e11 }, hostname: "sundial"
+        })
+      }
+    }
+  }
+
+  Component.onCompleted: Qt.callLater(check)
+
+  function check() {
+    same([row(appearance, "Gaps between windows").checked, row(appearance, "Window borders").checked], [false, true], "Appearance: gaps off, borders on")
+    same(row(appearance, "Window borders").detail, "Hidden while there are no gaps", "no gaps take the borders with them, and that is said")
+    row(appearance, "Window borders").clicked()
+    same(test.ran, ["nova-hyprland-toggle window-no-borders on", { windowBorders: false }], "borders off is Hyprland's toggle on")
+    control(appearance, "Font").changed("Inter")
+    same(test.ran, ["nova-font-set Inter", { font: "Inter" }], "a font")
+
+    row(bar, "CPU").clicked()
+    same(test.ran, ["nova-bar put nova.cpu", { shown: ["nova.clock", "nova.weather", "nova.cpu"] }], "Menu Bar: a widget on")
+    row(bar, "Weather").clicked()
+    same(test.ran, ["nova-bar remove nova.weather", { shown: ["nova.clock"] }], "and off")
+    row(bar, "Transparent").clicked()
+    same(test.ran, ["nova-bar transparent false", { transparent: false }], "the bar solid")
+
+    same(row(lock, "On battery"), null, "Lock Screen: one time to dark without a battery")
+    lock.sections = { has: { battery: true } }
+    const battery = control(lock, "On battery")
+    same(battery.value, "1", "and one on battery with one")
+    battery.changed("never")
+    same(test.ran, ["nova-idle-screen-off battery never", { screenOffOnBattery: 0 }], "which is set apart")
+    const sheets = () => all(over, item => item.opened === true).length
+    same(sheets(), 0, "no sheet is up")
+    lock.args = { page: "lock", sheet: "password" }
+    same(sheets(), 1, "opened for the password, its sheet is")
+
+    same(control(apps, "Editor").options.map(one => one.label), ["VS Code", "Zed"], "Default Apps: the editors by name, Zed once")
+    same([control(apps, "Editor").value, control(apps, "Terminal").options.map(one => one.label)], ["zed", ["Foot"]], "and the one set, listed or not")
+
+    same([about.nova, about.memory(33285996544), about.disk(1000204886016)], ["2.0.0-rc.1", "32 GB", "1.0 TB"], "About: a release by its name, sizes as the box has them")
+    const details = about.details()
+    same([/Hyprland|hyprland 0\.57\.2/.test(details), /ThinkPad X1/.test(details), /updated 2026-12-30/.test(details)], [true, true, true], "Copy Details has the versions and the computer")
+    same(details.indexOf("sundial"), -1, "and not its name")
+    console.log("DONE")
+    Qt.quit()
+  }
+}

@@ -2,208 +2,140 @@ import QtQuick
 import Quickshell.Io
 import qs.Commons
 import "Asked.js" as Asked
-import "StateSections.js" as Sections
 
-// What Settings' window and the welcome show, and how they change it.
-// `nova-settings state` fills <info>; a change is the same command the CLI
-// offers (nova-theme set, nova battery limit, ...), run one at a time and in
-// order, and the state is read again once the last is done, so what the
-// window shows is what is set. A command that fails leaves its last line in
-// <failure>. The whole state is read as the window opens; after a change,
-// the sections of it the change can alter (StateSections.js), each
-// command's together, in one read once the last is done.
+// What Settings and the welcome show, and how they change it. `nova-settings
+// state` fills <info>; a change is a command run() is given, run one at a
+// time and in order, and the state is read again once the last is done, so
+// that what is shown is what is set.
 //
-// A change shows at once: what it sets (run's <changes>, by path in the
-// state, "bar.transparent": true) is laid over what was read, so that a
-// switch moves as it is clicked, not a command and a read later. It stays
-// laid over until a read begun after its command was done comes back, which
-// has it as it is; a read that fails keeps what is on screen, and says it
-// could not read the settings, unless a change's failure is being said. A
-// change whose command failed, or could not start, goes at once, with its
-// failure said, and the read after has it as it is.
-//
-// The displays alone are read again (loadDisplays: `nova monitor list
-// --json`) as Hyprland says they changed (DisplaysWatch), and when the
-// Displays page asks. Between that and a read of the whole, the displays
-// shown are the ones of the read begun last.
+// A change shows at once: what it sets is laid over what was read until a
+// read begun after its command has it as it is. One that fails goes at once,
+// and says why in <failure>.
 QtObject {
   id: settings
 
-  // `info`, not `data`: `data` is QQuickItem's default property.
-  readonly property var info: Asked.over(read, asked)
-  property bool loaded: false
-  property string failure: ""
-  property bool reloadWanted: false
-  property var queue: []
+  // The sections of the state to read; null for every one.
+  property var sections: null
+  // A file that keeps the last answer, shown until the first read is done;
+  // "" for none.
+  property string keep: ""
 
-  // What the last read gave.
+  // `info`, not `data`, which is an Item's own.
+  readonly property var info: Asked.over(read, asked)
+  // Whether a read has come back, with an answer or without.
+  property bool loaded: false
+  // Why the last change failed, and what run() was told asked for it.
+  property string failure: ""
+  property var failedAt: null
+  // Why a section could not be read, by its name.
+  property var unread: ({})
+
   property var read: ({})
-  // The changes not read back yet: {number, path, value}, in the order asked.
+  // The changes not read back yet: {number, path, value}, as they were asked.
   property var asked: []
-  // The number of the last change asked, and of the last whose command is
-  // done; and that, as the read under way began.
+  property var queue: []
+  // The number of the last change asked, of the last whose command is done,
+  // and of that one as the read under way began.
   property int numbered: 0
   property int done: 0
   property int readFrom: 0
+  property bool again: false
 
-  // The sections owed a read, as StateSections.js names them: [] none,
-  // null the whole; and those the read under way reads.
-  property var owed: []
-  property var reading: null
+  onKeepChanged: {
+    try {
+      const kept = JSON.parse(keptFile.text())
+      if (!loaded && kept && typeof kept === "object") read = kept
+    } catch (none) {}
+  }
 
+  // Reads the sections, or reads them once more after the read under way,
+  // which may have begun before what this is for.
   function load() {
-    reread(null)
-  }
-
-  // Reads <sections> again (null: the whole), with any owed, or, while a
-  // read runs, once it is done: that one may have begun before the change.
-  function reread(sections) {
-    owed = Sections.union(owed, sections)
-    if (stateProc.running) reloadWanted = true
-    else startRead()
-  }
-
-  // The reads of the displays alone begun; the one whose displays <read>
-  // has; that count as the read of the whole under way began, and as the
-  // one <read> has began. The read begun last wins.
-  property int displaysAsked: 0
-  property int displaysHad: 0
-  property int wholeFrom: 0
-  property int wholeHad: 0
-
-  // Until the whole has been read once, a read is of the whole.
-  function startRead() {
-    reading = loaded ? owed : null
-    if (reading !== null && reading.length === 0) return
-    owed = []
+    if (stateProc.running) {
+      again = true
+      return
+    }
+    again = false
     readFrom = done
-    wholeFrom = displaysAsked
-    stateProc.command = ["nova-settings", "state"].concat(reading || [])
+    stateProc.sections = sections
+    stateProc.command = ["nova-settings", "state"].concat(sections || [])
     stateProc.heard = false
     stateProc.running = true
   }
 
-  // Reads the displays again, or, while a read of them runs, once more after
-  // it: that one may have begun before the change.
-  function loadDisplays() {
-    if (displaysProc.running) {
-      displaysProc.owed = true
-      return
-    }
-    displaysAsked += 1
-    displaysProc.number = displaysAsked
-    displaysProc.heard = false
-    displaysProc.running = true
-  }
-
-  // A read of the displays is done: <text> is what it printed, null for one
-  // that never started. One that gives nothing usable keeps what is shown.
-  function displaysEnded(text, number) {
-    var parsed = null
-    try {
-      parsed = JSON.parse(String(text))
-    } catch (e) {
-      // Kept as it was.
-    }
-    // A read of the whole begun after this one began has newer displays.
-    if (parsed && typeof parsed === "object" && Array.isArray(parsed.displays) && number > wholeHad) {
-      var next = {}
-      for (var key in read) next[key] = read[key]
-      next.displays = parsed
-      read = next
-      displaysHad = number
-    }
-    if (displaysProc.owed) {
-      displaysProc.owed = false
-      Qt.callLater(loadDisplays)
-    }
-  }
-
-  readonly property string readFailure: "Could not read the settings."
-
-  // The read is done: <text> is what it printed, null for one that never
-  // started. A read of some sections lays them over the rest as last read.
-  // Every change done before it began is in what it read, or in a read
-  // before it: each one's sections are owed from its end to the next read.
+  // The read is done; <text> is null where it never started.
   function readEnded(text) {
-    var parsed = null
+    const wanted = stateProc.sections
+    let answer = null
     try {
-      parsed = JSON.parse(String(text))
-    } catch (e) {
-      // A truncated or empty read keeps what is on screen.
-    }
-    if (parsed && typeof parsed === "object") {
-      asked = asked.filter(function (change) { return change.number > readFrom })
-      if (reading === null || parsed.displays !== undefined) {
-        // A read of the displays begun after this one began is newer.
-        if (displaysHad > wholeFrom && read.displays !== undefined) parsed.displays = read.displays
-        wholeHad = wholeFrom
-      }
-      read = reading === null ? parsed : Object.assign({}, read, parsed)
-      loaded = true
-      if (failure === readFailure) failure = ""
+      answer = JSON.parse(text)
+    } catch (broken) {}
+    const why = {}
+    if (answer && typeof answer === "object") {
+      Object.assign(why, answer.failed)
+      delete answer.failed
+      const now = Object.assign({}, read)
+      for (const name in answer) if (answer[name] !== null) now[name] = answer[name]
+      for (const name of wanted || []) if (answer[name] === undefined) why[name] = "nova-settings gave no answer"
+      const has = path => answer[String(path).split(".")[0]] !== undefined
+      asked = asked.filter(change => change.number > readFrom || !has(change.path))
+      read = now
+      if (keep !== "") keptFile.setText(JSON.stringify(now))
     } else {
-      // Owed again, to be read with the next.
-      owed = Sections.union(owed, reading)
-      if (failure === "") failure = readFailure
+      for (const name of wanted || ["settings"]) why[name] = "nova-settings gave no answer"
     }
-    if (reloadWanted) {
-      reloadWanted = false
-      startRead()
-    }
+    unread = why
+    loaded = true
+    if (again) load()
   }
 
-  // Runs <argv>; <changes>, if given, are what it sets, shown at once.
-  function run(argv, changes) {
+  // Runs <argv>. <changes> is what it sets, by path in the state
+  // ("bar.transparent"); <from>, what to say a failure at.
+  function run(argv, changes, from) {
     failure = ""
+    failedAt = null
     numbered += 1
-    if (changes) {
-      var more = asked.slice()
-      for (var path in changes) more.push({ number: numbered, path: path, value: changes[path] })
-      asked = more
-    }
-    var next = queue.slice()
-    next.push({ argv: argv, number: numbered, sections: Sections.after(argv, changes) })
-    queue = next
+    const more = []
+    for (const path in changes || {}) more.push({ number: numbered, path: path, value: changes[path] })
+    if (more.length) asked = asked.concat(more)
+    queue = queue.concat([{ argv: argv, number: numbered, from: from || null }])
     pump()
   }
 
   function pump() {
     if (actionProc.running || queue.length === 0) return
-    var next = queue.slice()
-    var change = next.shift()
-    actionProc.command = change.argv
-    actionProc.number = change.number
-    actionProc.sections = change.sections
-    actionProc.over = false
-    queue = next
+    actionProc.change = queue[0]
+    queue = queue.slice(1)
+    actionProc.command = actionProc.change.argv
     actionProc.running = true
   }
 
-  // The change running is done: exited with <code>, or never started, with
-  // <message> then.
-  function finished(code, message) {
-    var number = actionProc.number
-    actionProc.over = true
-    done = number
-    if (code !== 0) {
-      failure = message
-      asked = asked.filter(function (change) { return change.number !== number })
+  // The change running is done; <why> it failed, "" when it did not.
+  function finished(why) {
+    const change = actionProc.change
+    actionProc.change = null
+    done = change.number
+    if (why !== "") {
+      failedAt = change.from
+      failure = why
+      asked = asked.filter(one => one.number !== change.number)
     }
-    owed = Sections.union(owed, actionProc.sections)
     if (queue.length > 0) pump()
-    else reread([])
+    else load()
   }
 
+  property FileView keptFile: FileView {
+    path: settings.keep
+    blockLoading: true
+    printErrors: false
+  }
+
+  // A command that cannot start is never heard to exit, only to stop
+  // running, here and below.
   property Process stateProc: Process {
-    // Whether this read was heard to exit: one that cannot start only
-    // stops running.
-    property bool heard: false
-    command: ["nova-settings", "state"]
-    stdout: StdioCollector {
-      id: stateOutput
-      waitForEnd: true
-    }
+    property bool heard: true
+    property var sections: null
+    stdout: StdioCollector { id: stateOutput }
     onExited: {
       heard = true
       settings.readEnded(stateOutput.text)
@@ -214,43 +146,11 @@ QtObject {
     }
   }
 
-  property Process displaysProc: Process {
-    property int number: 0
-    // Whether this read was heard to exit, and whether another is owed
-    // after it.
-    property bool heard: false
-    property bool owed: false
-    command: ["nova-monitor", "list", "--json"]
-    stdout: StdioCollector {
-      id: displaysOutput
-      waitForEnd: true
-    }
-    onExited: {
-      heard = true
-      settings.displaysEnded(displaysOutput.text, number)
-    }
-    onRunningChanged: if (!running && !heard) {
-      heard = true
-      settings.displaysEnded(null, number)
-    }
-  }
-
   property Process actionProc: Process {
-    property int number: 0
-    // What it can alter, to read again once it is done (StateSections.js).
-    property var sections: null
-    // Whether the change running is done with: a command that cannot start
-    // is never heard to exit, only to stop running.
-    property bool over: true
-    stderr: StdioCollector {
-      id: actionErrors
-      waitForEnd: true
-    }
-    onExited: function (exitCode) {
-      settings.finished(exitCode, Util.failureText(actionErrors.text, "That did not work (exit " + exitCode + ")."))
-    }
-    onRunningChanged: {
-      if (!running && !over) settings.finished(-1, "Could not run " + command[0] + ".")
-    }
+    property var change: null
+    stderr: StdioCollector { id: actionErrors }
+    onExited: code => settings.finished(code === 0 ? ""
+      : Util.failureText(actionErrors.text, "That did not work (exit " + code + ")."))
+    onRunningChanged: if (!running && change) settings.finished("Could not run " + command[0] + ".")
   }
 }

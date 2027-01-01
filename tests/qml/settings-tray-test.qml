@@ -8,7 +8,7 @@ import "plugins/bar/widgets/tray/TrayList.js" as TrayList
 // there is no bus here for the tray to list real ones: a row for each icon
 // in the tray and each hidden one, by its app's name; a switch that hides a
 // shown one (its name kept first, then its key hidden) and shows a hidden
-// one again, each through `nova bar set nova.tray`. An icon's own menu ends
+// one again, each through `nova-bar set nova.tray`. An icon's own menu ends
 // with Quit, so this is where an icon is hidden. Two apps that share an Id
 // (Electron's) have a row each, and the bar hides only the one hidden.
 ShellRoot {
@@ -104,15 +104,15 @@ ShellRoot {
 
     toggles()[2].clicked()
     same(test.ran.map(r => r.argv), [
-      ["nova", "bar", "set", "nova.tray", "names", '{"blueman":"Bluetooth","steam":"Steam"}', "--json"],
-      ["nova", "bar", "set", "nova.tray", "hidden", '["blueman","telegram","steam"]', "--json"]],
+      ["nova-bar", "set", "nova.tray", "names", '{"blueman":"Bluetooth","steam":"Steam"}', "--json"],
+      ["nova-bar", "set", "nova.tray", "hidden", '["blueman","telegram","steam"]', "--json"]],
       "Steam's switch turned off: its name kept, then its id hidden")
-    same(test.ran.map(r => r.changes), [{ "bar.hiddenTrayNames": { blueman: "Bluetooth", steam: "Steam" } },
-      { "bar.hiddenTray": ["blueman", "telegram", "steam"] }], "and Settings shows both at once")
+    same(test.ran.map(r => r.changes), [{ hiddenTrayNames: { blueman: "Bluetooth", steam: "Steam" } },
+      { hiddenTray: ["blueman", "telegram", "steam"] }], "and Settings shows both at once")
 
     test.ran = []
     toggles()[0].clicked()
-    same(test.ran.map(r => r.argv), [["nova", "bar", "set", "nova.tray", "hidden", '["telegram"]', "--json"]],
+    same(test.ran.map(r => r.argv), [["nova-bar", "set", "nova.tray", "hidden", '["telegram"]', "--json"]],
       "Bluetooth's turned on: it is no longer hidden, though its app is not running")
 
     const empty = made.createObject(test.stage, { items: [], bar: {} })
