@@ -12,4 +12,5 @@ fontconfig libxml2 libxkbcommon libqalculate libnotify
 libpulse pipewire pipewire-audio wireplumber
 flatpak archlinux-appstream-data uwsm hyprland btrfs-progs
 ffmpeg poppler imagemagick
-gsettings-desktop-schemas firefox adw-gtk-theme
+gsettings-desktop-schemas firefox adw-gtk-theme papirus-icon-theme
+libadwaita python-gobject python-pyqt6 plasma-integration breeze

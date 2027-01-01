@@ -37,5 +37,5 @@ else
   points=$(gsettings get "$interface" font-name | sed -n -E "s/.* ([0-9]+)[.0-9]*'$/\\1/p")
   gsettings set "$interface" text-scaling-factor "$(awk -v px="$px" -v pt="${points:-10}" 'BEGIN { printf "%.4f", int(pt * px / 12 + 0.5) / pt }')"
 fi
-nova-theme-apply terminals
+nova-theme-apply terminals qt
 [[ -z ${DISPLAY:-} ]] || nova-hyprland-x11-scale

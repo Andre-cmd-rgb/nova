@@ -90,10 +90,14 @@ s/^/<6>/;x;s/.*/<6>/;x'
 # $NOVA_PATH/shell would reload it from a half-written tree, and that failed
 # reload leaves a second engine behind, which turns the next restart's IPC
 # kill into a crash. Nova restarts the shell itself instead.
+#
+# Qt's own GTK theme, whatever the apps have (apps.env): KDE's would load its
+# libraries into the shell for nothing.
 run_shell() {
   local status journal
   exec {journal}> >(exec systemd-cat -t nova-shell -- sed -u -E "$LEVELS")
-  QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+  env -u PLASMA_INTEGRATION_USE_PORTAL QT_QPA_PLATFORMTHEME=gtk3 \
+    QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
     "${preload[@]}" quickshell -n --no-color --no-detailed-logs -p "$NOVA_PATH/shell" \
     >&"$journal" 2>&1 {journal}>&- &
   shell=$!

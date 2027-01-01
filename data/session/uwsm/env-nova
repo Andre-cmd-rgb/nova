@@ -24,8 +24,8 @@ esac
 # only for a user's session.
 export XDG_SESSION_CLASS=user
 
-# Qt apps in the GTK theme, which is Nova's.
-export QT_QPA_PLATFORMTHEME=gtk3
+# How other people's apps come to look like Nova.
+. /usr/share/nova/apps.env
 # Electron apps from before it chose Wayland by itself.
 export ELECTRON_OZONE_PLATFORM_HINT=wayland
 # This old name has an app that knows no Nova take it for GNOME: xdg-open then

@@ -31,7 +31,7 @@ toml() { cat "$HOME/.config/nova/shell.toml"; }
   [ "$(toml)" = $'[font]\nbase-size = 16' ]
   [ "$(size)" = "16 px" ]
   [ "$(tail -n 2 "$CALLS")" = 'gsettings set org.gnome.desktop.interface text-scaling-factor 1.3636
-nova-theme-apply terminals' ]
+nova-theme-apply terminals qt' ]
 }
 
 @test "the usual size, or reset, takes it all out again" {

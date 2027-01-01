@@ -23,7 +23,7 @@ INSTALL_TARGETS :=
 SHELL_SOURCES   :=
 QML_DIRS        :=
 
-include $(sort $(wildcard */install.mk */*/install.mk))
+include $(sort $(wildcard */install.mk */*/install.mk */*/*/install.mk))
 
 .PHONY: all install lint lint-shell lint-patterns lint-cache lint-lua lint-qml lint-workflows check-conflicts check-doc-paths
 all:

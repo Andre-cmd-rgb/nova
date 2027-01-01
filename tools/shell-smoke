@@ -98,7 +98,7 @@ fi
 # calls to the portal. Where the theme cannot load (no gtk3), Qt quietly takes
 # another, and the run would prove nothing about the portal: each session
 # checks that GTK 3 is in the shell.
-theme=$(sed -n 's/^QT_QPA_PLATFORMTHEME=//p' "$work/session.env" | tail -n 1)
+theme=gtk3 # as nova-launch-shell sets it
 case $theme in
   '') needs_gtk='' ;;
   gtk3) needs_gtk=1 ;;

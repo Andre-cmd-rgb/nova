@@ -440,7 +440,7 @@ pub mod tests {
     }
 
     /// Each key takes its own shape of value, and a color only `#rrggbb`:
-    /// `accent = "x/e #"` made adwaita-folders.sed's `s/#62a0ea/x/e #/gI`,
+    /// `accent = "x/e #"` made icons.sed's `s/#62a0ea/x/e #/gI`,
     /// whose e flag runs a shell.
     #[test]
     fn each_key_takes_only_its_own_shape_of_value() {

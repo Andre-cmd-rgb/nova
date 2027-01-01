@@ -31,6 +31,7 @@ depends=(
   xsettingsd # the scale and the theme of X11 apps, with xrdb
   xorg-xrdb
   adw-gtk-theme
+  papirus-icon-theme
 
   # Sound, network, power, drives
   pipewire

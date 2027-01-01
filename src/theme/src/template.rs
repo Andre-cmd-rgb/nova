@@ -436,7 +436,7 @@ mod tests {
     /// Every token of Nova's templates, with every key of the palette one
     /// that could break out of where it is pasted, gives a color as its sink
     /// takes one (#rrggbb, rrggbb or r,g,b), light or dark, or a gradient of
-    /// colors. adwaita-folders.sed made `accent = "x/e #"` a sed command that
+    /// colors. icons.sed made `accent = "x/e #"` a sed command that
     /// runs a shell.
     #[test]
     fn no_template_receives_more_than_a_color() {
