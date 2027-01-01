@@ -18,9 +18,13 @@ Section {
   // {iface, type, ip, gateway, dns}; {} while there is no connection.
   property var link: ({})
   property string provider: ""
-  // The provider asked for, until it is set.
+  // The provider asked for, until it is set, and what nova-dns is to be told
+  // once it is done with the one before.
   property string asked: ""
+  property var next: []
   property string trouble: ""
+  // Kept until it is done, when the page is left (README.md).
+  readonly property bool changing: setter.running || next.length > 0
 
   title: link.type === "ethernet" ? "WIRED CONNECTION" : "CONNECTION"
   // Not `visible`, which is false for as long as what holds this is hidden.
@@ -42,6 +46,13 @@ Section {
   Timer { id: settling; interval: 800; onTriggered: root.read() }
 
   Component.onCompleted: read()
+  // DNS changed in the terminal comes with no word.
+  readonly property bool front: Window.active
+  property bool away: false
+  onFrontChanged: {
+    if (front && away) read()
+    away = !front
+  }
 
   function read() {
     status.running = true
@@ -49,10 +60,19 @@ Section {
   }
 
   function set(provider, servers) {
-    if (setter.running) return
     trouble = ""
     asked = provider
-    setter.command = ["nova-dns", provider].concat(servers || [])
+    next = [provider].concat(servers || [])
+    apply()
+  }
+  function apply() {
+    if (setter.running) return
+    if (next.length === 0) {
+      asked = ""
+      return read()
+    }
+    setter.command = ["nova-dns"].concat(next)
+    next = []
     setter.running = true
   }
 
@@ -79,14 +99,10 @@ Section {
     id: setter
     stderr: StdioCollector { id: complaint }
     onExited: code => {
-      if (code === 0) root.provider = root.asked
-      else root.trouble = Util.failureText(complaint.text, "DNS could not be changed.")
+      if (code === 0) root.provider = command[1]
+      else if (root.next.length === 0) root.trouble = Util.failureText(complaint.text, "DNS could not be changed.")
     }
-    onRunningChanged: {
-      if (running) return
-      root.asked = ""
-      root.read()
-    }
+    onRunningChanged: if (!running) Qt.callLater(root.apply)
   }
 
   Line {
