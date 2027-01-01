@@ -151,7 +151,7 @@ def tour(vm):
 def other_desktop(vm, session, name, log_out):
     """Its session as it is now, and how it looks. vm.choose() came before the login screen did."""
     vm.log_in("plasma" if name == "Plasma" else session)
-    time.sleep(5)
+    time.sleep(5)  # Plasma hangs when it is told to go while it still starts.
     vm.still(20)
     vm.shot(f"{name}")
     state = vm.state("session")
@@ -165,8 +165,7 @@ def beside(vm, session, name, log_out):
     vm.choose(session)
     vm.reboot()
     # A desktop's first start writes its settings, and its second some more.
-    vm.log_in("plasma" if name == "Plasma" else session)
-    vm.log_out(log_out)
+    other_desktop(vm, session, name, log_out)
     alone = other_desktop(vm, session, name, log_out)
     before = vm.state("computer")
     vm.install(picture=False)

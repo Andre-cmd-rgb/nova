@@ -205,8 +205,6 @@ class Computer(VM):
         self.still(20)
 
     def log_out(self, command="nova-system-logout"):
-        # Plasma stays when it is told to go while parts of it are still starting.
-        self.wait("test -z \"$(/run/vm/as 'systemctl --user list-jobs --no-legend')\"", 60, "the session to have started")
         command() if callable(command) else self.me(command, check=False)
         self.wait(f"! pgrep -u {USER} -x 'Hyprland|plasmashell|kwin_wayland|quickshell'", 40, "the end of the session")
         self.wait("systemctl is-active display-manager", 30)
@@ -256,12 +254,12 @@ class Computer(VM):
             said = [state["texts"].get(path, "").split() for state in (before, after)]
             if all(said) and said[0] == said[1]:
                 continue  # Plasma writes gtk.css now with an empty line, now without
-            changed.append(f"{'new    ' if path not in old else 'gone   ' if path not in new else 'changed'} {path}")
+            about = f"{'new    ' if path not in old else 'gone   ' if path not in new else 'changed'} {path}"
             said = [state["texts"].get(path, "").splitlines() for state in (before, after)]
             lines = [line for line in difflib.unified_diff(*said, lineterm="", n=0) if not re.match(r"---|\+\+\+|@@", line)]
-            if includes and lines and all(re.match(r"\+(.*/run/user/\d+/nova/look/.*)?$", line) for line in lines):
-                changed.pop()
-            details.append(changed[-1] + (f"   {old[path]} => {new[path]}" if path in old and path in new else "") + "".join("\n        " + line for line in lines[:60]))
+            if not (includes and lines and all(re.match(r"\+(.*/run/user/\d+/nova/look/.*)?$", line) for line in lines)):
+                changed.append(about)
+            details.append(about + (f"   {old[path]} => {new[path]}" if path in old and path in new else "") + "".join("\n        " + line for line in lines[:60]))
         self.text(f"files {what}.txt".replace(" ", "-"), "\n".join(details))
         self.check(f"{what}: every file as it was", "\n".join(changed))
         for part in ("packages", "asked for", "keys"):
