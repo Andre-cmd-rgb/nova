@@ -101,6 +101,27 @@ vscode_home() {
   [ "$(stat -c %a "$HOME/dotfiles/code.json")" = 640 ]
 }
 
+@test "uninstalled in VS Code, the theme stays out, until nova-home takes its folder away" {
+  vscode_home
+  list=$(cat "$EXT/extensions.json")
+  "$APPS/vscode" "$THEME"
+  printf '%s\n' "$list" >"$EXT/extensions.json" # as VS Code does it
+  "$APPS/vscode" "$THEME"
+  "$APPS/vscode"
+  use_theme gruvbox
+  "$APPS/vscode" "$THEME"
+  [ "$(cat "$EXT/extensions.json")" = "$list" ]
+  nova-home restore
+  [ ! -e "$OURS" ]
+
+  # The list comes with the person's first extension: that is no refusal.
+  rm "$EXT/extensions.json"
+  "$APPS/vscode" "$THEME"
+  printf '%s\n' "$list" >"$EXT/extensions.json"
+  "$APPS/vscode" "$THEME"
+  [ "$(jq length "$EXT/extensions.json")" -eq 2 ]
+}
+
 @test "extensions that may not be changed do not keep the other editors from the theme" {
   vscode_home
   mkdir -p "$HOME/.vscode-oss/extensions"

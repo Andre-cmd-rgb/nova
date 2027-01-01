@@ -30,6 +30,13 @@ list() { # extensions.json jq-filter
   list=$(jq -c --arg path "${1%/*}/$name" --arg name "$name" \
     'map(select(.identifier.id != "nova.nova-theme")) '"$2" "$1") || return 0 # does not parse: left alone
   put "$1" <<<"$list" || touch -c -- "$1"
+  [[ -z $2 ]] || touch -- "${1%/*}/$name/listed"
+}
+
+# Was it in the list, and uninstalled in the editor? Then it stays out: its
+# folder, which the editor leaves, goes on saying so.
+refused() { # extensions folder
+  [[ -e $1/$name/listed ]] && jq -e 'all(.identifier.id != "nova.nova-theme")' "$1/extensions.json" >/dev/null 2>&1
 }
 
 dress() { # extensions folder, settings files...
@@ -75,7 +82,7 @@ theme=${1:-}
 [[ -z $theme || ${XDG_CURRENT_DESKTOP:-} == Nova* ]] || exit 0
 while IFS='|' read -r folder first second; do
   extensions=$HOME/$folder/extensions
-  [[ -d $extensions && -O $extensions && -w $extensions ]] || continue
+  [[ -d $extensions && -O $extensions && -w $extensions ]] && ! refused "$extensions" || continue
   if [[ -n $theme ]]; then
     dress "$extensions" "$config/$first/User/settings.json" "$config/$second/User/settings.json"
   elif [[ -d $extensions/$name ]]; then
