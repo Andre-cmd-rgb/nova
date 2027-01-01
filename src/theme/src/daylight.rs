@@ -77,7 +77,13 @@ fn sun(time: f64, latitude: f64, longitude: f64) -> Sun {
         let latitude = latitude.to_radians();
         let hour = ((-0.833_f64).to_radians().sin() - latitude.sin() * declination.sin())
             / (latitude.cos() * declination.cos());
-        let half = hour.clamp(-1.0, 1.0).acos() / std::f64::consts::TAU;
+        // Where it does not set, past midnight on both sides: the days are not
+        // quite of one length, and would leave seconds of night between two.
+        let half = if hour <= -1.0 {
+            0.51
+        } else {
+            hour.min(1.0).acos() / std::f64::consts::TAU
+        };
         [transit - half, transit + half].map(|turn| (turn + 10957.5) * DAY)
     });
     Sun {
@@ -161,6 +167,19 @@ mod tests {
             assert!(summer.up, "{hours}");
             assert!(summer.until as f64 > time && summer.until as f64 <= time + DAY + 1.0);
             assert!(!sun(time, -78.2, 15.6).up, "{hours}");
+        }
+    }
+
+    #[test]
+    fn a_summer_past_the_polar_circle_has_no_moment_of_night() {
+        // 30 days around midsummer, in the north and in the south.
+        for (midsummer, latitude) in [(SUMMER, 78.2), (SUMMER + 183.0 * DAY, -78.2)] {
+            let mut time = midsummer - 15.0 * DAY;
+            while time < midsummer + 15.0 * DAY {
+                let sun = sun(time, latitude, 15.6);
+                assert!(sun.up, "{latitude} at {time}");
+                time = sun.until as f64;
+            }
         }
     }
 
