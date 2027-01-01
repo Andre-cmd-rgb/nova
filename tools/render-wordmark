@@ -1,18 +1,10 @@
 #!/usr/bin/env python3
-"""Render theme/wordmark/nova.svg.tpl, the wallpaper template, from the pixel
-glyphs below. The output is committed; run this only after changing a glyph:
+"""The wordmark, from the pixel glyphs below: the background of a theme with
+no wallpaper (a template, its colours the theme's), and the same pixels as
+text, two rows to a line, for the setup screens. Run after changing a glyph:
 
     tools/render-wordmark >theme/wordmark/nova.svg.tpl
     tools/render-wordmark --text >theme/wordmark/nova.txt
-
-The text is the same pixels in half blocks, two pixel rows to a line, for the
-setup screens and Welcome.
-
-The template is 3840x2400 (16:10, like both supported laptops) with the
-wordmark centred. The shell crops it to fill, so a 16:9 screen loses a strip at
-the top and bottom and the pixels are never upscaled on screens up to 4K. The wordmark is the foreground mixed 43% toward the background, the
-grey of the original white wallpaper; the spark takes the accent. nova-theme-set
-fills both from colors.toml.
 """
 import sys
 
@@ -76,7 +68,14 @@ def main():
         return
 
     def path(points):
-        return "".join(f"M{px * CELL} {py * CELL}h{CELL}v{CELL}h-{CELL}z" for px, py in points)
+        on, runs = set(points), []
+        for x, y in sorted(on, key=lambda p: (p[1], p[0])):
+            if (x - 1, y) not in on:
+                long = 1
+                while (x + long, y) in on:
+                    long += 1
+                runs.append(f"M{x * CELL} {y * CELL}h{long * CELL}v{CELL}h-{long * CELL}z")
+        return "".join(runs)
 
     sys.stdout.write(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" '

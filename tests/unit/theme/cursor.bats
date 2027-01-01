@@ -189,7 +189,7 @@ sources() { # design...
   for size in 24 32 48; do
     list=''
     for svg in "$SCRATCH"/svg/*.svg; do
-      [[ ! $svg =~ -[0-9]+\.svg$ || $svg == *-00.svg || $svg == *-0.svg ]] || continue
+      [[ ! $svg =~ -[0-9]+\.svg$ || $svg == *-01.svg ]] || continue
       rsvg-convert -w "$size" -h "$size" "$svg" -o "$SCRATCH/png/$(basename "$svg").$size.png"
       list+="$SCRATCH/png/$(basename "$svg").$size.png "
     done

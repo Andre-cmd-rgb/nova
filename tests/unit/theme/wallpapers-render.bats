@@ -76,6 +76,11 @@ theme() { # name lines
     vips arrayjoin "$(tr '\n' ' ' <"$SCRATCH/$design.txt")" "$shots/$design.jpg[Q=90]" --across 4
   done
   cp "$INSTALLED"/{catppuccin,catppuccin-latte,nord}{,+folds,+horizon,+rings,+reeds,+ridges}.jpg "$shots/"
+  for size in 16 24 32 48 64 128 256 512; do
+    rsvg-convert -w "$size" -h "$size" "$REPO_ROOT/theme/wordmark/icon.svg" -o "$shots/icon-$size.png"
+  done
+  "$REPO_ROOT/tools/render-wordmark" >"$shots/nova.svg.tpl.txt"
+  "$REPO_ROOT/tools/render-wordmark" --text >"$shots/nova.txt"
   rustfmt --edition 2021 --emit stdout "$REPO_ROOT/theme/wallpapers/draw.rs" >"$shots/draw.rs.txt"
   rustc --edition 2021 -O -o "$SCRATCH/draw" "$REPO_ROOT/theme/wallpapers/draw.rs"
   try() { # design theme

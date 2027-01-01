@@ -1,0 +1,86 @@
+// platform: wayland
+// stub: bin/nova-theme record
+// warns: Module path contains invalid characters for a module name
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Commons as Commons
+import "lib"
+import "plugins/image-picker" as Picker
+
+// The picture picker on a 1920x1200 screen, with Nova's wallpapers, in a dark
+// and a light theme: every slice shown has its picture. What it looks like is
+// kept for whoever looks at CI's pictures.
+ShellRoot {
+  id: test
+
+  readonly property string nova: Quickshell.env("TEST_PLUGINS") + "/../.."
+  readonly property var designs: ["", "+folds", "+horizon", "+rings", "+reeds", "+ridges"]
+  property var themes: ["catppuccin", "flexoki-light"]
+
+  function check(ok, what) { console.log((ok ? "ok   " : "FAIL ") + what) }
+
+  Waiter {
+    id: waiter
+    seconds: 20
+  }
+
+  Picker.ImagePicker {
+    id: picker
+    shell: ({ serviceFor: () => null })
+  }
+
+  FileView {
+    id: colors
+    blockAllReads: true
+  }
+
+  Process {
+    id: shell
+    property var then: null
+    function run(script, then) {
+      shell.then = then
+      command = ["sh", "-c", script]
+      running = true
+    }
+    onExited: then()
+  }
+
+  function images(item) {
+    const own = item.sourceSize !== undefined && item.fillMode !== undefined ? [item] : []
+    return Array.from(item.children).reduce((all, child) => all.concat(images(child)), own)
+  }
+
+  Component.onCompleted: shell.run("swaymsg output HEADLESS-1 resolution 1920x1200 >/dev/null", () =>
+    waiter.when(() => Quickshell.screens[0].width === 1920, "a 1920x1200 screen", look))
+
+  function look() {
+    if (themes.length === 0) {
+      shell.run("swaymsg output HEADLESS-1 resolution 1280x720 >/dev/null", () => {
+        console.log("DONE")
+        Qt.quit()
+      })
+      return
+    }
+    const theme = themes[0]
+    themes = themes.slice(1)
+    colors.path = nova + "/themes/" + theme + "/colors.toml"
+    Commons.Color.loadColors(colors.text())
+    picker.adaptive = "auto"
+    const wallpapers = [theme, "nord", "gruvbox"].flatMap(name => designs.map(design => nova + "/wallpapers/" + name + design + ".jpg"))
+    picker.given = Object.fromEntries(wallpapers.map(path => [path, { ground: String(Commons.Color.background), ink: String(Commons.Color.foreground),
+      hues: ["accent", "red", "orange", "yellow", "green", "cyan", "blue", "magenta"].map(hue => String(Commons.Color.hue(hue))) }]))
+    picker.start("", wallpapers.join("\n"), wallpapers[7], "", "", false, false)
+    const surface = Array.from(picker.data).find(part => part && part.contentItem !== undefined)
+    waiter.when(() => {
+      const list = images(surface.contentItem)
+      return surface.width === 1920 && list.length >= 8 && list.every(image => image.status === Image.Ready)
+    }, theme + ": every slice has its picture", () => {
+      check(true, theme + ": every slice has its picture")
+      shell.run("mkdir -p /tmp/nova-shots/image-picker && sleep 0.5 && grim /tmp/nova-shots/image-picker/" + theme + ".png", () => {
+        picker.close()
+        look()
+      })
+    })
+  }
+}
