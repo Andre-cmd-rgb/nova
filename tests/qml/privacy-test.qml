@@ -33,6 +33,8 @@ ShellRoot {
   readonly property var speakers: node(41, "alsa_output.pci-0000_00_1f.3.analog-stereo", sink, {})
   readonly property var camera: node(50, "v4l2_input.pci-0000_00_14.0-usb-0_6_1.0", videoSource, { "media.role": "Camera", "device.api": "v4l2" })
   readonly property var screen: node(60, "xdph-streaming-0", videoSource, { "media.class": "Video/Source" })
+  // As PipeWire 1.6 and xdg-desktop-portal-hyprland 1.5 have it.
+  readonly property var screenNow: node(61, "xdg-desktop-portal-hyprland", videoSource, { "media.class": "Video/Source", "media.name": "xdph-streaming-233456" })
 
   readonly property var firefox: node(100, "Firefox", audioInStream, { "application.name": "Firefox", "application.process.binary": "firefox" })
   // The default microphone, as PipeWire hands it over once bound.
@@ -125,13 +127,15 @@ ShellRoot {
     check("an app recording from a camera through PipeWire uses it", [names("camera"), names("microphone")], [["OBS Studio"], []])
     Privacy.groups = [link(screen, discord)]
     check("a screen shared through the portal, by the Flatpak's id", [names("screen"), Privacy.status("screen")], [["Discord"], "In use now by Discord"])
+    Privacy.groups = [link(screenNow, obs)]
+    check("  whatever its stream is called", [names("screen"), Privacy.screenInUse], [["OBS Studio"], true])
     Privacy.groups = [link(screen, discord), link(camera, obs), link(mic, firefox)]
     check("each kind on a line of the tip, in order", Privacy.tip, "Camera: OBS Studio\nMicrophone: Firefox\nScreen Sharing: Discord")
     Privacy.entries = []
     Privacy.entries = apps
     Privacy.groups = []
     check("the last to stop come first, each once, though its entry was read late", Privacy.recent.map(row => row.kind + " " + row.name),
-      ["camera OBS Studio", "microphone Firefox", "screen Discord", "microphone Audacity", "microphone X", "microphone Y", "microphone ALSA plug-in [arecord]"])
+      ["camera OBS Studio", "microphone Firefox", "screen Discord", "screen OBS Studio", "microphone Audacity", "microphone X", "microphone Y", "microphone ALSA plug-in [arecord]"])
 
     // nova-sessiond's word on who holds a camera's device.
     // A Flatpak with no entry of its own, whose program names itself as
