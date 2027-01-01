@@ -19,6 +19,22 @@ import time
 here = pathlib.Path(__file__).resolve().parent
 USER = pwd.getpwnam("sam")
 
+# What a person opens: how, and what Hyprland says once its first frame is there.
+PANEL = "^openlayer>>nova-keyboard-panel$"
+WINDOWS = {
+    "menu": ("super+space", "^openlayer>>nova-menu$"),
+    "apps": ("super+alt+space", "^openlayer>>nova-menu$"),
+    "system menu": ("super+escape", "^openlayer>>nova-menu$"),
+    "emoji": ("super+ctrl+e", "^openlayer>>nova-emojis$"),
+    "sound": ("super+ctrl+a", PANEL),
+    "bluetooth": ("super+ctrl+b", PANEL),
+    "network": ("super+ctrl+w", PANEL),
+    "power": ("super+ctrl+p", PANEL),
+    "weather": ("super+ctrl+alt+w", PANEL),
+    "calendar card": ("super+ctrl+alt+d", PANEL),
+    "settings": ("nova-settings", "^openwindow>>.*,Settings$"),
+}
+
 KEYS = {"super": 125, "ctrl": 29, "alt": 56, "shift": 42, "space": 57, "escape": 1, "enter": 28,
         "a": 30, "b": 48, "d": 32, "e": 18, "p": 25, "w": 17}
 
@@ -113,7 +129,7 @@ class Computer:
     def _as_user(self, command):
         bus = f"/run/user/{USER.pw_uid}"
         session = [f"HYPRLAND_INSTANCE_SIGNATURE={self.hypr.name}"] if self.hypr else []
-        return self._enter("runuser", "-u", USER.pw_name, "--", "env", "-C", USER.pw_dir, "-i", f"HOME={USER.pw_dir}", "LANG=C.UTF-8",
+        return self._enter("setpriv", f"--reuid={USER.pw_uid}", f"--regid={USER.pw_gid}", "--init-groups", "--", "env", "-C", USER.pw_dir, "-i", f"HOME={USER.pw_dir}", "LANG=C.UTF-8",
                            "NOVA_PATH=/usr/share/nova", "PATH=/usr/lib/nova/bin:/usr/bin", f"XDG_RUNTIME_DIR={bus}",
                            f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}/bus", "WAYLAND_DISPLAY=wayland-1", *session, "sh", "-c", command)
 
@@ -287,6 +303,17 @@ class Computer:
 
     # What a person does
 
+    def open(self, name):
+        """Opens a window and closes it again; gives the milliseconds from the key to its first frame."""
+        how, event = WINDOWS[name]
+        since = self.keyboard.press(how) if "+" in how else self.run(how)
+        took = self.wait(event, since) - since
+        time.sleep(0.25)
+        closing = self.keyboard.press("escape" if name != "settings" else "super+w")
+        self.wait("^closewindow>>" if name == "settings" else event.replace("open", "close"), closing)
+        time.sleep(0.05)
+        return took * 1000
+
     def theme(self, name):
         """Seconds from the ask until the theme is on, and until every process it started is done."""
         before = set(self.processes())
@@ -298,7 +325,7 @@ class Computer:
         return {"theme": name, "on": on, "done": time.monotonic() - since}
 
     def shot(self, file):
-        self.user("grim /tmp/shot.png", check=False)
+        self.user("timeout 5 grim /tmp/shot.png", check=False)  # a dark screen gives no frame
         shutil.copy(f"/perf/{self.name}/changes/tmp/shot.png", file)
 
     def save(self, out):

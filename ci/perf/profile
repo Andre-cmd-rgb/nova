@@ -15,8 +15,7 @@ import xml.etree.ElementTree
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from computer import Computer  # noqa: E402
-from measure import WINDOWS, opened  # noqa: E402
+from computer import WINDOWS, Computer  # noqa: E402
 
 SHELL = "/usr/share/nova/shell/"
 
@@ -78,8 +77,8 @@ def main(out):
 
     part("A minute and a bit, left alone", lambda: time.sleep(70))
     for name in WINDOWS:
-        part(f"{name}, the first time", lambda: opened(computer, name))
-        part(f"{name}, again", lambda: opened(computer, name))
+        part(f"{name}, the first time", lambda: computer.open(name))
+        part(f"{name}, again", lambda: computer.open(name))
     (out / "profile.md").write_text("".join(parts))
     print("".join(parts))
 
