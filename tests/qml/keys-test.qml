@@ -1,10 +1,13 @@
 import QtQuick
 import Quickshell
 import "plugins/osd/OsdModel.js" as Osd
+import "plugins/services/keys" as Keys
 import "plugins/services/keys/KeysModel.js" as Model
 
 // The keys' steps, which output is which, and which display they act on.
 ShellRoot {
+  Component { id: made; Keys.Outputs {} }
+
   function check(ok, what) {
     console.log((ok ? "ok   " : "FAIL ") + what)
   }
@@ -57,7 +60,14 @@ ShellRoot {
     const dock = sink("alsa_output.usb-Dock.analog-stereo", "Line", "available", { "device.bus": "usb", "device.form_factor": "internal" })
     const read = list => Model.outputs(JSON.stringify(list))
 
-    check(Model.outputs("").length === 0 && Model.outputs("{}").length === 0, "no answer is no outputs")
+    check(Model.outputs("") === null && Model.outputs("{}") === null && Model.outputs("[]").length === 0, "no answer is not the same as no outputs")
+    const ways = made.createObject(null, { met: [] })
+    for (const answer of [JSON.stringify([speakers, monitor]), "", JSON.stringify([speakers, monitor])]) ways.take(Model.outputs(answer))
+    check(ways.met.length === 0, "a monitor there all along has not come as the sound server starts again")
+    ways.take(Model.outputs(JSON.stringify([speakers])))
+    ways.take(Model.outputs(JSON.stringify([speakers, monitor])))
+    check(ways.met.length === 1 && ways.met[0] === monitor.name, "one plugged in has")
+    ways.destroy()
     const all = read([speakers, jack, unplugged, earbuds, usb, dock])
     check(JSON.stringify(all.map(o => [o.plugged, o.speakers, o.arrival])) === JSON.stringify(
       [[true, true, ""], [true, false, ""], [false, false, "display"], [true, false, "headset"], [true, false, "headset"], [true, false, ""]]),

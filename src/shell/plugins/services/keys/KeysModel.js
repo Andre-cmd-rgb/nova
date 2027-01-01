@@ -59,15 +59,16 @@ function continues(into, out) {
 // The outputs as `pactl -f json list sinks` prints them, each { name, label,
 // plugged, speakers, arrival }: whether something is in its jack (or it has
 // none), whether it is the computer's own speakers, and whether it is one the
-// sound goes to as it comes: a "display", a "headset", or "".
+// sound goes to as it comes: a "display", a "headset", or "". Null for no
+// answer, as while the sound server starts again.
 function outputs(text) {
   var list
   try {
     list = JSON.parse(text)
   } catch (e) {
-    return []
+    return null
   }
-  return (Array.isArray(list) ? list : []).map(function (sink) {
+  return !Array.isArray(list) ? null : list.map(function (sink) {
     var facts = sink.properties || {}
     var ports = sink.ports || []
     var port = ports.find(p => p.name === sink.active_port) || ports[0] || {}

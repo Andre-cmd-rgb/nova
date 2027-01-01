@@ -45,10 +45,10 @@ QtObject {
     const current = Pipewire.defaultAudioSink ? Pipewire.defaultAudioSink.name : ""
     if (stepping) {
       stepping = false
-      const next = Model.nextOutput(now, current)
+      const next = Model.nextOutput(now || [], current)
       if (next) play(next)
       else moved("")
-    } else if (before !== null && met !== null) {
+    } else if (now && before !== null && met !== null) {
       const arrived = Model.arrivals(now, before, met)
       const to = Model.moveTo(arrived, now, current)
       if (to) play(to)
@@ -57,7 +57,8 @@ QtObject {
         metFile.setText(met.join("\n") + "\n")
       }
     }
-    before = now
+    // With no answer the outputs are not gone, and have not come as it returns.
+    if (now) before = now
   }
 
   // A card's outputs come a few at a time, and a monitor's sound a few
