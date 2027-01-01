@@ -90,12 +90,17 @@ icon_theme() {
     new=$(mktemp -d "$icons/.new.XXXXXX")
     (
       cd "$all/Papirus"
-      find {22x22,24x24,32x32,48x48,64x64}/places ! -name '*bluegrey*' \
-        \( -name '*-blue*' -o -lname '*-blue*' -o -lname folder.svg \) -exec cp -dt "$new" --parents {} +
+      set -- {22x22,24x24,32x32,48x48,64x64}/places/*
+      # Each name of a folder whose picture is blue, however many links away.
+      paste -d ' ' <(printf '%s\n' "$@") <(readlink -f "$@") |
+        sed -nE 's#^([^ ]*/(folder|user-|inode-directory)[^ ]*) .*-blue(-[^/]*)?\.svg$#\1#p' | xargs cp -dt "$new" --parents
     )
     find "$new" -type f -exec sed -i --sandbox -f "$theme/icons.sed" {} +
-    mkdir "$new/16x16"
-    ln -s "$all/$base/16x16/places" "$new/16x16/places"
+    # The smallest are lines in the text's colour. No other names: an app of
+    # KDE's that looks for network-wireless takes a folder called network.
+    mkdir -p "$new/16x16/places"
+    comm -12 <(ls "$new/22x22/places") <(ls "$all/$base/16x16/places") |
+      sed "s|^|$all/$base/16x16/places/|" | xargs -r ln -st "$new/16x16/places"
     for size in 16 22 24 32 48 64; do
       ln -s "${size}x$size" "$new/${size}x$size@2x"
       dirs+=${size}x$size/places,

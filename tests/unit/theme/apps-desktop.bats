@@ -30,8 +30,10 @@ fake_icons() {
     echo '<path fill="#607d8b"/>' >"$NOVA_ICONS/Papirus/$size/places/folder-bluegrey.svg"
     ln -s folder-blue.svg "$NOVA_ICONS/Papirus/$size/places/folder.svg"
     ln -s folder.svg "$NOVA_ICONS/Papirus/$size/places/inode-directory.svg"
+    ln -s folder.svg "$NOVA_ICONS/Papirus/$size/places/network.svg"
   done
   mkdir -p "$NOVA_ICONS"/Papirus-{Dark,Light}/16x16/places "$NOVA_ICONS"/Adwaita/symbolic/{places,actions}
+  touch "$NOVA_ICONS"/Papirus-{Dark,Light}/16x16/places/{folder,network}.svg
 }
 
 # A script by an app's name would find itself when it looks for the app's
@@ -154,7 +156,8 @@ fake_icons() {
   cd "$look/share/icons/$first"
   grep -q "$accent.*#e4e4e4" 48x48/places/inode-directory.svg
   fails grep -rqiE '5294e2|4877b1|1d344f' 48x48
-  [ ! -e 48x48/places/folder-bluegrey.svg ]
+  [ "$(ls 48x48/places)" = $'folder-blue.svg\nfolder.svg\ninode-directory.svg' ]
+  [ "$(ls 16x16/places)" = folder.svg ]
   # Adwaita's icons, which KDE's apps would draw black, are GTK's alone.
   fails grep -q -i -e adwaita -e symbolic index.theme
   grep -q '^Directories=symbolic/' "../$first-gtk/index.theme"
