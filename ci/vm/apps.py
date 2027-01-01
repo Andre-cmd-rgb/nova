@@ -35,7 +35,7 @@ OPENS_IN = {
     "text/html": "firefox", "x-scheme-handler/https": "firefox",
 }
 
-# What CachyOS starts in every desktop and Nova does itself (data/session/not-in-nova.conf).
+# What CachyOS starts in every desktop and Nova does itself (nova-session-ready).
 THEIRS = {
     "Cachy-Update's icon": r"app-arch\x2dupdate\x2dtray@autostart.service",
     "CachyOS's welcome": r"app-cachyos\x2dhello@autostart.service",
@@ -50,15 +50,13 @@ for name in Id Title ToolTip IconName IconThemePath; do echo "$name: $(busctl --
 
 
 def theirs(vm):
-    """Which of them were started since the login, the daily look for updates, which
-    is started here, and the entries in the home that start programs."""
+    """Which of them were started since the login, whether the daily look for
+    updates is on, and the entries in the home that start programs."""
     vm.wait("/run/vm/as 'systemctl --user is-active xdg-desktop-autostart.target'", 40, "the programs that start by themselves")
     time.sleep(6)
     started = {what for what, unit in THEIRS.items()
                if vm.me(f"systemctl --user show -P ExecMainStartTimestampMonotonic '{unit}'", check=False).strip() not in ("", "0")}
-    vm.me("systemctl --user start --no-block arch-update.service", check=False)
-    time.sleep(1)
-    if vm.me("systemctl --user show -P ConditionResult arch-update.service", check=False).strip() == "yes":
+    if vm.me("systemctl --user is-active arch-update.timer", check=False).strip() == "active":
         started.add("Cachy-Update's daily look")
     return started, vm.me("cd ~/.config/autostart 2>/dev/null && tail -n +1 *", check=False)
 

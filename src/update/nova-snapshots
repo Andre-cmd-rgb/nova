@@ -2,7 +2,7 @@
 
 # What the snapshots in Limine's menu have to tell a person, in the place of
 # limine-snapper-sync's own notices, which Nova's session leaves out
-# (data/session/not-in-nova.conf): that the computer was started from one, and
+# (nova-session-ready): that the computer was started from one, and
 # that the menu could not be given the newest ones. Run as the session starts
 # and after packages changed (nova-update-after).
 
