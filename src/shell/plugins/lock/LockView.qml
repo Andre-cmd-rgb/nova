@@ -215,7 +215,8 @@ Item {
         Words {
           anchors.horizontalCenter: parent.horizontalCenter
           text: ClockFormat.timeOf(view.now, view.twentyFour)
-          font.pixelSize: Math.min(Style.font.hero * 2, form.y / 2)
+          // "12:34 PM" fits an upright screen too.
+          font.pixelSize: Math.max(1, Math.min(Style.font.hero * 2, form.y / 2, view.width / 5.5))
           font.weight: Font.Medium
         }
 

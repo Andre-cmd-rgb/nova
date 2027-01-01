@@ -248,6 +248,14 @@ ShellRoot {
     failure = "Wrong password"
     type("t")
     check(failure === "" && typed === "t", "typing on puts the failure away, and loses no letter")
+
+    stage.anchors.fill = undefined
+    stage.width = 400
+    stage.height = 900
+    show({ twentyFour: false })
+    view.now = new Date(2026, 8, 30, 12, 34)
+    const time = find(item => item.text === "12:34 PM")
+    check(time !== null && time.width < 400, "the time fits a narrow screen")
     finish()
   }
 }
