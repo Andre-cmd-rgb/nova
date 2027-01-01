@@ -355,12 +355,11 @@ session() { # <desktop or locked> <theme> <width> <height> <scale>
 }
 
 run() { # <name> <desktop or locked> <theme> <width>x<height> <scale>
-  local name=$1 mode=$2 theme=$3 size=$4 scale=$5 status=0 login=password
-  [[ $mode == desktop ]] || login=autologin
+  local name=$1 mode=$2 theme=$3 size=$4 scale=$5 status=0
   mkdir -p "$work/$name/shots"
   scene_home "$work/$name/home"
   scene_env "$work/$name/home" "$work/$name/run" "$work/bin"
-  env -i "${scene[@]}" WORK="$work" STUBS="$stubs" SHELL_DIR="$root/usr/share/nova/shell" SHOTS="$work/$name/shots" SAID="$work/$name/said" NOVA_LOGIN="$login" \
+  env -i "${scene[@]}" WORK="$work" STUBS="$stubs" SHELL_DIR="$root/usr/share/nova/shell" SHOTS="$work/$name/shots" SAID="$work/$name/said" \
     timeout 150 dbus-run-session -- bash -c "$(declare -f); session $mode $theme ${size%x*} ${size#*x} $scale" >"$work/$name/out" 2>&1 || status=$?
   ((status == 0)) || echo "FAIL the session ended with status $status" >>"$work/$name/out"
   # What the shell said, all of it there once it has ended. A warning of

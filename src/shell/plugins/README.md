@@ -180,7 +180,8 @@ drops a folder of pictures (`folders.sh`).
 ### Lock screen
 
 Wayland's session lock holds the session and covers every screen, one plugged
-in under it included. The password goes through the PAM service
+in under it included; a shell that dies leaves it locked, and the next one takes
+the lock back. The password goes through the PAM service
 `nova-lock-password`, and a finger through `nova-lock-fingerprint`. logind's
 Lock locks; its Unlock opens nothing.
 

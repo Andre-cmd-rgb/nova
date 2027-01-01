@@ -45,8 +45,7 @@ QtObject {
     return file && dir ? Util.fileUrl(dir + "/" + file) : ""
   }
 
-  // A plugin that has no off: the bar, which is the desktop, and the lock,
-  // which autologin counts on coming up first.
+  // A plugin that has no off: the bar, which is the desktop, and the lock.
   function fixed(manifest) {
     return !!manifest && manifest.alwaysOn === true
   }
