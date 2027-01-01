@@ -451,12 +451,8 @@ def pictures(vm):
     scenes.scenes(vm, opens, close_all)
 
 
-# Nova's own login screen is switched on where there is none. Until area login
-# lands, these start from a computer that has one.
-BARE = "bare" if (computer.root / "src/login").exists() else "hyprland"
-
-TESTS = {"tour": (BARE, tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma),
-         "update": (BARE, update), "login": (BARE, login.login), "accidents": (BARE, accidents), "pictures": (BARE, pictures)}
+TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "update": ("bare", update),
+         "login": ("bare", login.login), "accidents": ("bare", accidents), "pictures": ("bare", pictures)}
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:
