@@ -54,20 +54,25 @@ Item {
   readonly property var found: Model.loudSink(sink, links)
   property var lastFound: null
   onFoundChanged: if (found) lastFound = found
-  readonly property var volumeSink: found || lastFound || outputs.nodes.find(Model.isHardware) || sink
+  property var volumeSink: found || lastFound || outputs.nodes.find(Model.isHardware) || sink
 
   PwObjectTracker { objects: [root.sink, root.volumeSink, root.source].filter(node => !!node) }
 
   MicLight { audio: root.source ? root.source.audio : null }
 
   // A step unmutes. Held, each step follows the last one set rather than
-  // PipeWire's answer to it.
+  // PipeWire's answer to it. An output that comes in the place of another, as
+  // headphones are pulled out, goes on from its own volume, once that is known.
   function pressVolume(delta) {
     var percent = -1
+    var last = null
     hold(function () {
-      const audio = root.volumeSink ? root.volumeSink.audio : null
+      const output = root.volumeSink
+      const audio = output ? output.audio : null
       if (!audio) return false
-      percent = Model.volumeStep(percent < 0 ? audio.volume : percent / 100, delta)
+      if (last && output !== last && !output.ready) return true
+      percent = Model.volumeStep(output !== last ? audio.volume : percent / 100, delta)
+      last = output
       audio.muted = false
       audio.volume = percent / 100
       root.osd({ icon: Model.volumeIcon(false), value: percent })
