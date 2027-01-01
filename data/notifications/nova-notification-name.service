@@ -16,8 +16,9 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/install -Dm644 /usr/share/nova/notifications/org.freedesktop.Notifications.service %t/dbus-1/services/org.freedesktop.Notifications.service
 ExecStart=/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
-ExecStop=/usr/bin/rm -f %t/dbus-1/services/org.freedesktop.Notifications.service
-ExecStop=-/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
+# After a start that failed halfway too, which runs no ExecStop.
+ExecStopPost=/usr/bin/rm -f %t/dbus-1/services/org.freedesktop.Notifications.service
+ExecStopPost=-/usr/bin/busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
 TimeoutStartSec=10
 
 [Install]

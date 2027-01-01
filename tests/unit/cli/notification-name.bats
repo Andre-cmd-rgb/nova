@@ -27,7 +27,7 @@ teardown() {
   teardown_scratch
 }
 
-# The unit's <ExecStart or ExecStop> commands, with its folders the test's.
+# The unit's <ExecStart or ExecStopPost> commands, with its folders the test's.
 unit() {
   local line
   while IFS= read -r line; do
@@ -48,9 +48,9 @@ notify() {
   [ ! -e "$SCRATCH/rival" ]
 }
 
-@test "after Nova's session, the name is as it was" {
+@test "after Nova's session, or a start that failed, the name is as it was" {
   unit ExecStart
-  unit ExecStop
+  unit ExecStopPost
   [ -z "$(find "$XDG_RUNTIME_DIR/dbus-1" -type f)" ]
   run notify
   [ -e "$SCRATCH/rival" ]
