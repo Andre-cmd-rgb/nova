@@ -98,12 +98,6 @@ check() {
       "Arch works too once it has CachyOS's repositories: https://wiki.cachyos.org/features/optimized_repos"
   [[ ! -d /run/archiso ]] || stop 'This is the system on the CachyOS stick.' 'Install CachyOS first, start it, and run this there.'
   command -v sudo >/dev/null || stop 'This needs sudo, which is not installed.'
-  if [[ -e /var/lib/pacman/db.lck ]]; then
-    ! pgrep -x 'pacman|pamac|paru|yay|octopi-helper|shelly' >/dev/null ||
-      stop 'Something else is installing or updating right now.' 'Let it finish, and run this again.'
-    stop 'An earlier installation or update was cut off.' \
-      'Take its lock away with: sudo rm /var/lib/pacman/db.lck' 'Then run this again.'
-  fi
   free=$(df --output=avail -BM / | tail -n 1)
   ((${free//[!0-9]/} >= 3000)) || stop "There is too little room: ${free// /}B is free, and Nova wants 3 GB."
   for file in "${files[@]}"; do [[ -r $file ]] || stop "$file cannot be read."; done
@@ -196,6 +190,8 @@ as_root() {
   export PATH=/usr/bin LC_ALL=C
   set -euo pipefail
   umask 022
+  cd /
+  alone
   at='' doing='getting ready' packages=0 job=''
   exec 3>&1 >>"$log" 2>&1
   printf '\n%s\n' "$(date)"
@@ -203,7 +199,6 @@ as_root() {
   trap ended EXIT
   trap interrupted INT TERM HUP
   trap : PIPE
-
   show 0 'Getting ready'
   mkdir -p "$state"
   has nova || remember
@@ -236,6 +231,18 @@ as_root() {
   fi
   trap - EXIT
   finished >&3
+}
+
+# Nothing else installs or removes meanwhile. A lock of pacman's that nobody
+# holds open is left of a run that was cut off.
+alone() {
+  local lock=/var/lib/pacman/db.lck
+  exec 9>/run/nova-install.lock
+  flock -n 9 || stop 'Nova is being installed or removed already, in another window.'
+  [[ -e $lock ]] || return 0
+  [[ -z $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]] ||
+    stop 'Something else is installing or updating right now.' 'Let it finish, and run this again.'
+  rm -f "$lock"
 }
 
 # What `nova remove` must know to leave everything as it was: kept from the

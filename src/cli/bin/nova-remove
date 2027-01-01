@@ -66,6 +66,20 @@ agreed() {
 
 # --- As root --------------------------------------------------------------
 
+# Nothing else installs or removes meanwhile. A lock of pacman's that nobody
+# holds open is left of a run that was cut off.
+alone() {
+  local lock=/var/lib/pacman/db.lck
+  exec 9>/run/nova-install.lock
+  flock -n 9 || { say 'Nova is being installed or removed already, in another window.'; return 1; }
+  [[ -e $lock ]] || return 0
+  if [[ -n $(find /proc/[0-9]*/fd -lname "$lock" 2>/dev/null) ]]; then
+    say 'Something else is installing or updating right now. Let it finish, and try again.'
+    return 1
+  fi
+  rm -f -- "$lock"
+}
+
 packages() {
   local mine guarded=() units files failed=''
   # What was here before Nova stays, also where nothing asks for it any more:
@@ -150,6 +164,7 @@ repository() {
 as_root() {
   local log list tools accounts groups folders
   cd /
+  alone || exit 1
   log=$(mktemp /tmp/nova-remove.XXXXXX)
   tools=$(mktemp -d /run/nova-remove.XXXXXX)
   chmod 755 "$tools"
