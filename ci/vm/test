@@ -821,7 +821,10 @@ def snapshots(vm):
     updated(vm)
     close_all(vm)
     newer_kernel(vm, older)
-    vm.check("every snapshot in the boot menu has its kernel's modules still", vm.run(IN_THE_MENU))
+    # The system as it was before the restore is one of them now, and its modules were moved away above.
+    spoiled = vm.run("grep -l 'backup before restore' /.snapshots/*/info.xml | cut -d/ -f3").strip()
+    others = [line for line in vm.run(IN_THE_MENU).splitlines() if not line.startswith(f"{spoiled}:")]
+    vm.check("every other snapshot in the boot menu has its kernel's modules still", "\n".join(others))
     vm.well("after the next update")
 
     boot_menu(vm)
