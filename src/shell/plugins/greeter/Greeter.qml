@@ -55,7 +55,7 @@ Scope {
     person = chosen
     typed = ""
     desktop = desktops.find(known => known.id === chosen.desktop) || desktops[0] || null
-    keyboards.use(chosen.layout)
+    keyboards.pick(chosen.keyboard, chosen.layout)
     login.failure = chosen.ended && desktop ? desktop.name + " stopped as soon as it started" : ""
     trouble = ""
   }

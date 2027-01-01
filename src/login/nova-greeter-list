@@ -1,10 +1,11 @@
 #!/bin/bash
 
 # What the login screen shows, as JSON:
-#   {"people": [{"id", "name", "look", "backdrop", "face", "desktop", "layout", "ended", "blank"}],
+#   {"people": [{"id", "name", "look", "backdrop", "face", "keyboard", "desktop", "layout", "ended", "blank"}],
 #    "desktops": [{"id", "name", "environment"}],
 #    "last": "<the id of who logged in last>"}
-# `desktop` and `layout` are what the person chose last, `ended` whether that
+# `keyboard` is the {"layout", "variant", "options"} the person types on, null for
+# the computer's. `desktop` and `layout` are what they chose last, `ended` whether that
 # desktop stopped as soon as it had started, and `blank` whether they have no
 # password (nova-login prepare). `look` is a folder below <looks>,
 # copied there from what the person's own session left for the login screen
@@ -88,14 +89,14 @@ colours() {
 }
 
 # "person", their account, name, look, its background, their picture, whether
-# their desktop ended, and whether they have no password.
+# their desktop ended, whether they have no password, and their keyboard.
 people() {
-  local id name from to file backdrop face ended open blank
+  local id name from to file backdrop face ended open blank keyboard
   open=$'\n'$(cat -- "$state/blank" 2>/dev/null)$'\n'
   while IFS=: read -r id _ name; do
-    from=$state/people/$id to=$looks/$id backdrop='' face='' ended='' blank=''
+    from=$state/people/$id to=$looks/$id backdrop='' face='' ended='' blank='' keyboard=''
     mkdir -p -- "$to"
-    for file in colors.toml shell.toml clock.json; do copy "$file" 65536; done
+    for file in colors.toml shell.toml clock.json keyboard.json; do copy "$file" 65536; done
     [[ ! -f $to/shell.toml ]] || colours "$to/shell.toml"
     copy backdrop.ppm 1000000
     copy face 20000000
@@ -109,7 +110,10 @@ people() {
     done
     [[ -z $(find "$from/started" -newermt '-6 seconds' 2>/dev/null) ]] || ended=1
     [[ $open != *$'\n'"$id"$'\n'* ]] || blank=1
-    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended" "$blank"
+    # Hyprland runs them as Lua (Layouts.qml): nothing but xkb's names.
+    [[ ! -f $to/keyboard.json ]] || keyboard=$(jq -c '{layout, variant, options}
+      | select(all(.[]; type == "string" and length < 200 and (test("[^A-Za-z0-9_,:()+-]") | not)) and .layout != "")' "$to/keyboard.json" 2>/dev/null)
+    printf 'person\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$name" "$to" "$backdrop" "$face" "$ended" "$blank" "$keyboard"
   done < <(nova-login people)
 }
 
@@ -128,6 +132,7 @@ chosen() { [[ ! -f $state/greeter/last ]] || sed 's/^/last\t/' "$state/greeter/l
     people: [$lines | rows("person")[] | .[1] as $id
       | ([$last[] | select(.[1] == $id)] | last) as $chose
       | { id: $id, name: .[2], look: .[3], backdrop: .[4], face: .[5], ended: (.[6] == "1"), blank: (.[7] == "1"),
+          keyboard: (.[8] | fromjson? // null),
           desktop: ($chose[2] // ""), layout: ($chose[3] // "0" | tonumber? // 0) }],
     desktops: [$desktops[] | (.[3] | split(";") | map(select(. != "")) | join(":")) as $current
       | { id: .[1], name: (.[2] | short),

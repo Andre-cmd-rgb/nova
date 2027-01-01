@@ -72,12 +72,15 @@ hl.config({
 })
 
 -- The computer's keyboard layouts, as the session has them, so the password is
--- typed on the same keys. Without them the login screen still starts.
+-- typed on the same keys; who set others in Settings has those (Layouts.qml).
+-- Without them the login screen still starts.
 local ok, keyboard = pcall(function()
   return dofile("/usr/share/nova/default/hypr/keyboard.lua").layout()
 end)
 if ok then
   hl.env("NOVA_GREETER_LAYOUTS", keyboard.layout)
+  hl.env("NOVA_GREETER_VARIANTS", keyboard.variant)
+  hl.env("NOVA_GREETER_OPTIONS", keyboard.options)
   hl.config({
     input = {
       kb_layout = keyboard.layout,

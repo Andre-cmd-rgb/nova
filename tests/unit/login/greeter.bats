@@ -108,6 +108,7 @@ told() { grep -v '^-j' "$SCRATCH/hyprctl"; }
   screen 2880x1800 1.5
   look ada catppuccin-latte
   look bob gruvbox
+  echo '{"layout": "fr", "variant": "", "options": "caps:escape"}' >"$NOVA_LOGIN_STATE/people/bob/keyboard.json"
   printf 'eve\twayland-sessions/gnome\t0\nada\twayland-sessions/nova\t1\n' >"$NOVA_LOGIN_STATE/greeter/last"
   export NOVA_GREETER_LAYOUTS=us,de
   hands shown still chosen:Ada_Lovelace picture:several key:Right chosen:Bob still picture:several-next \
@@ -116,7 +117,10 @@ told() { grep -v '^-j' "$SCRATCH/hyprctl"; }
   [ "$status" -eq 0 ]
   [ "$(jq -rs 'last | .cmd[1]' "$REQUESTS")" = wayland-sessions/plasma ]
   [ "$(tail -n 1 "$NOVA_LOGIN_STATE/greeter/last")" = "ada	wayland-sessions/plasma	1" ]
-  grep -qx 'switchxkblayout all 1' "$SCRATCH/hyprctl"
+  # Ada has the computer's layouts, and the one of them they used last; Bob their own.
+  grep -A1 -Fx 'eval hl.config({ input = { kb_layout = "fr", kb_variant = "", kb_options = "caps:escape" } })' <(told) |
+    grep -qx 'switchxkblayout all 0'
+  [ "$(told | tail -n 2 | tr '\n' ' ')" = 'eval hl.config({ input = { kb_layout = "us,de", kb_variant = "", kb_options = "" } }) switchxkblayout all 1 ' ]
 }
 
 @test "without a password Return is enough, and an expired one is told from a wrong one" {
