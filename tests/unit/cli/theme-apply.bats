@@ -1,14 +1,14 @@
 #!/usr/bin/env bats
 
 # nova-theme-apply, which runs each app's script with the theme's folder, and
-# the two scripts of Nova's own: Hyprland's borders and the login screen's copy.
+# Hyprland's own, which takes the borders.
 
 load ../test_helper
 
 setup() {
   setup_scratch
   export CALLS="$SCRATCH/calls" HOME="$SCRATCH/home" XDG_STATE_HOME="$SCRATCH/state" XDG_CONFIG_HOME="$SCRATCH/config"
-  export NOVA_THEME_D="$SCRATCH/theme.d" NOVA_GREETER_DIR="$SCRATCH/greeter"
+  export NOVA_THEME_D="$SCRATCH/theme.d"
   theme=$XDG_STATE_HOME/nova/current/theme
   apply=$REPO_ROOT/src/cli/bin/nova-theme-apply
   write_file "$theme/colors.toml" 'background = "#ffffff"'
@@ -118,34 +118,4 @@ out' ]
   write_file "$XDG_CONFIG_HOME/nova/hypr/looknfeel.lua" 'hl.config({ general = { border_size = 2 } })'
   "$hyprland" "$theme"
   [ "$(cat "$CALLS")" = 'hyprctl reload' ]
-}
-
-@test "the login screen gets its own copy, readable by all, and nothing of the picture" {
-  greeter=$REPO_ROOT/theme/apps/nova/greeter
-  stub getent "echo \"me:x:1:1::$HOME:/bin/sh\""
-  write_file "$theme/shell.toml" '[lock]'
-  write_file "$theme/chromium.theme" '1,2,3'
-  write_file "$theme/../backdrop.ppm" 'P6'
-  write_file "$theme/../background" 'the photo'
-  chmod 600 "$theme"/* "$theme"/../backdrop.ppm
-  # None where the login screen is not Nova's.
-  "$greeter" "$theme"
-  [ ! -e "$NOVA_GREETER_DIR" ]
-  mkdir "$NOVA_GREETER_DIR"
-  "$greeter" "$theme"
-  [ "$(cd "$NOVA_GREETER_DIR" && stat -c '%n %a' *)" = 'backdrop.ppm 644
-chromium.theme 644
-colors.toml 644
-shell.toml 644' ]
-  # A background gone takes its copy with it.
-  rm "$theme/../backdrop.ppm"
-  "$greeter" "$theme"
-  [ ! -e "$NOVA_GREETER_DIR/backdrop.ppm" ]
-}
-
-@test "a session in a home of its own leaves the login screen alone" {
-  stub getent 'echo "me:x:1:1::/home/somebody:/bin/sh"'
-  mkdir "$NOVA_GREETER_DIR"
-  "$REPO_ROOT/theme/apps/nova/greeter" "$theme"
-  [ -z "$(ls "$NOVA_GREETER_DIR")" ]
 }

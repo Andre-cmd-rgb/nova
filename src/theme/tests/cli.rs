@@ -280,11 +280,7 @@ fn a_switch_is_done_before_it_can_be_seen_to_take_time() {
         s.ok(&["set", theme]);
         started.elapsed()
     });
-    let _ = std::io::Write::write_all(
-        &mut std::io::stderr(),
-        format!("TOOK {took:?}\n").as_bytes(),
-    );
-    assert!(*took.iter().min().unwrap() < Duration::from_millis(300));
+    assert!(took.iter().min() < Some(&Duration::from_millis(300)));
 }
 
 #[test]
@@ -370,6 +366,17 @@ fn the_users_theme_files_win_over_novas_and_may_be_links() {
     let listed = s.ok(&["bg", "list"]);
     assert!(listed.contains("/current/theme/backgrounds/sunset.png\n"));
     assert!(!listed.contains("gone.png"));
+    // The login screen takes the colors, and nothing else the theme brings.
+    s.file("home/.config/nova/themes/white/shell.toml", "[bar]\n");
+    s.ok(&["refresh"]);
+    assert_eq!(
+        fs::read_to_string(s.theme("shell.toml")).unwrap(),
+        "[bar]\n"
+    );
+    let shell = s.ok(&["greeter-file", "shell.toml"]);
+    assert!(!shell.contains("[bar]") && shell.contains("[lock]"));
+    let colors = s.ok(&["greeter-file", "colors.toml"]);
+    assert!(colors.contains("accent = \"#ff0000\"\n"), "{colors}");
     let themes = s.ok(&["list", "--colors"]);
     assert!(
         themes.contains("white\t#101010\t#fafafa\t#ff0000\n"),

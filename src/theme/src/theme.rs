@@ -240,6 +240,18 @@ fn render(tpl: &Path, out: &Path, palette: &Palette) -> Result<()> {
     fs::write(out, template::render(&text, palette)).context(out.display())
 }
 
+/// The login screen's copy of a file of the theme in use, made afresh from its
+/// colors by Nova's own template: a theme's own file may hold anything.
+pub fn greeter_file(paths: &Paths, file: &str) -> Result<String> {
+    let palette = Palette::load(&paths.theme().join("colors.toml"))?;
+    if file == "colors.toml" {
+        return Ok(palette.to_toml());
+    }
+    let tpl = paths.share.join("templates").join(format!("{file}.tpl"));
+    let text = fs::read_to_string(&tpl).context(tpl.display())?;
+    Ok(template::render(&text, &palette))
+}
+
 fn wordmark(paths: &Paths) -> PathBuf {
     paths.share.join("wordmark/nova.svg.tpl")
 }

@@ -65,6 +65,8 @@ Usage: nova-theme <command> [args]
                             the shade behind it: <#ink> <#shade> <strength>
   render <dir> <template>...
                             render templates into <dir> with <dir>/colors.toml
+  greeter-file colors.toml|shell.toml
+                            print the login screen's copy of the theme in use's
   wallpaper [--design stepped|wave|depth] <colors.toml> <out> [<width>x<height>]
                             draw one of Nova's wallpapers (stepped by
                             default) in a palette's colors (3840x2400 by
@@ -120,6 +122,9 @@ fn on_paths(paths: &Paths, args: &[&str]) -> Result<()> {
         ["list", "--colors"] => print_lines(theme::list_colors(paths)),
         ["current"] => print_lines(theme::current(paths)),
         ["pick"] => theme::pick(paths),
+        ["greeter-file", file @ ("colors.toml" | "shell.toml")] => {
+            print_lines([theme::greeter_file(paths, file)?.trim_end()])
+        }
         ["adaptive"] => theme::adaptive(paths, None),
         ["adaptive", choice] => theme::adaptive(paths, Some(choice)),
         ["bg", "list"] => print_lines(background::list(paths)?.iter().map(|p| p.display())),
