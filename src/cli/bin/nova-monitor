@@ -421,6 +421,13 @@ cmd_revert() {
   hyprctl reload >/dev/null
 }
 
+# A change whose time is over, with its clock gone (the session ended, or the
+# computer slept, while it waited): it goes back now, and is never kept.
+expire() {
+  [[ -f $PENDING ]] || return 0
+  jq -e '.until + 2 > now' "$PENDING" >/dev/null 2>&1 || cmd_revert || true
+}
+
 # A display back to ~/.config/nova/hypr/monitors.lua's rules.
 cmd_reset() {
   local name=${1:-} live key kept
@@ -458,6 +465,7 @@ cmd_remember() { # <display> scale <value>
 }
 
 main() {
+  case ${1:-list} in list | set | arrange | keep) expire ;; esac
   case ${1:-list} in
     list) cmd_list "${@:2}" ;;
     set) cmd_set "${@:2}" ;;

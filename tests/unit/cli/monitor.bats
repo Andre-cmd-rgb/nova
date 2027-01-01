@@ -220,6 +220,22 @@ live_two() {
   fails grep -q "reload" "$CALLS"
 }
 
+@test "a change that was waiting as the session ended goes back at the next look, and is not kept with the next one" {
+  main set DP-2 mode 1920x1080@60.00
+  main list --json
+  [ -e "$pending" ]
+  jq '.until = now - 60' "$pending" >"$pending.new"
+  mv "$pending.new" "$pending"
+  [ "$(main list --json | jq -c .pending)" = null ]
+  grep -q '^hyprctl reload' "$CALLS"
+  main set DP-2 mode 1920x1080@60.00
+  jq '.until = now - 60' "$pending" >"$pending.new"
+  mv "$pending.new" "$pending"
+  main set eDP-1 rotate 180
+  main keep
+  [ "$(jq -c '[.[] | [.name, .mode, .transform]]' "$saved")" = '[["eDP-1","3840x2400@60",2]]' ]
+}
+
 @test "revert: the clock's own change goes back with a reload, and a later one's clock does not touch it" {
   run cmd_revert --soon
   [ "$status" -eq 2 ]
