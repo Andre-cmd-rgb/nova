@@ -189,7 +189,7 @@ Column {
     Line {
       visible: root.off
       label: root.absent ? "Printing needs CUPS" : "Printing is off"
-      detail: root.absent ? "sudo pacman -S cups" : ""
+      detail: root.absent ? "To get it, run sudo pacman -S cups in a terminal." : ""
       Button {
         visible: !root.absent
         text: "Turn on…"

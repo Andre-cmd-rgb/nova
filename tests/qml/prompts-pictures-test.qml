@@ -28,7 +28,7 @@ ShellRoot {
       fields: [{ id: "answer", label: "Password for anna", secret: true }],
       wrong: "Wrong password", note: "The account is locked due to 3 failed logins." },
     { name: "drive", glyph: "drive", title: "“Backup” is encrypted", accept: "Unlock", typed: "correct horse",
-      fields: [{ id: "passphrase", label: "Passphrase", secret: true }] },
+      fields: [{ id: "passphrase", label: "Password", secret: true }] },
     { name: "keyring", glyph: "keyring", title: "Unlock Login Keyring", accept: "Unlock",
       text: "The password you use to log in to your computer no longer matches that of your login keyring.",
       fields: [{ id: "password", label: "Password", secret: true }],

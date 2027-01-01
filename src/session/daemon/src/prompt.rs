@@ -510,7 +510,7 @@ mod tests {
     fn passphrase_ask() -> Ask {
         let mut ask = Ask::new(Glyph::Drive, "“Samsung T7” is encrypted");
         ask.fields
-            .push(Field::secret("passphrase", "Enter passphrase"));
+            .push(Field::secret("passphrase", "Enter password"));
         ask.accept = "Unlock".into();
         ask
     }

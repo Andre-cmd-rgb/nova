@@ -25,7 +25,7 @@ SHOWN = re.compile(r"""(?:\b(?:text|label|title|detail|hint|note|says|yes|no|acc
 SEARCHED = re.compile(r'"(?:words|aliases)": \[[^]]*\]|"also": \{[^}]*\}')
 BRITISH = re.compile(r"\b(?:colour|favourite|behaviour|recognis|synchronis|organis|customis|cancell(?:ed|ing)|centred|grey)\w*", re.I)
 SHORT = re.compile(r"\b(?:can|don|isn|aren|won|couldn|doesn|didn|wasn|hasn|haven|shouldn|wouldn)['’]t\b", re.I)
-JARGON = re.compile(r"\b(?:menu bar|successfully|reboot(?:ed|ing)?|uninstall(?:ed|ing)?|please)\b", re.I)
+JARGON = re.compile(r"\b(?:menu bar|passphrase|successfully|reboot(?:ed|ing)?|uninstall(?:ed|ing)?|please)\b", re.I)
 
 
 def titled(text):

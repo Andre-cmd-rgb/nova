@@ -144,7 +144,7 @@ ShellRoot {
 
   // The compositor closes a window whose screen goes, as this does.
   function unplugged() {
-    open({ title: "Unlock", fields: [{ id: "p", label: "Passphrase", secret: true }] }, surface => {
+    open({ title: "Unlock", fields: [{ id: "p", label: "Password", secret: true }] }, surface => {
       press("o", "n")
       surface.contentItem.Window.window.close()
       check(!surface.visible && card.ask !== null, "its screen unplugged, the card's window is gone, and the question is not")

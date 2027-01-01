@@ -111,7 +111,7 @@ function caps(current) {
   return withCustom([
     { value: "caps-lock", label: "Caps Lock" },
     { value: "ctrl", label: "Ctrl" },
-    { value: "escape", label: "Escape" },
+    { value: "escape", label: "Esc" },
     { value: "compose", label: "Compose" },
     { value: "none", label: "Nothing" }
   ], current)

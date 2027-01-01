@@ -59,7 +59,7 @@ Every text a person reads sounds as if one person wrote it. `tests/unit/tools/wo
 
 - Sentence case, everywhere: "Lock screen", "Add printer…". Names keep their capitals: Nova, App Center, Do Not Disturb, Caffeine, Quick Look, Wi-Fi, Bluetooth.
 - Short and plain, the thing to do first. A failure says what to do next: "The looks could not be read. Choose one in Settings later." No blame, no jargon, no "please", no "successfully".
-- One name for one thing: the bar, a display (the screen is what it shows), sound, the wallpaper, an app, a folder, space on the disk, a user name. Lock, sleep, restart, shut down, log out; sign in is for accounts. Join a Wi-Fi network, connect a device.
+- One name for one thing: the bar, a display (the screen is what it shows), sound, the wallpaper, an app, a folder, space on the disk, a user name, a password (also of a drive or a network). A display's scale is 125%. Lock, sleep, restart, shut down, log out; sign in is for accounts. Join a Wi-Fi network, connect a device.
 - American spelling, no contractions, a straight ' and curly “quotes”.
 - Keys are written Super+Shift+R, figures 10%, 8.4 W and 1.2 GB. A command is written as it is typed: `nova battery`.
 - All of it is in English, the names of days and months too, in the order the region writes them (`ClockFormat.dayOf()`), and a time has the hours of the bar's clock (`ClockFormat.timeOf()`).

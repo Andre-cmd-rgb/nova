@@ -64,7 +64,7 @@ ShellRoot {
   }
 
   function passphrase() {
-    drive.say({ type: "ask", title: "Backup is encrypted", fields: [{ id: "passphrase", label: "Passphrase", secret: true }], accept: "Unlock" })
+    drive.say({ type: "ask", title: "Backup is encrypted", fields: [{ id: "passphrase", label: "Password", secret: true }], accept: "Unlock" })
     waiter.when(() => card.surface !== null && card.surface.fields.count === 1 && !card.held, "the question is asked", () => {
       phone.say({ type: "ask", title: "Pair", code: "123456", accept: "Pair" })
       card.answer()

@@ -171,7 +171,7 @@ Panel {
   readonly property var scales: focused ? Model.scalesFor(Model.roomyScales(presets, focused.width, focused.height), focused.width, focused.height) : []
 
   function scaleLabel(scale) {
-    return Model.snapScale(scale, focused.width, focused.height) + "x"
+    return Math.round(Number(Model.snapScale(scale, focused.width, focused.height)) * 100) + "%"
   }
 
   // ------------------------------------------------------------- the cursor
