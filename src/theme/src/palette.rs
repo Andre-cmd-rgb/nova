@@ -8,7 +8,7 @@ use std::fmt;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use crate::color::legible_lightness;
+use crate::color::{apart, legible_lightness, Oklch};
 use crate::error::{Context, Result};
 use crate::fsutil;
 
@@ -74,25 +74,15 @@ pub fn parse_amount(s: &str) -> Option<f64> {
 const WHITE: Rgb = Rgb(0xff, 0xff, 0xff);
 const BLACK: Rgb = Rgb(0, 0, 0);
 
-/// Terminal palette order: 0-7 normal, 8-15 bright.
-const ANSI: [&str; 16] = [
-    "background",
-    "red",
-    "green",
-    "yellow",
-    "blue",
-    "magenta",
-    "cyan",
-    "foreground",
-    "muted",
-    "bright_red",
-    "bright_green",
-    "bright_yellow",
-    "bright_blue",
-    "bright_magenta",
-    "bright_cyan",
-    "bright_foreground",
-];
+/// The hues of the terminal's colors 1 to 6, in its order.
+const HUES: [&str; 6] = ["red", "green", "yellow", "blue", "magenta", "cyan"];
+
+/// WCAG's contrast for text.
+const READS: f64 = 4.5;
+/// How far apart two colors are, in OKLab, for the terminal's normal and
+/// bright sides of a hue to be told apart, and how much lightness parts them.
+const APART: f64 = 0.05;
+const STEP: f64 = 0.07;
 
 pub struct Palette {
     colors: BTreeMap<String, String>,
@@ -150,83 +140,95 @@ impl Palette {
         Palette::derive(parse(text).0)
     }
 
+    /// The palette with every key it leaves out worked out from the others.
+    /// What is text reads on the background, whatever the theme wrote: the
+    /// foregrounds, muted, and the terminal's colors 1 to 15, each moved in
+    /// lightness by the least it takes. The hues by name stay the theme's.
     fn derive(colors: BTreeMap<String, String>) -> Palette {
         let mut p = Palette { colors };
-        let bg = p.get("background").unwrap_or("#000000").to_owned();
-        let fg = p.get("foreground").unwrap_or("#ffffff").to_owned();
-        p.set("background", &bg);
-        p.set("foreground", &fg);
+        let bg = p.rgb("background").unwrap_or(BLACK);
+        let light = match p.get("mode") {
+            Some("light") => true,
+            Some("dark") => false,
+            _ => bg.brightness() > 382,
+        };
+        p.set("mode", if light { "light" } else { "dark" });
+        p.put("background", bg);
+        let reads = |color: Rgb| legible_lightness(color, bg, READS);
+        // Further from the background: brighter in the dark, deeper on paper.
+        let stronger = |color: Rgb| {
+            let c = Oklch::from_rgb(color);
+            let l = if light { c.l - STEP } else { c.l + STEP };
+            Oklch::new(l, c.c * 1.05, c.h).to_rgb()
+        };
 
-        p.default("light_foreground", &fg);
-        p.default("bright_foreground", &fg);
-        p.default("dark_foreground", &mix(&fg, Rgb::parse(&bg), 0.4));
-        p.default("muted", &p.value("dark_foreground"));
-        let accent = p.get("blue").unwrap_or(&fg).to_owned();
-        p.default("accent", &accent);
-        p.default("selection", &mix(&bg, Rgb::parse(&fg), 0.25));
-        p.default("selection_background", &p.value("selection"));
-        p.default("selection_foreground", &p.value("bright_foreground"));
-        p.set("cursor", &p.value("bright_foreground"));
-        p.default("dark_background", &mix(&bg, Some(BLACK), 0.25));
-        p.default("darker_background", &mix(&bg, Some(BLACK), 0.5));
-        p.default("lighter_background", &mix(&bg, Rgb::parse(&fg), 0.15));
+        let fg = reads(p.or("foreground", if light { BLACK } else { WHITE }));
+        p.put("foreground", fg);
+        let bright = reads(p.or("bright_foreground", fg));
+        p.put("bright_foreground", bright);
+        let soft = reads(p.or("light_foreground", fg.mix(bg, 0.2)));
+        p.put("light_foreground", soft);
+        let faint = p.keep("dark_foreground", fg.mix(bg, 0.4));
+        let muted = reads(p.or("muted", faint));
+        p.put("muted", muted);
 
-        for name in ["red", "yellow", "green", "cyan", "blue", "magenta"] {
-            p.default(name, &fg);
-            p.default(
-                &format!("bright_{name}"),
-                &mix(&p.value(name), Some(WHITE), 0.2),
-            );
+        let selection = p.keep("selection", bg.mix(fg, 0.25));
+        p.keep("selection_background", selection);
+        p.keep("selection_foreground", bright);
+        p.keep("cursor", bright);
+        p.keep("dark_background", bg.mix(BLACK, 0.25));
+        p.keep("darker_background", bg.mix(BLACK, 0.5));
+        p.keep("lighter_background", bg.mix(fg, 0.15));
+
+        // The sixteen: the background and its text, the hues, and between the
+        // two halves muted, a terminal's quiet text.
+        for (i, color) in [(0, bg), (7, soft), (8, muted), (15, bright)] {
+            p.put(&format!("color{i}"), color);
         }
-        p.default("orange", &p.value("yellow"));
-        p.default("brown", &mix(&p.value("orange"), Some(BLACK), 0.5));
-        p.set("purple", &p.value("magenta"));
-        p.set("bright_purple", &p.value("bright_magenta"));
-
-        for (i, key) in ANSI.iter().enumerate() {
-            p.set(&format!("color{i}"), &p.value(key));
+        for (i, name) in HUES.iter().enumerate() {
+            let named = p.keep(name, fg);
+            let normal = reads(named);
+            let wanted = p.keep(&format!("bright_{name}"), stronger(named));
+            let mut vivid = reads(wanted);
+            if apart(vivid, normal) < APART {
+                vivid = stronger(normal);
+            }
+            p.put(&format!("color{}", i + 1), normal);
+            p.put(&format!("color{}", i + 9), vivid);
         }
-        // Color 8 is the terminal's quiet text: the prompt's status and how
-        // long a command took, a program's greyed-out words. It is the
-        // theme's muted where that reads at 4.5:1 on the background, and
-        // else muted moved further from the background on the side it is
-        // on, lighter on a dark one and darker on a light one, its hue kept.
-        // 4.5:1, WCAG's for text, and not 3:1, because foot draws the
-        // background at 85% over the blurred wallpaper: 3:1 on the solid
-        // background was about 2.5:1 over a mid-grey one. Most themes' muted
-        // is under 4.5:1. The theme's own muted stays as it is for the rest.
-        if let (Some(muted), Some(on)) = (p.rgb("muted"), Rgb::parse(&bg)) {
-            p.set("color8", &legible_lightness(muted, on, 4.5).to_string());
-        }
-
-        if !matches!(p.get("mode"), Some("light" | "dark")) {
-            let light = Rgb::parse(&bg).is_some_and(|c| c.brightness() > 382);
-            p.set("mode", if light { "light" } else { "dark" });
+        let blue = p.or("blue", fg);
+        p.keep("accent", blue);
+        let yellow = p.or("yellow", fg);
+        let orange = p.keep("orange", yellow);
+        p.keep("brown", orange.mix(BLACK, 0.5));
+        for (alias, of) in [
+            ("purple", "magenta"),
+            ("bright_purple", "bright_magenta"),
+        ] {
+            let color = p.or(of, fg);
+            p.put(alias, color);
         }
         p
     }
 
-    fn value(&self, key: &str) -> String {
-        self.get(key).unwrap_or_default().to_owned()
+    /// The color <key> has, or <default>.
+    fn or(&self, key: &str, default: Rgb) -> Rgb {
+        self.rgb(key).unwrap_or(default)
+    }
+
+    /// The color <key> has, or <default>, which it has from now on.
+    fn keep(&mut self, key: &str, default: Rgb) -> Rgb {
+        let color = self.or(key, default);
+        self.put(key, color);
+        color
+    }
+
+    fn put(&mut self, key: &str, color: Rgb) {
+        self.set(key, &color.to_string());
     }
 
     fn set(&mut self, key: &str, value: &str) {
         self.colors.insert(key.to_owned(), value.to_owned());
-    }
-
-    fn default(&mut self, key: &str, value: &str) {
-        self.colors
-            .entry(key.to_owned())
-            .or_insert_with(|| value.to_owned());
-    }
-}
-
-/// `color` blended toward `toward`. Every color of a palette is `#rrggbb`
-/// (valid_value); one that is not is left as it is.
-fn mix(color: &str, toward: Option<Rgb>, t: f64) -> String {
-    match (Rgb::parse(color), toward) {
-        (Some(a), Some(b)) => a.mix(b, t).to_string(),
-        _ => color.to_owned(),
     }
 }
 
@@ -391,9 +393,34 @@ fn parse(text: &str) -> (BTreeMap<String, String>, Vec<String>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+    use crate::color::{contrast, hue_turn};
     use std::fs;
+
+    /// What every palette keeps to, the adaptive ones too (adaptive.rs).
+    pub fn check(name: &str, p: &Palette) {
+        let color = |key: &str| p.rgb(key).unwrap_or_else(|| panic!("{name}: no {key}"));
+        let on = color("background");
+        let least = |key: &str, on: Rgb, ratio: f64| {
+            let got = contrast(color(key), on);
+            assert!(got >= ratio, "{name}: {key} is {got:.2}:1 on {on}");
+        };
+        least("foreground", on, 6.5);
+        least("foreground", color("lighter_background"), 4.5);
+        least("accent", on, 3.0);
+        least("selection_foreground", color("selection_background"), 4.5);
+        let sixteen: Vec<Rgb> = (0..16).map(|i| color(&format!("color{i}"))).collect();
+        for (i, a) in sixteen.iter().enumerate() {
+            if i > 0 {
+                least(&format!("color{i}"), on, 4.5);
+            }
+            for (j, b) in sixteen.iter().enumerate().skip(i + 1) {
+                let far = apart(*a, *b);
+                assert!(far >= 0.03, "{name}: colors {i} {a} and {j} {b}: {far:.3}");
+            }
+        }
+    }
 
     #[test]
     fn parses_quoted_bare_and_commented_values() {
@@ -520,63 +547,69 @@ mod tests {
         assert_eq!(p.get("purple"), p.get("magenta"));
     }
 
+    /// Every palette Nova installs: what is text reads on its background, the
+    /// accent stands out from it, a selection reads, and no two of the
+    /// terminal's sixteen look the same.
     #[test]
-    fn color_8_reads_at_4_5_to_1_in_every_theme_nova_ships_its_hue_kept() {
-        use crate::color::{contrast, hue_turn, luminance, Oklch};
+    fn every_palette_reads_and_has_sixteen_colors_to_tell_apart() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../theme/palettes");
-        // Every theme Nova installs, as many as there are: a theme added
-        // later is held to this too.
-        let mut themes: Vec<String> = fs::read_dir(&dir)
+        let mut names: Vec<_> = fs::read_dir(&dir)
             .unwrap()
-            .map(|e| e.unwrap())
-            .filter(|e| e.path().is_dir())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
-        themes.sort();
-        assert!(!themes.is_empty(), "no themes in {}", dir.display());
-        for name in &themes {
+        names.sort();
+        assert_eq!(names.len(), 12);
+        for name in &names {
             let text = fs::read_to_string(dir.join(name).join("colors.toml")).unwrap();
+            let (written, skipped) = parse(&text);
+            assert!(skipped.is_empty(), "{name}: {skipped:?}");
+            check(name, &Palette::from_text(&text));
+            // What a theme of Nova's writes as text reads as it is.
             let p = Palette::from_text(&text);
-            let on = p.rgb("color0").unwrap();
-            let (muted, eight) = (p.rgb("muted").unwrap(), p.rgb("color8").unwrap());
-            let ratio = contrast(eight, on);
-            assert!(
-                ratio >= 4.5,
-                "{name}: color 8 {eight} is {ratio:.2}:1 on {on}"
-            );
-            if contrast(muted, on) >= 4.5 {
-                assert_eq!(
-                    eight, muted,
-                    "{name}: a muted that reads is color 8 as it is"
-                );
-            } else {
-                assert!(ratio < 4.65, "{name}: {eight} went further than it had to");
-                let (was, now) = (Oklch::from_rgb(muted), Oklch::from_rgb(eight));
-                assert!(
-                    was.c < 0.02 || hue_turn(was.h, now.h).abs() < 3.0,
-                    "{name}: {muted} to {eight} turned its hue"
-                );
-                // Moved away from the background on muted's own side.
-                assert_eq!(
-                    luminance(eight) > luminance(muted),
-                    luminance(muted) >= luminance(on),
-                    "{name}: {muted} to {eight} crossed {on}"
-                );
-                // What the theme wrote as muted is muted still, for all
-                // that is not the terminal.
-                assert_eq!(
-                    p.get("muted"),
-                    parse(&text).0.get("muted").map(String::as_str),
-                    "{name}: muted itself is kept"
-                );
+            for key in ["foreground", "light_foreground", "bright_foreground"] {
+                if let Some(value) = written.get(key) {
+                    assert_eq!(p.get(key), Some(value.as_str()), "{name}: {key}");
+                }
             }
+        }
+    }
+
+    #[test]
+    fn a_palette_that_does_not_read_is_mended_and_its_hues_by_name_kept() {
+        let text = "background = \"#2e3440\"\nforeground = \"#5a6270\"\nmuted = \"#4c566a\"\n\
+            accent = \"#88c0d0\"\nred = \"#803038\"\ngreen = \"#a3be8c\"\nbright_green = \"#a3be8c\"\n\
+            yellow = \"#ebcb8b\"\nblue = \"#81a1c1\"\nmagenta = \"#b48ead\"\ncyan = \"#50a0a0\"\n";
+        let p = Palette::from_text(text);
+        for i in 1..16 {
+            let color = p.rgb(&format!("color{i}")).unwrap();
+            assert!(contrast(color, p.rgb("background").unwrap()) >= 4.5, "{i}");
+        }
+        assert_eq!(p.get("red"), Some("#803038"));
+        assert_ne!(p.get("color1"), p.get("red"));
+        assert_ne!(p.get("color2"), p.get("color10"));
+        // The hue is the theme's own: red is not turned to a grey or a pink.
+        let (was, now) = (p.rgb("red").unwrap(), p.rgb("color1").unwrap());
+        let turned = hue_turn(Oklch::from_rgb(was).h, Oklch::from_rgb(now).h);
+        assert!(turned.abs() < 4.0, "{was} to {now}");
+    }
+
+    /// The theme's folder has the palette with every key resolved; read again,
+    /// it is the same palette.
+    #[test]
+    fn a_resolved_palette_reads_back_as_itself() {
+        for text in [
+            "background = \"#ffffff\"\n",
+            "background = \"#1a1b26\"\nforeground = \"#c0caf5\"\nred = \"#602030\"\nmuted = \"#333333\"\n",
+        ] {
+            let resolved = Palette::from_text(text).to_toml();
+            assert_eq!(Palette::from_text(&resolved).to_toml(), resolved);
         }
     }
 
     #[test]
     fn keeps_explicit_values_over_derived_ones() {
         let p =
-            Palette::from_text("background = \"#000000\"\nmuted = \"#123456\"\nmode = \"light\"\n");
+            Palette::from_text("background = \"#ffffff\"\nmuted = \"#123456\"\nmode = \"light\"\n");
         assert_eq!(p.get("muted"), Some("#123456"));
         assert_eq!(p.get("mode"), Some("light"));
     }

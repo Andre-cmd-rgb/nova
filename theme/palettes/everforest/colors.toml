@@ -8,7 +8,7 @@ lighter_background = "#343f44"  # bg1
 selection = "#543a48"           # bg_visual
 
 foreground = "#d3c6aa"          # fg
-light_foreground = "#9da9a0"    # grey2
+light_foreground = "#b7b196"    # between fg and grey2
 dark_foreground = "#7a8478"     # grey0
 muted = "#859289"               # grey1, its comments
 
@@ -21,13 +21,6 @@ yellow = "#dbbc7f"
 blue = "#7fbbb3"
 magenta = "#d699b6"             # purple
 cyan = "#83c092"                # aqua
-
-bright_red = "#e67e80"
-bright_green = "#a7c080"
-bright_yellow = "#dbbc7f"
-bright_blue = "#7fbbb3"
-bright_magenta = "#d699b6"
-bright_cyan = "#83c092"
 
 # Nova's wallpaper: the colors of its glass capsules, left to right.
 wallpaper = "yellow green cyan blue"

@@ -8,7 +8,7 @@ lighter_background = "#e6e4d9"  # base-100, ui
 selection = "#cecdc3"           # base-200, ui-3
 
 foreground = "#100f0f"          # black, tx
-light_foreground = "#6f6e69"    # base-600, tx-2
+light_foreground = "#575653"    # base-700
 dark_foreground = "#b7b5ac"     # base-300, tx-3
 muted = "#6f6e69"               # the terminal's bright black
 

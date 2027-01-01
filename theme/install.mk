@@ -1,19 +1,15 @@
-# Palettes, the templates every theme renders, and the wordmark: the background
-# template, and as text for the setup screens and Welcome. And Nova's
-# cursor theme, made from theme/cursor's SVGs as it is installed: Hyprcursor's
-# and XCursor's forms of it in /usr/share/icons/Nova (theme/cursor/build).
-#
-# Nova's wallpaper for each theme, drawn in its palette by the theme engine
-# built at the repository's root, is no part of `make install`: the package
-# nova-wallpapers has them (packaging/nova-wallpapers), 9 MB that change far
-# less often than the rest. `make install-wallpapers` draws them into
-# /usr/share/nova/wallpapers (theme/wallpapers/render).
+# Palettes, the templates every theme renders, the scripts that hand a theme to
+# each app (nova-theme-apply), the wordmark, and Nova's cursor, made from
+# theme/cursor's SVGs as it is installed. Nova's wallpapers, some 9 MB that
+# change far less often, are a package of their own (packaging/nova-wallpapers):
+# `make install-wallpapers` draws them with the theme engine.
 
 INSTALL_TARGETS += install-theme-data install-cursor
-SHELL_SOURCES += theme/cursor/build theme/wallpapers/render theme/wallpapers/version
-# Its programs are asked for before anything is installed: without them make
-# install stopped only after everything else was in place.
+# Without its programs the cursor would fail only after the rest was in place.
 INSTALL_TARGETS := install-cursor-tools $(INSTALL_TARGETS)
+# An app's script has its app's name; a file beside it has an ending.
+THEME_APPS := $(foreach file,$(wildcard theme/apps/*/*),$(if $(suffix $(file)),,$(file)))
+SHELL_SOURCES += theme/cursor/build theme/wallpapers/render theme/wallpapers/version $(THEME_APPS)
 
 .PHONY: install-theme-data install-wallpapers install-cursor install-cursor-tools
 install-cursor-tools:
@@ -23,6 +19,7 @@ install-theme-data:
 	install -d $(DESTDIR)$(NOVA_SHARE)/themes
 	cp -r --no-preserve=mode,ownership theme/palettes/. $(DESTDIR)$(NOVA_SHARE)/themes/
 	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE)/templates theme/templates/*.tpl
+	install -Dm755 -t $(DESTDIR)$(NOVA_LIB)/theme.d $(THEME_APPS)
 	install -Dm644 -t $(DESTDIR)$(NOVA_SHARE)/wordmark theme/wordmark/nova.svg.tpl theme/wordmark/nova.txt
 
 install-wallpapers:

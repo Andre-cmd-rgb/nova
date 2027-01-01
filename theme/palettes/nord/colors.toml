@@ -9,9 +9,9 @@ selection = "#434c5e"           # nord2
 
 foreground = "#d8dee9"          # nord4
 bright_foreground = "#eceff4"   # nord6
-light_foreground = "#a5abb6"    # the terminal's dim foreground
+light_foreground = "#b7beca"    # between nord3 and nord4
 dark_foreground = "#4c566a"     # nord3
-muted = "#616e88"               # nord3 brightened, Nord's comments
+muted = "#89919f"               # nord3, light enough to read
 
 accent = "#88c0d0"              # nord8
 orange = "#d08770"              # nord12
@@ -23,11 +23,6 @@ blue = "#81a1c1"                # nord9
 magenta = "#b48ead"             # nord15
 cyan = "#88c0d0"                # nord8
 
-bright_red = "#bf616a"
-bright_green = "#a3be8c"
-bright_yellow = "#ebcb8b"
-bright_blue = "#81a1c1"
-bright_magenta = "#b48ead"
 bright_cyan = "#8fbcbb"         # nord7
 
 # Nova's wallpaper: the colors of its glass capsules, left to right.
