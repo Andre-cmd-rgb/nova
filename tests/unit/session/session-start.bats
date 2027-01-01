@@ -125,7 +125,24 @@ journal() { # text
 @test "what a crashed desktop left running is stopped" {
   printf 'active\n' >"$SCRATCH/states"
   start
-  [ "$(grep -v '^sleep$' "$CALLS")" = "systemctl --user stop graphical-session.target graphical-session-pre.target" ]
+  [[ "$(grep -v '^sleep$' "$CALLS")" == "systemctl --user stop "*graphical-session.target* ]]
+}
+
+# Its environment goes last, and would take the new session's file with it.
+@test "a Hyprland still ending is waited for after its session's targets are down" {
+  stub systemctl '
+[[ $* == *" show "* ]] || exit 1
+for unit; do
+  [[ $unit == *.* ]] || continue
+  if [[ $unit == wayland-wm-env@Hyprland.service && $(wc -l <"$CALLS") -lt 3 ]]; then
+    echo deactivating
+  else
+    echo inactive
+  fi
+done'
+  start
+  [ "$(cat "$CALLS")" = $'sleep\nsleep\nsleep' ]
+  [ -s "$SCRATCH/args" ]
 }
 
 @test "a desktop in use on another screen is left alone, and the journal says what to do" {
