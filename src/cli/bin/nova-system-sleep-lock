@@ -7,7 +7,9 @@
 # With seconds it only says whether the screen is locked by then. With none,
 # logind is about to sleep (nova-sessiond) and waits only so long: a lock that
 # is late leaves the screens off and $late behind, and --resumed, after the
-# wake, keeps them off until the lock is up.
+# wake, keeps them off until the lock is up, however long that takes: the
+# session behind them is open. NOVA_LOCK_PATIENCE, the seconds after which a
+# shell that does not answer is started again, is for tests.
 
 set -euo pipefail
 
@@ -21,6 +23,13 @@ ask() { # function: of the shell's lock, half a second at most
 
 screens() { # on|off
   timeout --kill-after=0.1s 0.5s nova-brightness-display "$1" >/dev/null 2>&1 || true
+}
+
+# A key or the mouse would light the open session: not until Hyprland reads its
+# settings again.
+keep_dark() {
+  timeout --kill-after=0.1s 0.5s hyprctl eval \
+    'hl.config({ misc = { key_press_enables_dpms = false, mouse_move_enables_dpms = false } })' >/dev/null 2>&1 || true
 }
 
 # What logind waits for its delay locks (5 s unless it was set), less what the
@@ -43,18 +52,23 @@ case $mode in
     exec {alone}>>"$late"
     flock -n "$alone" || exit 0
     screens off
-    limit=120000
+    keep_dark
+    limit=
     ;;
   *) limit=$((10#$mode * 1000)) ;;
 esac
 
+patience=$((10#${NOVA_LOCK_PATIENCE:-120} * 1000))
 begun=$(now)
-dark=0
+dark=0 restarted=false
 why="the shell did not answer in time"
 while :; do
   read -r secure asked < <(ask status | jq -r '"\(.secure == true) \(.requested == true)"' 2>/dev/null) || true
   if [[ ${secure:-} == true ]]; then
-    if [[ $mode == --resumed ]]; then rm -f -- "$late"; fi
+    if [[ $mode == --resumed ]]; then
+      rm -f -- "$late"
+      timeout 2s hyprctl reload >/dev/null 2>&1 || true
+    fi
     if [[ $mode == --resumed ]] || ((dark)); then screens on; fi
     exit 0
   fi
@@ -63,13 +77,22 @@ while :; do
     break
   fi
   passed=$(($(now) - begun))
-  ((passed < limit)) || break
+  [[ -z $limit ]] || ((passed < limit)) || break
   # The open session is not left on show; a key would light it again.
   if ((passed / 1000 >= 2 && passed / 1000 > dark)); then
     dark=$((passed / 1000))
     screens off
   fi
-  sleep 0.1
+  if [[ -n $limit ]] || ((passed < patience)); then
+    sleep 0.1
+  else
+    # No shell by now is none that comes by itself.
+    if [[ -z ${secure:-} ]] && ! $restarted; then
+      restarted=true
+      nova-restart-shell >/dev/null 2>&1 {alone}>&- &
+    fi
+    sleep 2
+  fi
 done
 
 echo "nova-system-sleep-lock: the screen is not locked: $why" >&2
@@ -78,9 +101,13 @@ case $mode in
     mkdir -p "${late%/*}"
     : >"$late"
     screens off
+    keep_dark
     nova-notification-send -u critical -g 󰌾 -- "The screen was not locked before sleep" \
       "It stayed off until it was. If this comes back, log out and in again." >/dev/null 2>&1 &
     ;;
-  --resumed) rm -f -- "$late" ;;
+  --resumed)
+    rm -f -- "$late"
+    timeout 2s hyprctl reload >/dev/null 2>&1 || true
+    ;;
 esac
 exit 1

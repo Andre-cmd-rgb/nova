@@ -22,6 +22,8 @@ setup() {
   esac'
   stub nova-brightness-display
   stub nova-notification-send
+  stub nova-restart-shell
+  stub hyprctl
   # logind'"'"'s own window, 5 s.
   stub busctl 'echo "t 5000000"'
   lock="$REPO_ROOT/src/cli/bin/nova-system-sleep-lock"
@@ -86,6 +88,8 @@ asked() { grep -c '^nova-shell lock now' "$CALLS" || true; }
   [ -e "$late" ]
   grep -qx 'nova-brightness-display off' "$CALLS"
   fails grep -qx 'nova-brightness-display on' "$CALLS"
+  # Nor does a key light the open session.
+  grep -q '^hyprctl eval .*key_press_enables_dpms = false' "$CALLS"
   until grep -q '^nova-notification-send .*not locked before sleep' "$CALLS"; do sleep 0.05; done
 }
 
@@ -107,6 +111,26 @@ asked() { grep -c '^nova-shell lock now' "$CALLS" || true; }
   [ "$status" -eq 0 ]
   [ ! -e "$late" ]
   [ "$(head -n 1 "$CALLS")" = 'nova-brightness-display off' ]
+  # Hyprland's own settings are back before a key is pressed on the lock.
+  [ "$(tail -n 2 "$CALLS")" = "hyprctl reload
+nova-brightness-display on" ]
+}
+
+@test "woken with a shell that stays dead: the session is kept dark for as long as that, and the shell started again" {
+  write_file "$late"
+  stub nova-shell '[[ -e $SCRATCH/back ]] || exit 1
+    [[ $2 != status ]] || echo "{\"secure\":true}"'
+  NOVA_LOCK_PATIENCE=1 "$lock" --resumed 3>&- &
+  local waiting=$!
+  sleep 6
+  running "$waiting"
+  [ -e "$late" ]
+  [ "$(grep -c '^nova-restart-shell' "$CALLS")" -eq 1 ]
+  grep -q '^hyprctl eval .*mouse_move_enables_dpms = false' "$CALLS"
+  fails grep -qx 'nova-brightness-display on' "$CALLS"
+  : >"$SCRATCH/back"
+  wait "$waiting"
+  [ ! -e "$late" ]
   [ "$(tail -n 1 "$CALLS")" = 'nova-brightness-display on' ]
 }
 
