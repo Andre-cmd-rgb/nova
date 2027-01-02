@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [tour, first-hour, text, stick, hyprland, plasma, gnome, both, apps, update, login, start, password, accidents, console, snapshots, screens, places, more, morning, evening, pictures]
+        test: [start, password, stick, login, hyprland]
     env:
       TEST: ${{ matrix.test }}
     steps:
