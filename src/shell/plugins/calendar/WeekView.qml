@@ -69,7 +69,7 @@ Item {
   // Seven in the morning at the top, its name whole, or, this week, three
   // hours before now.
   function scrollToMorning() {
-    if (!parent) return // closed again before it was shown
+    if (!parent) return
     var minutes = days.indexOf(calendar.today) >= 0 ? Math.max(7 * 60, Model.minutesInDay(calendar.now) - 3 * 60) : 7 * 60
     scrollTo(minutes * hourHeight / 60 - Style.space(12))
   }
@@ -79,7 +79,13 @@ Item {
     if (box.y < grid.contentY || box.y + box.height > grid.contentY + grid.height) scrollTo(box.y - hourHeight)
   }
 
-  Component.onCompleted: Qt.callLater(scrollToMorning)
+  // Once it is laid out. A timer goes with the view: what Qt.callLater calls may
+  // come after it, as the calendar is closed again at once.
+  Timer {
+    interval: 0
+    running: true
+    onTriggered: view.scrollToMorning()
+  }
 
   // ---- the days
 
