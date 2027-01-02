@@ -102,7 +102,7 @@ Column {
   }
 
   Section {
-    title: "DATE AND TIME"
+    title: "Date and time"
 
     Toggle {
       width: parent.width
@@ -128,7 +128,7 @@ Column {
   }
 
   Section {
-    title: "TIME ZONE"
+    title: "Time zone"
 
     Toggle {
       width: parent.width
@@ -153,7 +153,7 @@ Column {
   }
 
   Section {
-    title: "CLOCK"
+    title: "Clock"
 
     Toggle {
       width: parent.width

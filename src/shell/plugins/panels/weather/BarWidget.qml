@@ -255,9 +255,9 @@ Panel {
 
       Repeater {
         model: [
-          { name: "FEELS LIKE", value: Model.degrees(weather.now?.feels, weather.imperial) },
-          { name: "WIND", value: Model.wind(weather.now?.wind, weather.imperial) },
-          { name: "HUMIDITY", value: Model.percent(weather.now?.humidity) }
+          { name: "Feels like", value: Model.degrees(weather.now?.feels, weather.imperial) },
+          { name: "Wind", value: Model.wind(weather.now?.wind, weather.imperial) },
+          { name: "Humidity", value: Model.percent(weather.now?.humidity) }
         ]
 
         Third {

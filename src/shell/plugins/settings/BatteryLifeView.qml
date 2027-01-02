@@ -360,7 +360,7 @@ Column {
   }
 
   Section {
-    title: root.weekly ? "WHAT USED IT, LAST 7 DAYS" : "WHAT USED IT TODAY"
+    title: root.weekly ? "WHAT USED IT, LAST 7 DAYS" : "What used it today"
     visible: (root.spell.apps || []).length > 0
     footer: Caption {
       width: parent.width
@@ -461,7 +461,7 @@ Column {
   }
 
   Section {
-    title: "POWER MODE"
+    title: "Power mode"
     visible: PowerModes.names.length > 0 && !!root.modes.battery
 
     ModeLine {
@@ -479,7 +479,7 @@ Column {
   readonly property var limit: info.limit || ({})
 
   Section {
-    title: "CHARGE LIMIT"
+    title: "Charge limit"
     visible: root.limit.kind === "threshold" || root.limit.kind === "switch"
     footer: Caption {
       width: parent.width
@@ -538,7 +538,7 @@ Column {
   }
 
   Section {
-    title: root.record.present ? "SLEEP AND POWER BUTTON" : ""
+    title: root.record.present ? "Sleep and power button" : ""
 
     ListRow {
       visible: root.record.present === true
@@ -570,7 +570,7 @@ Column {
   }
 
   Section {
-    title: "HEALTH"
+    title: "Health"
     visible: root.record.fullWh > 0
     footer: Caption {
       width: parent.width

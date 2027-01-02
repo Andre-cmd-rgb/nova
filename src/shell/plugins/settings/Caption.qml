@@ -7,7 +7,7 @@ import qs.Commons as Commons
 // its label says that.
 Text {
   color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.6)
-  font.family: Style.font.family
+  font.family: Style.font.words
   font.pixelSize: Style.font.bodySmall
   wrapMode: Text.WordWrap
   textFormat: Text.PlainText

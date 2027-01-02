@@ -34,8 +34,8 @@ Pressable {
 
   tint: danger ? Commons.Color.urgent : foreground
   restColor: primary ? _shaded(_pointer.pressed ? 0.25 : hot ? 0.12 : 0) : "transparent"
-  fillState: primary ? "" : _pointer.pressed ? "pressed" : hot || _ringed ? "hover-cursor" : selected || lit ? "selected" : ""
-  edgeState: _ringed ? "focus" : primary ? "" : hot ? "hover-cursor" : bordered && !selected ? "normal" : ""
+  fillState: primary ? "" : _pointer.pressed ? "pressed" : hot || _ringed ? "hover-cursor" : selected || lit ? "selected" : bordered ? "normal" : ""
+  edgeState: _ringed ? "focus" : ""
 
   padX: Style.spacing.controlPaddingX
   readonly property real _iconRoom: icon.visible ? icon.implicitWidth + (label.visible ? words.spacing : 0) : 0
@@ -91,9 +91,9 @@ Pressable {
       textFormat: Text.PlainText
       elide: Text.ElideRight
       color: button._ink
-      font.family: button.fontFamily
+      font.family: button.fontFamily === Style.font.family ? Style.font.words : button.fontFamily
       font.pixelSize: button.fontSize
-      font.bold: button.selected || button.primary
+      font.weight: button.selected || button.primary ? Font.DemiBold : Font.Medium
     }
   }
 

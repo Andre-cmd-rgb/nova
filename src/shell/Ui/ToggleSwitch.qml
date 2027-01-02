@@ -66,10 +66,8 @@ Item {
     width: Math.round(toggle.size * 1.8)
     height: toggle.size
     radius: toggle._round ? height / 2 : 0
-    color: toggle.checked ? Commons.Color.accent : Style.normalFillFor(toggle.foreground)
-    border.width: toggle.checked ? 0 : Style.normalBorderWidth
-    border.color: Style.normalBorderFor(toggle.foreground)
-
+    color: toggle.checked ? Commons.Color.accent : Util.alpha(toggle.foreground, 0.2)
+    
     Behavior on color { ColorAnimation { duration: Style.motion.quick } }
 
     Rectangle {

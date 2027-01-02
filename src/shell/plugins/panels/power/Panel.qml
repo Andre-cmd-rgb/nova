@@ -237,7 +237,7 @@ Panel {
 
     MenuSection {
       visible: power.limit !== null
-      title: "CHARGE LIMIT"
+      title: "Charge limit"
 
       ChoiceRow {
         menu: card

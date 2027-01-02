@@ -35,7 +35,7 @@ ShellRoot {
     check(JSON.stringify(PowerMode.list("")) === JSON.stringify({ names: [], active: "" })
       && JSON.stringify(PowerMode.list(undefined)) === JSON.stringify({ names: [], active: "" }),
       "nothing is none")
-    check(PowerMode.title(true) === "POWER MODE, PLUGGED IN" && PowerMode.title(false) === "POWER MODE, ON BATTERY",
+    check(PowerMode.title(true) === "Power mode, plugged in" && PowerMode.title(false) === "Power mode, on battery",
       "the heading says whose mode it is, plugged in or on battery")
 
     console.log("DONE")

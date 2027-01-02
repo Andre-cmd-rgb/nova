@@ -29,6 +29,8 @@ ControlFace {
   property bool hasCursor: false
   property bool current: false
   property bool bold: false
+  // What the page is about, and the one thing to do: larger than the rest.
+  property bool large: false
   property color ink: Commons.Color.foreground
   property color paper: Commons.Color.background
   readonly property color quiet: Commons.Color.quieter(ink, _behind, 0.6)
@@ -47,7 +49,7 @@ ControlFace {
 
   readonly property bool _grouped: parent?.groupRows === true
   readonly property real _padX: _grouped || clickable || hasCursor || current || panelCursor ? Style.spacing.rowPaddingX : 0
-  readonly property real _padY: Style.spacing.xs
+  readonly property real _padY: large ? Style.spacing.xl : _grouped ? Style.spacing.md : Style.spacing.xs
   readonly property bool _lit: panelCursor ? hasCursor : clickable && hand.containsMouse
   readonly property bool _ringed: activeFocus && !_byPointer
   property bool _byPointer: false
@@ -146,9 +148,9 @@ ControlFace {
       horizontalAlignment: Text.AlignLeft
       elide: Text.ElideRight
       color: row.ink
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
-      font.bold: row.bold
+      font.family: Style.font.words
+      font.pixelSize: row.large ? Style.font.heading : Style.font.body
+      font.weight: row.bold || row.large ? Font.DemiBold : Font.Normal
     }
 
     Text {
@@ -160,7 +162,7 @@ ControlFace {
       horizontalAlignment: Text.AlignLeft
       wrapMode: Text.Wrap
       color: row.detailColor
-      font.family: Style.font.family
+      font.family: Style.font.words
       font.pixelSize: Style.font.bodySmall
     }
   }

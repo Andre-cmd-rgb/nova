@@ -66,8 +66,8 @@ function groups(list) {
     const widest = Math.min(28, Math.max(0, ...updates.map(update => update.name.length)))
     return {
       kind: kind,
-      label: updates.length > 1 && kind !== "nova" ? label + " (" + updates.length + ")" : label,
-      detail: kind === "nova" && updates.length ? change(updates.find(update => update.name === "nova") || updates[0]) : names(updates, 4),
+      label: label,
+      detail: kind === "nova" && updates.length ? change(updates.find(update => update.name === "nova") || updates[0]) : kind === "system" && updates.length > 1 ? updates.length + " packages" : names(updates, 4),
       size: bytes > 0 ? size(bytes) : "",
       all: updates.map(update => update.name.padEnd(widest) + "  " + change(update)).join("\n")
     }

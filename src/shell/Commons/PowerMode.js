@@ -23,7 +23,7 @@ function icon(mode) {
 
 // Each power source has its own mode, so a choice says whose it is.
 function title(pluggedIn) {
-  return pluggedIn ? "POWER MODE, PLUGGED IN" : "POWER MODE, ON BATTERY"
+  return pluggedIn ? "Power mode, plugged in" : "Power mode, on battery"
 }
 
 // `nova-power-profile list --active-state`: a mode, a tab, and 1 on the one in use.

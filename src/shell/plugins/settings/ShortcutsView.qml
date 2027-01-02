@@ -215,7 +215,7 @@ Column {
     delegate: Section {
       id: section
       required property string modelData
-      title: modelData.toUpperCase()
+      title: modelData
 
       Repeater {
         model: ScriptModel { values: (root.sections.find(one => one.name === section.modelData) || { shortcuts: [] }).shortcuts.map(one => one.id) }
@@ -347,7 +347,7 @@ Column {
   }
 
   Section {
-    title: "YOUR OWN"
+    title: "Your own"
     visible: own.count > 0
 
     Repeater {

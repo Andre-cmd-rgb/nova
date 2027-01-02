@@ -112,7 +112,7 @@ Column {
   }
 
   Section {
-    title: "CAMERA, MICROPHONE AND SCREEN"
+    title: "Camera, microphone and screen"
     Repeater {
       id: uses
       model: ScriptModel {
@@ -147,7 +147,7 @@ Column {
   }
 
   Section {
-    title: "LOCATION"
+    title: "Location"
     visible: root.forecast || root.sunset || root.zoned || root.location.service === true
     ListRow {
       visible: root.forecast
@@ -173,7 +173,7 @@ Column {
   }
 
   Section {
-    title: "WHAT APPS MAY USE"
+    title: "What apps may use"
     // A row stays itself as its app changes: its button has the keys again
     // after the sheet.
     Repeater {
@@ -219,12 +219,12 @@ Column {
     onAccepted: root.chosen = ""
 
     Permissions {
-      title: "ASKED FOR"
+      title: "Asked for"
       switches: Model.asked(root.app)
     }
     Permissions {
       id: without
-      title: "WITHOUT ASKING"
+      title: "Without asking"
       switches: Model.direct(root.app)
       footer: Caption {
         width: parent.width

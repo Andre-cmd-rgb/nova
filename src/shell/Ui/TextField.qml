@@ -20,7 +20,7 @@ TextField {
   implicitHeight: Style.onGrid(Math.max(Style.spacing.controlHeight, contentHeight + 2 * padY))
   verticalAlignment: TextInput.AlignVCenter
 
-  font.family: Style.font.family
+  font.family: Style.font.words
   font.pixelSize: Style.font.body
   color: tint
   selectedTextColor: tint

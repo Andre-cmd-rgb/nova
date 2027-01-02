@@ -9,7 +9,7 @@ import "Fingerprints.js" as Fingerprints
 // with a reader.
 Section {
   id: root
-  title: "FINGERPRINT"
+  title: "Fingerprint"
 
   property Item overlayParent: null
   property var enrolled: []

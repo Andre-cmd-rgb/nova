@@ -55,7 +55,6 @@ QtObject {
   }
 
   function controlSpec(state, ink) {
-    if (state === "selected" || state === "") return none()
-    return flat(edge(state, ink), state === "focus" ? Style.focusBorderWidth : Style.normalBorderWidth)
+    return state === "focus" ? flat(edge(state, ink), Style.focusBorderWidth) : none()
   }
 }

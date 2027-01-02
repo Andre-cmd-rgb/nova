@@ -550,7 +550,7 @@ FloatingWindow {
 
             PanelSectionHeader {
               visible: win.recent.length > 0
-              text: "RECENT"
+              text: "Recent"
               leftPadding: Style.spacing.md
               topPadding: win.gap
               bottomPadding: Style.spacing.xs

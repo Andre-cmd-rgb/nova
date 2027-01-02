@@ -79,7 +79,7 @@ Column {
   }
 
   Section {
-    title: "WHEN LOCKED"
+    title: "When locked"
     ListRow {
       label: "Turn off the screen after"
       detail: root.battery ? "Plugged in" : ""

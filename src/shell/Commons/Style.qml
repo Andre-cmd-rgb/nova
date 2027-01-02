@@ -70,12 +70,15 @@ QtObject {
     // language: in Arabic, a font with other spaces and digits.
     readonly property string family: Commons.Color.shellValues["font.family"] || "JetBrainsMono Nerd Font"
     readonly property string menuFamily: family
+    // Of everything that is read: a page, a panel, a button. <family> is the
+    // bar's, the menu's and the icons'.
+    readonly property string words: "Inter Variable"
     readonly property int baseSize: style.fontBaseSize
 
-    readonly property int caption: style._type(10)
-    readonly property int bodySmall: style._type(11)
-    readonly property int body: style._type(12)
-    readonly property int subtitle: style._type(13)
+    readonly property int caption: style._type(11)
+    readonly property int bodySmall: style._type(12)
+    readonly property int body: style._type(13)
+    readonly property int subtitle: style._type(14)
     readonly property int title: style._type(14)
     readonly property int heading: style._type(16)
     readonly property int display: style._type(24)
@@ -142,9 +145,9 @@ QtObject {
 
     // A row of a list, and one of a section's settings.
     readonly property int rowHeight: style.space(32)
-    readonly property int settingHeight: style.space(40)
+    readonly property int settingHeight: style.space(44)
     readonly property int rowGap: style.space(8)
-    readonly property int rowPaddingX: style.space(12)
+    readonly property int rowPaddingX: style.space(16)
     readonly property int labelGap: style.space(4)
 
     readonly property int panelGap: style.space(16)
@@ -182,6 +185,8 @@ QtObject {
   readonly property int focusBorderWidth: Math.max(2, space(2))
   // Something small inside a surface: an event, a chip. Square where the
   // windows are.
+  // Round a group of rows, which holds rounded things itself.
+  readonly property int groupRadius: cornerRadius > 0 ? cornerRadius + space(2) : 0
   readonly property int smallRadius: cornerRadius > 0 ? space(4) : 0
 
   // ---------------------------------------------------------------- motion
@@ -212,7 +217,7 @@ QtObject {
   // cursor), selected, focus (the keyboard's), pressed. A state is a share of
   // the control's own ink over what it is on; Border has the edges.
 
-  readonly property var _fills: ({ "normal": 0.04, "hover-cursor": 0.08, "focus": 0.08, "selected": 0.18, "pressed": 0.22 })
+  readonly property var _fills: ({ "group": 0.045, "normal": 0.08, "hover-cursor": 0.13, "focus": 0.08, "selected": 0.18, "pressed": 0.22 })
 
   function fill(state, ink) {
     return Util.alpha(ink || Commons.Color.foreground, _fills[state] ?? 0)

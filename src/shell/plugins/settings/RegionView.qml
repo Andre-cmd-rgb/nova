@@ -48,7 +48,7 @@ Column {
   }
 
   Section {
-    title: "LANGUAGE"
+    title: "Language"
     ListRow {
       label: "Language for apps"
       detail: Model.named(root.language)
@@ -66,7 +66,7 @@ Column {
   }
 
   Section {
-    title: "REGION"
+    title: "Region"
     ListRow {
       label: "Region"
       detail: Model.placeOf(root.region)

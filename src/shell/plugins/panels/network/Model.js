@@ -178,14 +178,14 @@ function secretFile(secrets) {
 function entries(networks, vpns, joinable) {
   const known = networks.filter(row => row.group === KNOWN)
   const others = networks.filter(row => row.group !== KNOWN && (joinable || row.key !== HIDDEN.key))
-  const heading = known.length > 0 ? "OTHER NETWORKS" : "NETWORKS"
+  const heading = known.length > 0 ? "Other networks" : "Networks"
   return [].concat(
     known.map(row => ({ key: "wifi:" + row.key, group: KNOWN })),
     vpns.map(vpn => ({ key: "vpn:" + vpn.uuid, group: "VPN" })),
     others.map(row => ({ key: row.key === HIDDEN.key ? "other" : "wifi:" + row.key, group: heading })))
 }
 
-var KNOWN = "KNOWN NETWORKS"
+var KNOWN = "Known networks"
 // The networks' sections, and the row for one that hides its name, which has
 // its place among them: a network found while it is pointed at goes under it.
 var SECTIONS = [KNOWN, ""]

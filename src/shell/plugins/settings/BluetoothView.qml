@@ -167,7 +167,7 @@ Column {
   }
 
   Section {
-    title: "MY DEVICES"
+    title: "My devices"
     visible: root.powered && root.mine.length > 0
     Repeater {
       model: ScriptModel { values: root.mine }
@@ -176,7 +176,7 @@ Column {
   }
 
   Section {
-    title: "NEARBY DEVICES"
+    title: "Nearby devices"
     visible: root.powered
     Repeater {
       model: ScriptModel { values: root.nearby }

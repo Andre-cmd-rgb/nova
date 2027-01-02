@@ -228,7 +228,7 @@ Panel {
 
     MenuSection {
       visible: display.dimmable
-      title: "BRIGHTNESS"
+      title: "Brightness"
       reading: lightRow.held ? Math.round(lightRow.knobAt) + "%" : display.level >= 0 ? display.level + "%" : "Asking the display…"
 
       SliderRow {
@@ -248,7 +248,7 @@ Panel {
     }
 
     MenuSection {
-      title: "TEXT SIZE"
+      title: "Text size"
       reading: (sizeRow.held ? display.sizes[Math.round(sizeRow.knobAt)] : display.size) + " px"
 
       SliderRow {
@@ -269,7 +269,7 @@ Panel {
     // The focused display's, named when there are more.
     MenuSection {
       visible: display.scales.length > 1
-      title: "SCALE"
+      title: "Scale"
       reading: display.lightCount > 1 && display.focused ? display.focused.label : ""
 
       ChoiceGrid {
@@ -284,7 +284,7 @@ Panel {
 
     MenuSection {
       visible: display.outputs.length > 1
-      title: "TURN ON OR OFF"
+      title: "Turn on or off"
 
       Repeater {
         model: display.outputs.length > 1 ? display.outputs : []

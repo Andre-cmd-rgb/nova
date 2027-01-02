@@ -177,9 +177,11 @@ Column {
   Text {
     text: page.entry ? page.entry.label : ""
     color: Commons.Color.foreground
-    font.family: Style.font.family
+    leftPadding: Style.spacing.rowPaddingX
+    font.family: Style.font.words
     font.pixelSize: Style.font.display
-    font.bold: true
+    font.weight: Font.DemiBold
+    font.letterSpacing: -0.4
     textFormat: Text.PlainText
     Accessible.role: Accessible.Heading
     Accessible.name: text

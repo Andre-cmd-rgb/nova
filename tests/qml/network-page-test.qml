@@ -50,7 +50,7 @@ ShellRoot {
     card.connected = true
     test.when(() => page.visible && page.provider === "DHCP", "a cable goes in", () => {
       test.same([page.title, test.rows(page).map(row => [row.label, row.detail])],
-        ["WIRED CONNECTION", [["IP address", "192.0.2.20"], ["Router", "192.0.2.1"], ["DNS", "192.0.2.1"]]], "its address, its router and its name servers")
+        ["Wired connection", [["IP address", "192.0.2.20"], ["Router", "192.0.2.1"], ["DNS", "192.0.2.1"]]], "its address, its router and its name servers")
       test.button(page, "Copy").clicked()
       test.when(() => called("wl-copy -- 192.0.2.20") === 1, "the address, copied", choose)
     })

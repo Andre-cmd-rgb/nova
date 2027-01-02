@@ -82,7 +82,8 @@ Item {
       horizontalAlignment: Text.AlignLeft
       text: dropdown.currentLabel()
       color: dropdown.foreground
-      font.family: dropdown.fontFamily
+      font.family: Style.font.words
+      font.weight: Font.Medium
       font.pixelSize: Style.font.body
       elide: Text.ElideRight
     }

@@ -15,7 +15,7 @@ Column {
   spacing: Style.spacing.huge
 
   Section {
-    title: "THEME"
+    title: "Theme"
     Tiles {
       objectName: "themes"
       Repeater {
@@ -69,7 +69,7 @@ Column {
   }
 
   Section {
-    title: "TEXT"
+    title: "Text"
     ListRow {
       label: "Font"
       Dropdown {
@@ -96,7 +96,7 @@ Column {
   }
 
   Section {
-    title: "WINDOWS"
+    title: "Windows"
     Toggle {
       width: parent.width
       label: "Gaps between windows"

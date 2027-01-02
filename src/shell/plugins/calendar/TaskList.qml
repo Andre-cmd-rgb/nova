@@ -73,7 +73,7 @@ DropArea {
       width: parent.width
 
       Repeater {
-        model: [{ heading: "OVERDUE", tasks: list.overdue }, { heading: "NO DAY", tasks: list.undated }]
+        model: [{ heading: "Overdue", tasks: list.overdue }, { heading: "No day", tasks: list.undated }]
 
         Column {
           id: group

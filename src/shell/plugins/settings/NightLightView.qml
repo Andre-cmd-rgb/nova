@@ -30,7 +30,7 @@ Section {
     return ClockFormat.timeOf(time, twentyFour)
   }
 
-  title: "NIGHT LIGHT"
+  title: "Night light"
   visible: service !== null
   // The weather's place may have been set since the shell last looked.
   onServiceChanged: if (service) service.locate()

@@ -12,6 +12,8 @@ src/shell/plugins/settings/NotificationsView.qml
 src/shell/plugins/settings/Updates*
 src/shell/plugins/settings/FirmwareView.qml
 src/shell/plugins/settings/DoctorView.qml
+src/shell/plugins/settings/ReportView.qml
+src/shell/plugins/settings/Fact.qml
 src/shell/plugins/settings/Ago.js
 src/cli/bin/nova-privacy
 src/cli/bin/nova-locale

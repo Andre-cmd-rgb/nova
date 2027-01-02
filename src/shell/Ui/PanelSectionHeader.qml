@@ -2,17 +2,15 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// The caption over a section of a panel or of Settings ("SOURCES"). It can
+// The caption over a section of a panel or of Settings ("Sources"). It can
 // hold a network's or a device's name, so it is never read as markup.
 Text {
   property color foreground: Commons.Color.foreground
-  property string fontFamily: Style.font.family
+  property string fontFamily: Style.font.words
 
   font.family: fontFamily
-  font.pixelSize: Style.font.caption
-  font.bold: true
-  font.capitalization: Font.AllUppercase
-  font.letterSpacing: Style.font.capsSpacing
+  font.pixelSize: Style.font.bodySmall
+  font.weight: Font.DemiBold
   color: Commons.Color.quieter(foreground, Commons.Color.popups.background, 0.7)
   textFormat: Text.PlainText
   elide: Text.ElideRight

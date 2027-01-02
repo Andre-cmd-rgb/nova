@@ -8,7 +8,7 @@ import "TrayIcons.js" as TrayIcons
 // switch.
 Section {
   id: root
-  title: "TRAY ICONS"
+  title: "Tray icons"
 
   // The state's bar.
   property var info: ({})

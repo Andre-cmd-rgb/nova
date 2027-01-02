@@ -82,7 +82,7 @@ ShellRoot {
   function check() {
     same([row(appearance, "Gaps between windows").checked, row(appearance, "Window borders").checked], [false, true], "Appearance: gaps off, borders on")
     same(row(appearance, "Window borders").detail, "Hidden while there are no gaps", "no gaps take the borders with them, and that is said")
-    same(all(appearance, item => item.cell !== undefined)[0].Accessible.name, "THEME", "the themes are said to be themes")
+    same(all(appearance, item => item.cell !== undefined)[0].Accessible.name, "Theme", "the themes are said to be themes")
     row(appearance, "Window borders").clicked()
     same(test.ran, ["nova-hyprland-toggle window-no-borders on", { windowBorders: false }], "borders off is Hyprland's toggle on")
     control(appearance, "Font").changed("Inter")

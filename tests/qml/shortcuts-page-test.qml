@@ -138,7 +138,7 @@ ShellRoot {
     () => {
       same(page.sections.map(s => s.name), ["Windows", "Apps", "System"], "the sections, in the list's order")
       same(all(page, item => item.title !== undefined && item.visible && typeof item.title === "string" && item.title !== "").map(s => s.title),
-        ["WINDOWS", "APPS", "SYSTEM", "YOUR OWN"], "each a section of Settings, and the user's own keys last")
+        ["Windows", "Apps", "SYSTEM", "Your own"], "each a section of Settings, and the user's own keys last")
       same(capsOf(row("Close window")), ["Super", "Q"], "a shortcut's keys as key caps")
       same(row("Close window").detail, "Default: Super+W", "one changed says the keys it comes with")
       check(capsOf(row("Browser")).length === 3 && all(row("Browser"), item => item.faded === true).length === 3, "the keys of one turned off are dimmed")

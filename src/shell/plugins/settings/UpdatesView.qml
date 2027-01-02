@@ -100,6 +100,7 @@ Column {
 
   Section {
     ListRow {
+      large: true
       label: root.summary.label
       detail: root.summary.detail
       Button {
@@ -142,13 +143,13 @@ Column {
       visible: text !== ""
       text: root.running ? "You can close this window: the update goes on."
         : root.summary.action !== "update" || !snapshots.loaded ? ""
-        : bootMenu.loaded ? "A snapshot of the system is taken first. To go back to it, restart and open Snapshots in the boot menu."
-        : "A snapshot of the system is taken first."
+        : bootMenu.loaded ? "A snapshot is taken first. To go back, open Snapshots in the boot menu."
+        : "A snapshot is taken first."
     }
   }
 
   Section {
-    title: "READ BEFORE YOU UPDATE"
+    title: "Read before you update"
     visible: !root.running && news.count > 0
     Repeater {
       id: news
@@ -169,7 +170,7 @@ Column {
   }
 
   Section {
-    title: "WHAT IS NEW"
+    title: "What is new"
     visible: !root.running && groups.count > 0
     Repeater {
       id: groups

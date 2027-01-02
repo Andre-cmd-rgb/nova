@@ -152,7 +152,7 @@ Column {
   }
 
   Section {
-    title: "OUTPUT"
+    title: "Output"
     visible: root.answers
 
     ListRow {
@@ -192,7 +192,7 @@ Column {
   }
 
   Section {
-    title: "INPUT"
+    title: "Input"
     visible: root.answers
 
     ListRow {
@@ -242,7 +242,7 @@ Column {
   }
 
   Section {
-    title: "APPS"
+    title: "Apps"
     visible: root.answers
 
     Repeater {

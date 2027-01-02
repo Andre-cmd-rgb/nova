@@ -16,7 +16,7 @@ Section {
   readonly property bool off: shell !== null && !service
   readonly property string schedule: info.schedule === "hours" ? "hours" : "off"
 
-  title: "DO NOT DISTURB"
+  title: "Do Not Disturb"
 
   ListRow {
     visible: root.off

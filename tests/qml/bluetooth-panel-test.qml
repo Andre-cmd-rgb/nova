@@ -182,7 +182,7 @@ ShellRoot {
       input.mouseMove(row("MX Master 3"), 104, 10)
       stack.devices = { values: [mouse, keyboard] }
       when(() => row("Keyboard K380") !== null, "a new one is found", () => {
-        check("and is not among those paired", sections(), ["PAIRED", "AVAILABLE"])
+        check("and is not among those paired", sections(), ["Paired", "Available"])
         away()
         panel.close()
         stack.devices = all

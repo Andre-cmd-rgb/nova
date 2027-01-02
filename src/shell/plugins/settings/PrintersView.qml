@@ -194,7 +194,7 @@ Column {
   // ---- what shows
 
   Section {
-    title: "PRINTERS"
+    title: "Printers"
 
     // ipp-usb: a printer on a cable that speaks as those in the network do.
     InstallLine {
@@ -286,7 +286,7 @@ Column {
   }
 
   Section {
-    title: root.chosen.toUpperCase()
+    title: root.chosen
     visible: root.selected !== null
 
     ListRow {
@@ -368,7 +368,7 @@ Column {
 
   Section {
     id: waiting
-    title: "WAITING TO PRINT"
+    title: "Waiting to print"
     visible: (root.shown.jobs || []).length > 0
     footer: Failure { id: unprinted }
 
@@ -403,7 +403,7 @@ Column {
   }
 
   Section {
-    title: "YOUR DEFAULTS"
+    title: "Your defaults"
     visible: paper.has || twoSided.has || colors.has
     footer: Failure { id: unkept }
 

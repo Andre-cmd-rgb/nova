@@ -60,7 +60,7 @@ ShellRoot {
 
       Section {
         id: grouped
-        title: "TOUCHPAD"
+        title: "Touchpad"
         ListRow { id: speed; label: "Speed"; Rectangle { width: 100; height: 20 } }
         Toggle { id: natural; width: parent.width; label: "Natural scrolling" }
         ListRow { id: hidden; visible: false; label: "Hidden" }
@@ -73,14 +73,14 @@ ShellRoot {
 
       Section {
         id: bare
-        title: "POWER MODE"
+        title: "Power mode"
         ButtonGroup { id: modes; options: ["Quiet", "Balanced"]; value: "Quiet" }
         Caption { id: bareWords; width: parent.width; text: "Changes as the battery runs down" }
       }
 
       Section {
         id: emptied
-        title: "MY DEVICES"
+        title: "My devices"
         ListRow { id: device; label: "Headphones" }
         Caption { id: none; width: parent.width; visible: !device.visible; text: "No devices" }
       }

@@ -134,7 +134,7 @@ Column {
   }
 
   Section {
-    title: "ARRANGEMENT"
+    title: "Arrangement"
     visible: root.boxes.length > 1
 
     Item {
@@ -296,7 +296,7 @@ Column {
   }
 
   Section {
-    title: root.displays.length > 1 ? "SETTINGS" : (root.labels[root.d.name] || "").toUpperCase()
+    title: root.displays.length > 1 ? "Settings" : root.labels[root.d.name] || ""
     visible: root.displays.length > 0
 
     ListRow {

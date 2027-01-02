@@ -198,14 +198,41 @@ Column {
     readonly property var row: root.rows[modelData] || ({})
     readonly property bool busy: root.busySsid === modelData
     label: modelData
+    // A click anywhere on it joins; the buttons come with the pointer or the
+    // keys, so that a long list stays one of names.
+    clickable: row.connected !== true
+    tabStop: false
+    onClicked: root.join(modelData)
+    readonly property bool reached: here.hovered || pieces.held || busy || root.failedSsid === modelData
+    HoverHandler { id: here }
     detail: busy ? Wifi.UNDERWAY[root.busyKind] || ""
       : root.failedSsid === modelData && root.askingSsid !== modelData ? root.failure
-      : row.enterprise ? "Asks for a user name" : row.secured === false ? "No password" : ""
+      : row.connected ? "Connected" : row.enterprise ? "Asks for a user name" : row.secured === false ? "No password" : ""
     Row {
+      id: pieces
+      readonly property bool held: Array.from(children).some(child => child.activeFocus)
       spacing: Style.space(8)
+      Button {
+        visible: entry.row.known === true && !entry.row.connected
+        text: "Forget"
+        bordered: true
+        tabStop: true
+        opacity: !entry.reached ? 0 : root.busyKind === "" ? 1 : Style.disabledOpacity
+        onClicked: root.start("forget", entry.modelData, network => network.forget())
+      }
+      Button {
+        text: entry.row.connected ? "Disconnect" : "Join"
+        bordered: true
+        tabStop: true
+        opacity: !entry.reached && !entry.row.connected ? 0 : root.busyKind === "" ? 1 : Style.disabledOpacity
+        onClicked: {
+          if (entry.row.connected) root.start("disconnect", entry.modelData, network => network.disconnect())
+          else root.join(entry.modelData)
+        }
+      }
       Text {
         anchors.verticalCenter: parent.verticalCenter
-        rightPadding: Style.space(4)
+        leftPadding: Style.space(4)
         text: (entry.row.secured ? "󰌾 " : "") + Wifi.signalGlyph(entry.row.signal || 0)
         textFormat: Text.PlainText
         color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.7)
@@ -213,24 +240,6 @@ Column {
         font.pixelSize: Style.font.icon
         Accessible.role: Accessible.StaticText
         Accessible.name: (entry.row.secured ? "Secured, signal " : "Open, signal ") + (entry.row.signal || 0) + "%"
-      }
-      Button {
-        visible: entry.row.known === true && !entry.row.connected
-        text: "Forget"
-        bordered: true
-        tabStop: true
-        opacity: root.busyKind === "" ? 1 : Style.disabledOpacity
-        onClicked: root.start("forget", entry.modelData, network => network.forget())
-      }
-      Button {
-        text: entry.row.connected ? "Disconnect" : "Join"
-        bordered: true
-        tabStop: true
-        opacity: root.busyKind === "" ? 1 : Style.disabledOpacity
-        onClicked: {
-          if (entry.row.connected) root.start("disconnect", entry.modelData, network => network.disconnect())
-          else root.join(entry.modelData)
-        }
       }
     }
   }
@@ -261,7 +270,7 @@ Column {
   }
 
   Section {
-    title: "KNOWN NETWORKS"
+    title: "Known networks"
     visible: root.radioOn && root.known.length > 0
     Repeater {
       model: ScriptModel { values: root.known }
@@ -270,7 +279,7 @@ Column {
   }
 
   Section {
-    title: "OTHER NETWORKS"
+    title: "Other networks"
     visible: root.radioOn
     Repeater {
       model: ScriptModel { values: root.others }

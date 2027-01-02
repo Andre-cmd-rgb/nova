@@ -10,7 +10,7 @@ import qs.Ui
 // the installing are a unit's (nova-firmware-job), which outlives the page.
 Section {
   id: root
-  title: "FIRMWARE"
+  title: "Firmware"
 
   property Item overlayParent: null
   // Whether there is a fwupd to ask.

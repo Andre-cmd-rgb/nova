@@ -236,7 +236,7 @@ Panel {
 
     MenuSection {
       visible: widget.listed.length > 1
-      title: "PLAYERS"
+      title: "Players"
 
       Repeater {
         model: widget.listed.length > 1 ? widget.listed : []

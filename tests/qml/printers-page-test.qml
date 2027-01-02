@@ -133,7 +133,7 @@ ShellRoot {
       check(find(page, item => item.text === "Default" && item.visible) !== null, "the default one is marked")
       same(page.names.filter(name => printerRow(name).current), ["Hall"], "and lit")
       check(page.may && page.adminLine === "", "an administrator has every control and no line")
-      same(find(page, item => item.title === "WAITING TO PRINT").visible, false, "nothing waits: no section for it")
+      same(find(page, item => item.title === "Waiting to print").visible, false, "nothing waits: no section for it")
       page.select("Office")
     },
     until(() => page.shown.name === "Office", "the page reads the printer chosen"),
@@ -157,7 +157,7 @@ ShellRoot {
     until(() => ran().length === 0, "the commands noted are cleared"),
     () => {
       check(button(page, "Make default") !== null, "it can be made the default")
-      button(find(page, item => item.title === "WAITING TO PRINT"), "Cancel").clicked()
+      button(find(page, item => item.title === "Waiting to print"), "Cancel").clicked()
       button(page, "Print test page").clicked()
       button(page, "Pause").clicked()
       button(page, "Make default").clicked()
@@ -204,7 +204,7 @@ ShellRoot {
     },
     until(() => refusal(page) !== null, "a failure is said"),
     () => {
-      check(refusal(part("OLD")) !== null && refusal(part("PRINTERS")) === null, "under the section it was asked in, without the program's name")
+      check(refusal(part("OLD")) !== null && refusal(part("Printers")) === null, "under the section it was asked in, without the program's name")
       write(failFile, "", () => {})
       page.refresh()
     },

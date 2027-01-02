@@ -31,7 +31,7 @@ function icon(device) {
   return kind ? kind[1] : "󰂯"
 }
 
-var GROUPS = ["CONNECTED", "PAIRED", "AVAILABLE"]
+var GROUPS = ["Connected", "Paired", "Available"]
 
 // The rows, in order: values alone, as BlueZ drops a device while a row is
 // being made from it, which crashes Quickshell. Those around that are new go

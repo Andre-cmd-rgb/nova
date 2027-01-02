@@ -36,8 +36,8 @@ Column {
     id: group
     width: parent.width
     height: rows.height
-    fillState: section.found ? "selected" : section.framed ? "normal" : ""
-    edgeState: section.framed ? "normal" : ""
+    fillState: section.found ? "selected" : section.framed ? "group" : ""
+    radius: Style.groupRadius
 
     Column {
       id: rows
@@ -66,6 +66,7 @@ Column {
     Repeater {
       model: section.framed ? rows.cuts : []
       PanelSeparator {
+        strength: 0.07
         required property var modelData
         readonly property real start: modelData.row?.textX ?? Style.spacing.rowPaddingX
         x: rows.x + start

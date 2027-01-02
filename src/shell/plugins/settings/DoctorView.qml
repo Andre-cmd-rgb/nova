@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Ui
 
 // What `nova doctor` finds wrong, each with the one command that puts it
-// right, and the file to send with a report of a bug.
+// right.
 Column {
   id: root
   spacing: Style.spacing.huge
@@ -16,9 +16,6 @@ Column {
   property string fixing: ""
   property string said: ""
   property string failure: ""
-  // The report's path, once it is written.
-  property string report: ""
-  property string reportFailure: ""
   property bool again: false
 
   // Much is put right elsewhere: a mistake in a file, in its editor.
@@ -55,10 +52,6 @@ Column {
     look()
   }
 
-  function show() {
-    Util.execArgv(["xdg-open", report.slice(0, report.lastIndexOf("/")) || "/"])
-  }
-
   Process {
     id: doctor
     command: ["nova-doctor", "--json"]
@@ -73,20 +66,8 @@ Column {
     // A command that cannot start is never heard to exit.
     onRunningChanged: if (!running) root.fixed("Could not run " + command[0] + ".")
   }
-  Process {
-    id: reporter
-    command: ["nova-report"]
-    stdout: StdioCollector { id: written }
-    stderr: StdioCollector { id: reportComplaint }
-    onExited: code => {
-      if (code === 0) root.report = written.text.trim()
-      else root.reportFailure = Util.failureText(reportComplaint.text, "The report could not be written. Try again.")
-    }
-    onRunningChanged: if (!running && root.report === "" && root.reportFailure === "") root.reportFailure = "The report could not be written. Try again."
-  }
-
   Section {
-    title: "PROBLEMS"
+    title: "Problems"
     visible: root.problems.length > 0
     Repeater {
       model: ScriptModel {
@@ -110,26 +91,5 @@ Column {
       }
     }
     footer: Failure { text: root.failure }
-  }
-
-  Section {
-    ListRow {
-      label: "Report for a bug"
-      detail: reporter.running ? "Writing it…"
-        : root.report !== "" ? "Saved as " + root.report.slice(root.report.lastIndexOf("/") + 1)
-        : "Versions, settings and logs, without your name or your networks"
-      Button {
-        text: root.report !== "" ? "Show" : "Save"
-        enabled: !reporter.running
-        bordered: true
-        tabStop: true
-        onClicked: {
-          if (root.report !== "") return root.show()
-          root.reportFailure = ""
-          reporter.running = true
-        }
-      }
-    }
-    footer: Failure { text: root.reportFailure }
   }
 }

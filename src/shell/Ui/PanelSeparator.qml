@@ -10,6 +10,7 @@ import qs.Commons as Commons
 Rectangle {
   property color foreground: Commons.Color.foreground
   property bool upright: false
+  property real strength: 0.12
   readonly property real _ratio: QsWindow.window?.devicePixelRatio || 1
 
   readonly property real _thin: Math.max(1, Math.round(_ratio)) / _ratio
@@ -18,5 +19,5 @@ Rectangle {
   implicitHeight: upright ? Style.space(100) : _thin
   width: !upright && parent ? parent.width : implicitWidth
   height: upright && parent ? parent.height : implicitHeight
-  color: Util.alpha(foreground, 0.12)
+  color: Util.alpha(foreground, strength)
 }

@@ -93,7 +93,7 @@ Column {
   }
 
   Section {
-    title: "WALLPAPER"
+    title: "Wallpaper"
     Tiles {
       objectName: "ours"
       across: 4
@@ -125,7 +125,7 @@ Column {
   }
 
   Section {
-    title: "ALL OF NOVA'S"
+    title: "All of Nova's"
     visible: root.all
     Tiles {
       objectName: "novas"
@@ -134,7 +134,7 @@ Column {
   }
 
   Section {
-    title: "YOUR PICTURES"
+    title: "Your pictures"
     visible: root.yours.length > 0
     Tiles {
       objectName: "yours"

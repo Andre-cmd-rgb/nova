@@ -186,7 +186,7 @@ Column {
   }
 
   Section {
-    title: "LAST DICTATION"
+    title: "Last dictation"
     visible: root.lastWords !== ""
 
     Block {
@@ -216,7 +216,7 @@ Column {
   }
 
   Section {
-    title: "YOUR SPELLINGS"
+    title: "Your spellings"
 
     ListRow {
       label: "Names and words to write your way"

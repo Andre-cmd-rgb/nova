@@ -108,7 +108,7 @@ Column {
   }
 
   Section {
-    title: "KEYBOARD LAYOUTS"
+    title: "Keyboard layouts"
 
     Repeater {
       id: chosen
@@ -155,7 +155,7 @@ Column {
   }
 
   Section {
-    title: "KEYS"
+    title: "Keys"
 
     ListRow {
       label: "Caps Lock key"
@@ -202,7 +202,7 @@ Column {
   }
 
   Section {
-    title: "MOUSE"
+    title: "Mouse"
 
     Speed {
       device: "mouse"
@@ -234,7 +234,7 @@ Column {
   }
 
   Section {
-    title: "TOUCHPAD"
+    title: "Touchpad"
     visible: !!root.info.touchpad
 
     Speed {

@@ -25,7 +25,7 @@ Section {
   // Kept until it is done, when the page is left (README.md).
   readonly property bool changing: setter.running || next.length > 0
 
-  title: link.type === "ethernet" ? "WIRED CONNECTION" : "CONNECTION"
+  title: link.type === "ethernet" ? "Wired connection" : "Connection"
   // Not `visible`, which is false for as long as what holds this is hidden.
   readonly property bool there: !!link.type
   visible: there
@@ -104,25 +104,29 @@ Section {
     onRunningChanged: if (!running) Qt.callLater(root.apply)
   }
 
-  ListRow {
+  Fact {
     label: "IP address"
-    detail: root.link.ip || ""
-    Button {
-      text: "Copy"
-      bordered: true
+    value: root.link.ip || ""
+    PanelActionButton {
+      anchors.verticalCenter: parent.verticalCenter
+      iconText: copied.running ? "\u{F012C}" : "\u{F018F}"
+      tooltipText: "Copy"
       tabStop: true
-      visible: !!root.link.ip
-      onClicked: Quickshell.execDetached(["wl-copy", "--", root.link.ip])
+      onClicked: {
+        Quickshell.execDetached(["wl-copy", "--", root.link.ip])
+        copied.restart()
+      }
+      Timer { id: copied; interval: 1500 }
     }
   }
-  ListRow {
-    visible: !!root.link.gateway
+  Fact {
     label: "Router"
-    detail: root.link.gateway || ""
+    value: root.link.gateway || ""
   }
   ListRow {
     label: "DNS"
-    detail: root.link.dns || ""
+    // Known by its name, but for one of their own.
+    detail: root.provider === "Custom" ? root.link.dns || "" : ""
     Dropdown {
       width: Style.space(150)
       options: root.providers

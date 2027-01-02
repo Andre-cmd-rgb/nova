@@ -49,25 +49,8 @@ Column {
     ].join("\n")
   }
 
-  component Fact: ListRow {
-    id: fact
-    property string value: ""
-    visible: value !== ""
-    Text {
-      // On its own line where it is long, and more than one where it must.
-      width: Math.min(implicitWidth, fact.width - 2 * Style.spacing.rowPaddingX)
-      wrapMode: Text.Wrap
-      horizontalAlignment: Text.AlignRight
-      text: fact.value
-      color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.75)
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
-      textFormat: Text.PlainText
-    }
-  }
-
   Section {
-    title: "THIS COMPUTER"
+    title: "This computer"
     Fact { label: "Computer"; value: root.info.computer || "" }
     Fact { label: "Processor"; value: root.info.cpu || "" }
     Fact { label: "Graphics"; value: root.graphics }
@@ -77,7 +60,7 @@ Column {
   }
 
   Section {
-    title: "SOFTWARE"
+    title: "Software"
     Fact { label: "Nova"; value: root.nova }
     Fact { label: "System"; value: root.system }
     Fact { label: "Kernel"; value: root.info.kernel || "" }

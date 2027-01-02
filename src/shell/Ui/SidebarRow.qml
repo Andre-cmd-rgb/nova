@@ -32,7 +32,7 @@ Item {
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
     height: Math.max(row.icon ? Style.spacing.rowHeight : Style.spacing.controlHeight, words.implicitHeight + Style.spacing.md)
     radius: Style.cornerRadius
-    color: row.selected ? Style.selectedFill : pointer.hovered ? Style.hoverFill : "transparent"
+    color: row.selected ? Qt.alpha(Commons.Color.accent, 0.16) : pointer.hovered ? Style.normalFillFor(Commons.Color.foreground) : "transparent"
     border.width: row.focused ? Style.focusBorderWidth : 0
     border.color: Commons.Color.accent
 
@@ -46,7 +46,7 @@ Item {
       width: Style.space(20)
       height: width
       text: row.icon
-      color: row.selected ? Commons.Color.accent : Commons.Color.foreground
+      color: row.selected ? Commons.Color.accent : Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.75)
       fontSize: Style.font.icon
     }
 
@@ -58,9 +58,9 @@ Item {
         width: parent.width
         text: row.label
         color: Commons.Color.foreground
-        font.family: Style.font.family
+        font.family: Style.font.words
         font.pixelSize: Style.font.body
-        font.bold: row.selected && row.icon !== ""
+        font.weight: row.selected && row.icon !== "" ? Font.DemiBold : Font.Medium
         wrapMode: Text.Wrap
         maximumLineCount: 2
         elide: Text.ElideRight
@@ -72,7 +72,7 @@ Item {
         visible: text !== ""
         text: row.hint
         color: Commons.Color.quieter(Commons.Color.foreground, Commons.Color.background, 0.6)
-        font.family: Style.font.family
+        font.family: Style.font.words
         font.pixelSize: Style.font.bodySmall
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -93,7 +93,7 @@ Item {
         anchors.centerIn: parent
         text: String(row.count)
         color: Commons.Color.background
-        font.family: Style.font.family
+        font.family: Style.font.words
         font.pixelSize: Style.font.bodySmall
         font.bold: true
         textFormat: Text.PlainText

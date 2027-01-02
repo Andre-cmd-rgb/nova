@@ -87,7 +87,7 @@ ShellRoot {
     waiter.when(() => find(page, "Remove"), "the model is there once it is done", () => {
       button("Remove").clicked()
       check(find(page, "Remove " + page.modelSize) !== null, "Remove asks once more, and says what goes")
-      check(find(page, "LAST DICTATION") === null, "nothing was dictated yet")
+      check(find(page, "Last dictation") === null, "nothing was dictated yet")
       dictation.running = true
       waiter.when(() => find(page, "Hello there."), "and the last one's words are there as it ends, pasted or not", microphone)
     })

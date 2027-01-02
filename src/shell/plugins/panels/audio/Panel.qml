@@ -237,7 +237,7 @@ Panel {
 
     MenuSection {
       visible: speaker.present
-      title: "OUTPUT"
+      title: "Output"
       reading: sound.percent(outputRow.held ? outputRow.knobAt : speaker.volume)
       quiet: speaker.muted
 
@@ -270,7 +270,7 @@ Panel {
 
     MenuSection {
       visible: mic.present
-      title: "INPUT"
+      title: "Input"
       reading: mic.muted ? "Muted" : sound.percent(inputRow.held ? inputRow.knobAt : mic.volume)
       quiet: mic.muted
 
@@ -332,7 +332,7 @@ Panel {
 
     MenuSection {
       visible: sound.streams.length > 0
-      title: "APPS"
+      title: "Apps"
 
       Repeater {
         id: apps

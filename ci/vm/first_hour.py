@@ -218,7 +218,7 @@ def wallpaper(vm):
     vm.check("two clicks in the picker change the wallpaper", "" if (now := of_the_desktop(vm)) != was else f"it is still {was}")
     menu(vm, "appearance")
     time.sleep(2)
-    x, y = vm.find("WALLPAPER") or (785, 633)
+    x, y = vm.find("Wallpaper") or (785, 633)
     vm.click(x + 354, y + 60)
     time.sleep(3)
     vm.shot("a wallpaper from settings")
