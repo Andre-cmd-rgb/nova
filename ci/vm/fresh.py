@@ -12,7 +12,7 @@ import time
 
 from computer import PASSWORD, USER, Failed
 from first_hour import close_all, hour, menu, opened, stage
-from login import GREETER
+from login import GREETER, film
 
 DISK = "violet"  # the encrypted disk's own password
 
@@ -48,11 +48,16 @@ def first_start(vm, name):
     vm.text(f"start-{name}.txt", vm.run("systemd-analyze; systemd-analyze critical-chain nova-login.service; systemd-analyze blame | head -30", check=False))
 
 
-def power_on(vm):
-    """From the button to the login screen, with the disk's password on the way."""
+def power_on(vm, when):
+    """From the button to the login screen, with the disk's password on the way, wrong at first."""
     vm.start()
     begun = time.time()
-    time.sleep(20)  # a key pressed in the boot menu would stop it there
+    film(vm, f"power on {when}", 20, wide=1920)  # a key pressed in the boot menu would stop it there
+    vm.type("wrong\n")
+    time.sleep(8)
+    vm.key("caps_lock")
+    vm.shot("a wrong password for the disk", still=False)
+    vm.key("caps_lock")
     for _ in range(10):
         vm.shot("the disk's password", still=False)
         vm.type(DISK + "\n")
@@ -115,7 +120,7 @@ def stick(vm):
     vm.off()
 
     vm.iso, vm.memory = None, "6G"
-    power_on(vm)
+    power_on(vm, "for the first time")
     told(vm, "stick")
     stage(vm)
     first_start(vm, "stick")
@@ -129,7 +134,7 @@ def stick(vm):
     looks = "readlink -f ~/.local/state/nova/current/background; nova theme current"
     used = vm.me(looks)
     vm.off()
-    power_on(vm)
+    power_on(vm, "the next morning")
     vm.log_in(picture="login screen the next morning")
     vm.shot("the desktop the next morning")
     vm.check("it looks as it was left", "" if vm.me(looks) == used else f"{used} => {vm.me(looks)}")

@@ -4,7 +4,9 @@
 [Unit]
 Description=Nova's login screen
 Documentation=man:greetd(1)
-After=systemd-user-sessions.service systemd-logind.service plymouth-quit.service plymouth-quit-wait.service
+# It ends plymouth itself, whose picture stays until the login screen's.
+After=systemd-user-sessions.service systemd-logind.service plymouth-start.service
+Before=plymouth-quit.service
 After=getty@tty1.service kmsconvt@tty1.service
 Conflicts=getty@tty1.service kmsconvt@tty1.service
 # greetd itself failing, again and again, still leaves a login.
@@ -16,6 +18,7 @@ StartLimitBurst=3
 # The graphics card may still be on its way early in the boot.
 ExecStartPre=-/usr/bin/udevadm settle --timeout=5
 ExecStartPre=-/usr/lib/nova/bin/nova-login prepare
+ExecStartPre=-/usr/bin/timeout 10 /usr/bin/plymouth quit --retain-splash
 ExecStart=/usr/bin/greetd --config /usr/share/nova/session/greetd.toml
 # The console's own black, for which nova-greeter-session has the desktop's colour.
 ExecStopPost=-/usr/bin/sh -c 'printf "\\033]R\\033[2J" >/dev/tty1'

@@ -1,0 +1,10 @@
+[Plymouth Theme]
+Name=Nova
+Description=The maker's logo with Nova's name under it, and the question for a disk's password
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/nova
+ScriptFile=/usr/share/plymouth/themes/nova/nova.script
+Font=JetBrainsMono Nerd Font
+MonospaceFont=JetBrainsMono Nerd Font

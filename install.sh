@@ -157,6 +157,7 @@ plan() {
       say "  leave your desktop and login screen ($screen) as they are"
     else
       say "  switch on Nova's login screen, as this computer has none"
+      say "  show Nova's name when the computer starts"
     fi
   fi
   echo
@@ -379,6 +380,8 @@ as_root() {
   local again=() from=5 needed=(--needed)
   mend
   has nova || remember
+  # For the package, which has the initramfs built with Nova's picture in it.
+  if [[ -n $screen ]]; then rm -f "$state/login-screen"; else touch "$state/login-screen"; fi
   [[ $snapshot != snapper ]] || { snapper -c root create -c number -d 'before Nova' && settled; }
   if ((${#files[@]} == 0)); then
     doing="adding Nova's repository"
@@ -411,6 +414,7 @@ as_root() {
   if [[ -e $state/unfinished ]]; then
     settle
     screen_on
+    rm -f "$state/login-screen"
     rm "$state/unfinished"
   else
     screen=''

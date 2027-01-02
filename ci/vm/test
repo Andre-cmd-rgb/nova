@@ -18,6 +18,9 @@
   morning-kde, evening-kde  the same beside KDE Plasma
   apps       beside KDE: the apps CachyOS brings, and more from its repositories (apps.py)
   flathub    the apps people get from Flathub, and Steam (apps.py)
+  start, password
+             the screen from power on to the login screen and at the end, and the
+             question for an encrypted disk (start.py)
   login      the login screen from power on to the desktop, with parts of it broken (login.py)
   first-hour  a CachyOS with no desktop, and what anybody does first with a new computer (first_hour.py)
   accidents  on a computer in use: the plug pulled in the middle of the installer and
@@ -43,6 +46,7 @@ import fresh
 import login
 import odd
 import scenes
+import start as starting
 from computer import PASSWORD, USER, differ
 
 
@@ -369,7 +373,7 @@ def beside(vm, session, name, log_out):
     alone = other_desktop(vm, session, name, log_out)
     # CachyOS has a newer nano by the time Nova comes, with another file in it.
     vm.run(AGE + "nano; echo >>/usr/share/nano/c.nanorc")
-    before, login = vm.state("computer"), vm.login_screen()
+    before, login, head = vm.state("computer"), vm.login_screen(), vm.run(starting.HEAD)
     vm.install(picture=False)
     vm.check("the login screen is still the one it was", "" if vm.login_screen() == login else vm.login_screen())
     by_hand = name == "Plasma"  # sddm is told with a file which desktop comes next
@@ -412,6 +416,7 @@ def beside(vm, session, name, log_out):
     if name == "Hyprland":
         after["units"].pop("nova-login.service", None)  # in /run, for the login screen this session came from
     vm.compare("after nova remove", before, after, kept)
+    vm.check("after nova remove the boot menu is as it was", "" if vm.run(starting.HEAD) == head else vm.run(starting.HEAD))
     vm.reboot()
     vm.check("after a restart Nova's login screen is gone", "the unit is still there" if vm.ok("systemctl cat nova-login.service") else "")
     other_desktop(vm, session, name, log_out)
@@ -422,7 +427,7 @@ def login_screen(vm):
     done = vm.console("nova login on")
     time.sleep(2)
     vm.type(PASSWORD + "\n")
-    vm.wait(f"test -s {done}", 30, "the end of nova login on")
+    vm.wait(f"test -s {done}", 120, "the end of nova login on")
     vm.check("nova login on", "" if vm.login_screen() == "nova-login" else vm.login_screen())
     vm.reboot()
     vm.log_in(picture="Nova's login screen")
@@ -882,7 +887,8 @@ def pictures(vm):
 TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": ("kde", plasma), "gnome": ("bare", gnome),
          "text": ("bare", fresh.text), "stick": ("bare", fresh.stick),
          "both": ("kde", in_turn.both), "apps": ("kde", apps.apps), "flathub": ("bare", apps.flathub),
-         "update": ("bare", update), "login": ("bare", login.login), "first-hour": ("bare", first_hour.first_hour),
+         "update": ("bare", update), "login": ("bare", login.login),
+         "start": ("bare", starting.start), "password": ("bare", starting.password), "first-hour": ("bare", first_hour.first_hour),
          "morning": ("bare", day.day(day.MORNING)), "evening": ("bare", day.day(day.EVENING)),
          "morning-kde": ("kde", day.day(day.MORNING)), "evening-kde": ("kde", day.day(day.EVENING)),
          "accidents": ("bare", accidents), "snapshots": ("bare", snapshots),

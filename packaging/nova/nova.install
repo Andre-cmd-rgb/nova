@@ -1,4 +1,19 @@
 # shellcheck shell=sh
+
+# What the computer shows when it starts goes with Nova's login screen, which
+# install.sh switches on at its end. pacman's hooks build the initramfs before
+# that, so they find the theme here already, and it is built once.
+post_install() {
+  [ ! -e /var/lib/nova/install/login-screen ] || /usr/lib/nova/nova-boot-screen set || true
+}
+
+# A system that came beside this one meanwhile belongs in a menu one sees.
+post_upgrade() {
+  case $(/usr/lib/nova/bin/nova-login status) in
+    on*) /usr/lib/nova/nova-boot-screen set || true ;;
+  esac
+}
+
 # Without Nova its login screen cannot start: the one there was before comes back.
 pre_remove() {
   /usr/lib/nova/bin/nova-login off || true

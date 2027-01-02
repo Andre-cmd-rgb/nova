@@ -1,0 +1,307 @@
+#!/bin/bash
+# What the computer shows before Nova's login screen: nova-boot-screen on|set|off,
+# as root. nova-login runs `on` and `off` with the login screen, and the package
+# `set`, which is `on` without building the initramfs (packaging/nova/nova.install).
+#
+# Two parts, each by itself: plymouth's theme, which is in the initramfs, and
+# Limine's menu. Where anything is not as CachyOS makes it, that part stays as
+# it is, as a look is not worth a computer that does not start; and nothing here
+# ever fails whoever runs it.
+
+set -euo pipefail
+
+((EUID != 0)) || export PATH=/usr/bin
+if ((EUID == 0)); then
+  for seam in $(compgen -e -X '!NOVA_*'); do unset "$seam"; done
+fi
+umask 022
+
+readonly root=${NOVA_ROOT:-} # a test's
+readonly kept=$root/var/lib/nova/boot themes=$root/usr/share/plymouth/themes
+readonly plymouth=$root/etc/plymouth/plymouthd.conf
+readonly boot=$root/boot limine=$root/boot/limine.conf
+
+# shellcheck source=src/cli/bin/nova-written-out
+source "$root/usr/lib/nova/bin/nova-written-out"
+
+say() { echo "nova login: $*" >&2; }
+
+# A file's new text, from standard input: whole, or not at all.
+put() { # file
+  local new=$1.nova-new
+  if [[ -e $1 ]]; then cp -p -- "$1" "$new"; fi
+  if ! { cat >"$new" && sync "$new" && mv -f -- "$new" "$1"; }; then
+    rm -f -- "$new"
+    return 1
+  fi
+}
+
+# Kernel and initramfs in one file, which may be signed.
+unified() {
+  grep -qsE '^[[:space:]]*ENABLE_UKI=["'\'']?yes' "$root/etc/default/limine" "$root"/etc/limine-entry-tool.conf "$root"/etc/limine-entry-tool.d/*.conf ||
+    grep -qsE '^[[:space:]]*[A-Za-z0-9_]+_uki=' "$root"/etc/mkinitcpio.d/*.preset
+}
+
+# --- plymouth -----------------------------------------------------------------
+
+# A plymouthd.conf, on standard input, with these lines for its theme and scale.
+themed() { # lines
+  lines=$1 awk '
+    BEGIN { lines = ENVIRON["lines"] }
+    /^[[:space:]]*\[/ { daemon = /^[[:space:]]*\[Daemon\]/ }
+    daemon && /^[[:space:]]*(Theme|DeviceScale)[[:space:]]*=/ { next }
+    { print }
+    daemon && /^[[:space:]]*\[/ && !done { if (lines != "") print lines; done = 1 }
+    END { if (!done && lines != "") print "[Daemon]\n" lines }'
+}
+
+theme_lines() { # the plymouthd.conf there was
+  awk '/^[[:space:]]*\[/ { daemon = /^[[:space:]]*\[Daemon\]/ }
+    daemon && /^[[:space:]]*(Theme|DeviceScale)[[:space:]]*=/' "$1"
+}
+
+ours() { [[ -f $1 && $'\n'$(theme_lines "$1")$'\n' =~ =nova(-here)?$'\n' ]]; } # a plymouthd.conf
+
+# Makers are asked to draw their logo with its middle at 38.2 % of the height,
+# and there the theme expects it. This is where it is instead, in
+# ten-thousandths; nothing where it is there, or where no screen fits it.
+logo_middle() {
+  local at=$root/sys/firmware/acpi/bgrt x y wide high modes across down middle
+  [[ -r $at/image ]] || return 0
+  x=$(<"$at/xoffset") y=$(<"$at/yoffset")
+  read -r wide high < <(od -An -td4 -j18 -N8 "$at/image")
+  high=${high#-}
+  for modes in "$root"/sys/class/drm/card*-*/modes; do
+    # The first mode of a screen is its own.
+    IFS=x read -r across down <"$modes" 2>/dev/null || continue
+    down=${down%%[!0-9]*}
+    ((across == 2 * x + wide || across == 2 * x + wide + 1)) || continue
+    middle=$((y + high / 2))
+    ((middle - down * 382 / 1000 >= -1 && middle - down * 382 / 1000 <= 1)) ||
+      echo $(((middle * 10000 + down - 1) / down))
+    return 0
+  done
+}
+
+theme_on() {
+  local middle name=nova was=/dev/null
+  [[ -f $themes/nova/nova.script && -f $root/usr/lib/plymouth/script.so ]] || return 0
+  ! unified || return 0
+  middle=$(logo_middle) || middle=''
+  # A script of plymouth's cannot read where the logo is, but a theme can tell it.
+  if [[ -n $middle ]]; then
+    name=nova-here
+    install -d -m 755 "$themes/$name"
+    { cat -- "$themes/nova/nova.plymouth" && printf '\n[script-env-vars]\nmaker_middle=%s\n' "$middle"; } |
+      put "$themes/$name/$name.plymouth"
+  fi
+  install -d -m 755 "$root/var/lib/nova" "$kept"
+  [[ ! -f $plymouth ]] || was=$plymouth
+  # What is there now is what comes back, unless it is from here.
+  if ! ours "$was"; then
+    rm -f -- "$kept/no-plymouthd.conf"
+    if [[ $was == "$plymouth" ]]; then
+      cp -p -- "$plymouth" "$kept/plymouthd.conf.new" && mv -f -- "$kept/plymouthd.conf.new" "$kept/plymouthd.conf"
+    else
+      touch "$kept/no-plymouthd.conf"
+    fi
+    sync "$kept"
+  fi
+  mkdir -p -- "$(dirname -- "$plymouth")"
+  themed "Theme=$name"$'\nDeviceScale=1' <"$was" >"$kept/wanted"
+  cmp -s "$kept/wanted" "$plymouth" || put "$plymouth" <"$kept/wanted"
+  rm -f -- "$kept/wanted"
+}
+
+theme_off() {
+  local lines
+  if ours "$plymouth"; then
+    lines=$(theme_lines "$plymouth")
+    if [[ -f $kept/plymouthd.conf ]] && themed "$lines" <"$kept/plymouthd.conf" | cmp -s - "$plymouth"; then
+      cp -p -- "$kept/plymouthd.conf" "$plymouth.nova-new" && mv -f -- "$plymouth.nova-new" "$plymouth"
+    elif [[ -e $kept/no-plymouthd.conf ]] && themed "$lines" </dev/null | cmp -s - "$plymouth"; then
+      rm -f -- "$plymouth"
+    else
+      # Somebody changed it since: only what is Nova's goes.
+      lines=''
+      [[ ! -f $kept/plymouthd.conf ]] || lines=$(theme_lines "$kept/plymouthd.conf")
+      themed "$lines" <"$plymouth" | put "$plymouth"
+    fi
+  fi
+  rm -rf -- "$themes/nova-here"
+}
+
+# Whether plymouth is in the initramfs: mkinitcpio runs these files as well.
+hooked() (
+  set +eu
+  HOOKS=()
+  for file in "$root/etc/mkinitcpio.conf" "$root"/etc/mkinitcpio.conf.d/*.conf; do
+    # shellcheck source=/dev/null
+    [[ ! -r $file ]] || source "$file" >/dev/null 2>&1
+  done
+  [[ " ${HOOKS[*]} " == *' plymouth '* ]]
+)
+
+# Builds the initramfs of every kernel where one has Nova's theme and should
+# not, or the other way round: after an install pacman's hooks have done it.
+initramfs() { # yes|no
+  local image old='' build=("$root/usr/bin/mkinitcpio" -P) depth=1
+  hooked && ! unified && [[ -w $boot ]] || return 0
+  [[ $1 == no ]] || ours "$plymouth" || return 0
+  # Limine's tools keep each kernel's in a folder of its own, and an image that
+  # the installer left beside these is nobody's.
+  if [[ -x $root/usr/bin/limine-mkinitcpio ]]; then
+    build=("$root/usr/bin/limine-mkinitcpio")
+    depth=3
+  fi
+  while read -r image; do
+    if [[ $(lsinitcpio "$image" 2>/dev/null) == *plymouth/themes/nova/* ]]; then
+      [[ $1 == yes ]] || old=yes
+    else
+      [[ $1 == no ]] || old=yes
+    fi
+  # The snapshots have theirs from when they were made.
+  done < <(find "$boot" -mindepth "$depth" -maxdepth "$depth" -type f -name 'initramfs*' -not -path '*/limine_history/*')
+  [[ -n $old ]] || return 0
+  # Nobody switches the computer off in the middle of it, where that can be had.
+  ! systemd-inhibit --what=shutdown true 2>/dev/null ||
+    build=(systemd-inhibit --what=shutdown:sleep:handle-lid-switch --who=Nova --why='Changing how the computer starts' "${build[@]}")
+  echo 'Changing what the computer shows when it starts. This takes a moment…'
+  written_out "${build[@]}" >"$kept/log" 2>&1 || { cat -- "$kept/log" >&2; return 1; }
+  rm -f -- "$kept/log"
+}
+
+# --- Limine -------------------------------------------------------------------
+
+readonly begin="# Nova's menu, which 'nova login off' takes out again" end="# The end of Nova's menu"
+readonly aside='#nova# '
+
+# Of a setting that is there twice Limine takes the first, so these go before
+# CachyOS's, which stay. Only of several wallpapers it takes any.
+menu() { # hidden|shown
+  echo "$begin"
+  # A key that is pressed in this second shows it.
+  [[ $1 == shown ]] || printf 'timeout: 1\nquiet: yes\n'
+  cat <<'EOF'
+interface_branding: Nova
+interface_branding_colour: e6e6ea
+interface_help_colour: 6f7178
+interface_help_colour_bright: b9bcc6
+term_palette: 000000;b9bcc6;b9bcc6;b9bcc6;b9bcc6;b9bcc6;b9bcc6;b9bcc6
+term_palette_bright: 6f7178;e6e6ea;e6e6ea;e6e6ea;e6e6ea;e6e6ea;e6e6ea;e6e6ea
+term_background: 00000000
+term_background_bright: 0026262b
+term_foreground: b9bcc6
+term_foreground_bright: ffffff
+EOF
+  echo "$end"
+}
+
+# The number of the line with the first entry: all before it is the head.
+entries_from() { grep -nm 1 '^[[:space:]]*/' "$1" | cut -d: -f1; }
+
+head_of() { head -n "$(($(entries_from "$1") - 1))" "$1"; }
+entries_of() { tail -n "+$(entries_from "$1")" "$1"; }
+
+# A head as it was without Nova.
+without() {
+  awk -v begin="$begin" -v end="$end" -v aside="$aside" '
+    $0 == begin { nova = 1 }
+    !nova { if (index($0, aside) == 1) $0 = substr($0, length(aside) + 1); print }
+    $0 == end { nova = 0 }'
+}
+
+# Whether a head has nothing but what CachyOS's installer and tools write. With
+# a picture or a setting of somebody's own the whole menu is theirs.
+known() {
+  ! grep -vxE '(#.*|comment: .*|timeout: ([0-9]+|no)|default_entry: [0-9]+|remember_last_entry: (yes|no)|hash_mismatch_panic: (yes|no)|interface_rotation: [0-9]+|interface_branding: ?|term_(palette|background|foreground)(_bright)?: [0-9a-fA-F;]+|wallpaper: boot\(\):/limine-splash\.png)?'
+}
+
+# Whether one chooses in this menu when the computer starts: there is another
+# system in it, or somebody set a wait of their own. "EFI fallback" is Limine
+# itself, which the tools put there.
+chosen_in() { # limine.conf
+  [[ $(head_of "$1" | grep -cxE 'timeout: [35]') == 0 ]] || ! awk '
+    /^[[:space:]]*\// { name = $0; sub(/^[[:space:]]*\/+\+?/, "", name) }
+    tolower($1) == "protocol:" && $2 != "linux" && name !~ /^EFI fallback/ { other = 1 }
+    /^[[:space:]]*comment:/ && match($0, /machine-id=[0-9a-f]+/) { ids[substr($0, RSTART, RLENGTH)] }
+    END { for (id in ids) n++; exit (other || n > 1) }' "$1"
+}
+
+# limine.conf with another head. It is on a FAT, and without it, or with half of
+# it, the computer does not start: so the new one is written beside it, sent to
+# the disk and compared, with every entry as it was, before it takes its place.
+new_head() { # file with the head
+  local new=$limine.nova-new
+  if { cat -- "$1"; entries_of "$limine"; } >"$new" && sync -f "$new" && sync "$new" "$boot" &&
+    entries_of "$new" | cmp -s - <(entries_of "$limine") && head_of "$new" | cmp -s - "$1" &&
+    grep -q '^[[:space:]]*protocol:' "$new"; then
+    mv -f -- "$new" "$limine"
+    sync -f "$limine"
+    sync "$limine" "$boot"
+  else
+    rm -f -- "$new"
+    return 1
+  fi
+}
+
+limine_to() { # on|off
+  local head way=hidden
+  [[ -f $limine && ! -L $limine && -w $boot && -n $(entries_from "$limine") ]] || return 0
+  # With its hash in Limine itself the file must not change; nor here with a UKI.
+  ! grep -qsE '^[[:space:]]*ENABLE_ENROLL_LIMINE_CONFIG=["'\'']?yes' "$root/etc/default/limine" "$root"/etc/limine-entry-tool.conf "$root"/etc/limine-entry-tool.d/*.conf || return 0
+  # Nor while one of Limine's own tools writes it.
+  if [[ -r $root/usr/lib/limine/limine-mutex ]]; then
+    # shellcheck source=/dev/null
+    source "$root/usr/lib/limine/limine-mutex"
+    mutex_lock nova 60 || return 1
+  fi
+  install -d -m 755 "$root/var/lib/nova" "$kept"
+  head=$kept/head
+  head_of "$limine" >"$head.now"
+  without <"$head.now" >"$head"
+  # One of the two marks alone, and no telling what is Nova's.
+  [[ $(grep -cxF -e "$begin" -e "$end" "$head.now") == [02] ]] || return 1
+  if [[ $1 == on ]]; then
+    if unified || ! known <"$head" >/dev/null; then return 0; fi
+    ! chosen_in "$limine" || way=shown
+    { menu "$way"; sed "s/^wallpaper:/$aside&/" "$head"; } >"$head.new"
+    mv -f -- "$head.new" "$head"
+  fi
+  cmp -s "$head" "$head.now" || new_head "$head"
+}
+
+# ------------------------------------------------------------------------------
+
+# Each part in a shell of its own, which has it stop at the first thing that
+# goes wrong, and lets go of Limine's lock.
+part() {
+  "$BASH" "${BASH_SOURCE[0]}" "part-$1" "$2" && return
+  say "not all of what the computer shows when it starts could be changed ($1)"
+  return 1
+}
+
+case ${1:-} in
+  on | set)
+    part theme on || true
+    [[ $1 == set ]] || part initramfs yes || true
+    part limine on || true
+    ;;
+  off)
+    part limine off || true
+    if part theme off; then
+      part initramfs no || true
+      rm -rf -- "$kept"
+    fi
+    ;;
+  part-theme) "theme_$2" ;;
+  part-initramfs) initramfs "$2" ;;
+  part-limine)
+    trap 'rm -f -- "$kept"/head*' EXIT
+    limine_to "$2"
+    ;;
+  *)
+    echo 'Usage: nova-boot-screen on|set|off' >&2
+    exit 2
+    ;;
+esac

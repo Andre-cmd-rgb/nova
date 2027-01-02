@@ -1,12 +1,14 @@
 """Nova's own login screen as a person meets it: from power on to the desktop,
 with parts of it broken, and with people it has not met before. Whatever
 breaks, somebody at the keyboard gets in."""
+import concurrent.futures
 import re
 import shlex
 import subprocess
 import time
 
 from computer import PASSWORD, USER
+from vm import Failed
 
 TEXT = "pgrep -t tty1 -x 'agreety|agetty|login'"
 GREETER = "ps -eo etimes=,comm= | awk '$1 >= 3 && $2 == \"quickshell\" { up = 1 } END { exit !up }'"
@@ -24,30 +26,42 @@ def emptiness(picture):
     return "little on one colour" if other else "black" if max(ground) < 8 else "one colour"
 
 
-def film(vm, name, seconds, until=None):
-    """What the screen shows, frame by frame, each named by its milliseconds; only what differs from the last. Gives what was empty, and for how long."""
+def film(vm, name, seconds, until=None, wide=960, screen=0):
+    """What the screen shows, frame by frame, each named by its milliseconds; only what differs from the last. Gives what was empty, and for how long. It ends with the computer."""
     folder = vm.work / "film" / name
     folder.mkdir(parents=True)
     begun, seen, now = time.time(), None, vm.work / "now.ppm"
-    empty, was, since = {}, "", 0
+    empty, was, since, turns = {}, "", 0, []
     while time.time() - begun < seconds:
         at = int((time.time() - begun) * 1000)
-        vm.command("screendump", filename=str(now))
+        try:
+            vm.command("screendump", filename=str(now), device="gpu", head=screen)
+        except (Failed, OSError):
+            time.sleep(0.1)
+            if vm.process.poll() is None:
+                continue
+            turns.append(f"{at} off")
+            break
         picture = now.read_bytes()
         if picture != seen:
             seen = picture
             if was:
                 empty[was] = empty.get(was, 0) + at - since
             was, since = emptiness(picture), at
+            if not turns or turns[-1].split(" ", 1)[1] != (was or "a picture"):
+                turns.append(f"{at} {was or 'a picture'}")
             (folder / f"{at:06}.ppm").write_bytes(picture)
         if until and vm.ok(until):
             until, seconds = None, time.time() - begun + 3
-    for frame in sorted(folder.glob("*.ppm")):
-        subprocess.run(["convert", frame, "-resize", "960x", "-quality", "85", frame.with_suffix(".jpg")], check=True)
+
+    def smaller(frame):
+        subprocess.run(["convert", frame, "-resize", f"{wide}x", "-quality", "85", frame.with_suffix(".jpg")], check=True)
         frame.unlink()
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        list(pool.map(smaller, folder.glob("*.ppm")))
     if was:
         empty[was] = empty.get(was, 0) + int((time.time() - begun) * 1000) - since
-    print(f"{name}: " + (", ".join(f"{what} for {spent} ms" for what, spent in empty.items()) or "never empty"), flush=True)
+    print(f"{name}: " + (", ".join(f"{what} for {spent} ms" for what, spent in empty.items()) or "never empty") + "; from ms on: " + ", ".join(turns), flush=True)
     return empty
 
 

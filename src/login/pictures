@@ -1,0 +1,23 @@
+#!/bin/bash
+# The pictures of plymouth's theme, in every size it uses: pictures <folder>.
+# `make install` runs this. Nova's name is the wallpaper's, in one grey: of its
+# 49 x 22 squares each has whole pixels, so it is never blurred.
+
+set -euo pipefail
+
+to=$1
+from=$(dirname -- "${BASH_SOURCE[0]}")/plymouth
+name=$from/../../../theme/wordmark/nova.svg.tpl
+
+for cell in 2 3 4 5 6 7 8 9 10; do
+  sed -e '/^<rect/d' -e 's/viewBox="[^"]*"/viewBox="1416 864 1176 528"/' -e 's/{{[^}]*}}/#b9bcc6/' "$name" |
+    rsvg-convert -w $((49 * cell)) -h $((22 * cell)) -o "$to/nova-$cell.png"
+done
+
+for scale in 1 1.25 1.5 1.75 2 2.25 2.5 2.75 3; do
+  rsvg-convert -z "$scale" -o "$to/field-$scale.png" "$from/field.svg"
+  sed 's/#b9bcc6/#f38ba8/' "$from/field.svg" | rsvg-convert -z "$scale" -o "$to/wrong-$scale.png"
+  rsvg-convert -z "$scale" -o "$to/dot-$scale.png" "$from/dot.svg"
+done
+
+rsvg-convert -o "$to/light.png" "$from/light.svg"

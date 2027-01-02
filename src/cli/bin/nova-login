@@ -7,7 +7,8 @@
 # links to. `on` points that link at nova-login.service and writes down every link
 # of the old one's in /var/lib/nova/login/before; `off` puts those back. The link
 # is replaced in one step, so there is no moment without a login screen, and the
-# session that is running is left alone.
+# session that is running is left alone. What the computer shows before its login
+# screen goes with it (nova-boot-screen).
 #
 # Two verbs are for Nova itself: `people` prints who can log in, a line each,
 # "<account>:<uid>:<name>"; `prepare` (nova-login.service, as root) makes the
@@ -34,6 +35,9 @@ die() { echo "nova login: $*" >&2; exit 1; }
 # The unit of the login screen that is on, as its link has it; nothing without
 # one. Ly is the one without the usual link: it is ly@tty2.service.
 target() { readlink -- "$etc/$alias" || find "$etc" -type l -path '*.wants/ly@*.service' -printf '%l\n' -quit; }
+
+# A look only, whatever becomes of it.
+boot_screen() { [[ ! -x $root/usr/lib/nova/nova-boot-screen ]] || "$root/usr/lib/nova/nova-boot-screen" "$1" || true; }
 
 is_on() { [[ $(target) == */"$unit" ]]; }
 
@@ -136,6 +140,7 @@ turn_on() {
   done < <(cat -- "$kept/before" 2>/dev/null)
   rm -f -- "$runtime/$unit"
   systemctl daemon-reload || true
+  boot_screen on
   echo "Nova's login screen is on from the next start of this computer. 'nova login off' goes back to $(called "$(former)")."
 }
 
@@ -180,6 +185,7 @@ turn_off() {
   fi
   find "$etc" -type l -name '*.nova-new' -delete # a put_link's that was cut off
   rm -rf -- "$kept"
+  boot_screen off
   rmdir -- "$root/var/lib/nova" 2>/dev/null || true
   status
 }

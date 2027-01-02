@@ -51,12 +51,17 @@ def settings(name):
 
 
 # What the graphical installer does and the last release of this one (0.13.1)
-# does not: Limine starts the kernel, not the folder above it. CachyOS's own
-# settings for Hyprland go into the home as it does it, too. And no packages
-# are kept, which only make the disk larger.
+# does not: Limine starts the kernel, not the folder above it, and plymouth is
+# there from the start, with CachyOS's theme. CachyOS's own settings for Hyprland
+# go into the home as it does it, too. And no packages are kept, which only make
+# the disk larger.
 FINISH = """#!/bin/bash
 set -eu
 grep -q '^default_entry' "$1/boot/limine.conf" || sed -i '1a default_entry: 2' "$1/boot/limine.conf"
+sed -i '/^HOOKS=/{/ plymouth /!s/ sd-vconsole / sd-vconsole plymouth /}' "$1/etc/mkinitcpio.conf"
+theme=$(cd "$1/usr/share/plymouth/themes" && ls | grep -m 1 cachyos)
+sed -i "1i [Daemon]\\nUseSimpledrm=1\\nTheme=$theme" "$1/etc/plymouth/plymouthd.conf"
+arch-chroot "$1" limine-mkinitcpio
 [[ %s != hyprland ]] || {
   arch-chroot "$1" pacman -S --noconfirm --needed cachyos-hyprland-settings
   arch-chroot "$1" runuser %s -c 'cp -rf /etc/skel/. ~/'
