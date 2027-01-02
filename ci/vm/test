@@ -35,6 +35,7 @@ import time
 
 import apps
 import beside as in_turn
+import boots
 import computer
 import console
 import day
@@ -888,6 +889,10 @@ TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": (
          "accidents": ("bare", accidents), "snapshots": ("bare", snapshots),
          "console": ("bare", console.console), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
          "more": ("bare", odd.more), "pictures": ("bare", pictures)}
+for i in range(3):
+    TESTS[f"boots-nova-{i}"] = ("bare", boots.boots(True, False))
+    TESTS[f"boots-nova-serial-{i}"] = ("bare", boots.boots(True, True))
+    TESTS[f"boots-bare-{i}"] = ("bare", boots.boots(False, False))
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["base"]:

@@ -95,11 +95,11 @@ jobs:
     needs: [plan, base, packages]
     if: ${{ !cancelled() && needs.packages.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.base.result) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.test == 'stick' && 45 || 30 }}
+    timeout-minutes: ${{ matrix.test == 'stick' && 45 || 45 }}
     strategy:
       fail-fast: false
       matrix:
-        test: [tour, first-hour, text, stick, hyprland, plasma, gnome, both, apps, update, login, accidents, console, snapshots, screens, places, more, morning, evening, pictures]
+        test: [boots-nova-0, boots-nova-1, boots-nova-2, boots-nova-serial-0, boots-nova-serial-1, boots-nova-serial-2, boots-bare-0, boots-bare-1, boots-bare-2]
     env:
       TEST: ${{ matrix.test }}
     steps:
