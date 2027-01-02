@@ -889,6 +889,9 @@ TESTS = {"tour": ("bare", tour), "hyprland": ("hyprland", hyprland), "plasma": (
          "accidents": ("bare", accidents), "snapshots": ("bare", snapshots),
          "console": ("bare", console.console), "screens": ("bare", odd.screens), "places": ("bare", odd.places),
          "more": ("bare", odd.more), "pictures": ("bare", pictures)}
+for i in range(6):
+    TESTS[f"firsts-{i}"] = ("bare", boots.firsts(False))
+    TESTS[f"firsts-serial-{i}"] = ("bare", boots.firsts(True))
 for i in range(3):
     TESTS[f"boots-nova-{i}"] = ("bare", boots.boots(True, False))
     TESTS[f"boots-nova-serial-{i}"] = ("bare", boots.boots(True, True))

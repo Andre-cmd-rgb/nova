@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [boots-nova-0, boots-nova-1, boots-nova-2, boots-nova-serial-0, boots-nova-serial-1, boots-nova-serial-2, boots-bare-0, boots-bare-1, boots-bare-2]
+        test: [firsts-0, firsts-1, firsts-2, firsts-3, firsts-4, firsts-5, firsts-serial-0, firsts-serial-1, firsts-serial-2, firsts-serial-3]
     env:
       TEST: ${{ matrix.test }}
     steps:
